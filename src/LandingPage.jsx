@@ -9,7 +9,6 @@ import {
   Monitor,
   Server,
   ShieldCheck,
-  Smartphone,
 } from "lucide-react"
 import glintLogo from "./assets/glint-logo.png"
 import feedShot from "./assets/landing/feed.webp"
@@ -81,6 +80,26 @@ function AppleLogo({ size = 19, className = "" }) {
   )
 }
 
+function AndroidLogo({ size = 19, className = "" }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M17.523 15.341c-.547 0-.99-.443-.99-.99s.443-.99.99-.99.99.443.99.99-.443.99-.99.99m-11.046 0c-.547 0-.99-.443-.99-.99s.443-.99.99-.99.99.443.99.99-.443.99-.99.99m11.046-8.212l1.86-3.22c.077-.132.032-.303-.1-.38-.131-.076-.302-.031-.379.1l-1.882 3.26c-1.428-.65-3.034-1.014-4.744-1.014s-3.316.364-4.744 1.014L5.052 3.629c-.077-.131-.248-.176-.379-.1-.132.077-.177.248-.1.38l1.86 3.22C2.66 8.757.24 12.203 0 16.23h24c-.24-4.027-2.66-7.473-5.523-9.101"
+      />
+    </svg>
+  )
+}
+
 function BuildRow({ platform, manifest }) {
   const detected = detectPlatform()
   const isIos = platform === "ios"
@@ -92,7 +111,7 @@ function BuildRow({ platform, manifest }) {
   return (
     <article className={`lp-build ${recommended ? "is-recommended" : ""}`}>
       <div className="lp-build__platform">
-        <span className="lp-build__icon">{isIos ? <AppleLogo size={20} /> : <Smartphone size={19} />}</span>
+        <span className="lp-build__icon">{isIos ? <AppleLogo size={20} /> : <AndroidLogo size={20} />}</span>
         <div>
           <span className="lp-build__label">{isIos ? "iPhone & iPad" : "Android"}</span>
           <span className="lp-build__note">{isIos ? "Unsigned IPA for Sideloadly" : "Direct APK install"}</span>
