@@ -156,6 +156,12 @@
 }
 .lp-btn--soft:hover { border-color: var(--lp-lime); color: var(--lp-lime); }
 .lp-btn--sm { min-height: 38px; padding: 0 13px; font-size: 11px; }
+.lp-icon-btn {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+  flex: none;
+}
 
 .lp-eyebrow {
   display: inline-flex;

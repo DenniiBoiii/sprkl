@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react"
-import { ArrowLeft, Check, FileText, Mail, Scale, ShieldAlert } from "lucide-react"
+import { ArrowLeft, Check, FileText, Github, Mail, Scale, ShieldAlert } from "lucide-react"
 import glintLogo from "./assets/glint-logo.png"
 import "./landing.css"
 import "./wiki.css"
@@ -56,6 +56,16 @@ export default function DmcaPage() {
         <div className="lp-nav__actions">
           <a className="lp-btn lp-btn--soft lp-btn--sm" href="/">
             <ArrowLeft size={14} /> Site
+          </a>
+          <a
+            className="lp-btn lp-btn--soft lp-btn--sm lp-icon-btn lp-nav__github"
+            href="https://github.com/DenniiBoiii/sprkl"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="sprkl on GitHub"
+            title="sprkl on GitHub"
+          >
+            <Github size={16} />
           </a>
           <a className="lp-btn lp-btn--solid lp-btn--sm" href="/app">Open sprkl</a>
         </div>

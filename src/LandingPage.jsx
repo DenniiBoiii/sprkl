@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Check,
   Download,
+  Github,
   Loader2,
   Monitor,
   Server,
@@ -64,6 +65,22 @@ function HeroCollage() {
   )
 }
 
+function AppleLogo({ size = 19, className = "" }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+    </svg>
+  )
+}
+
 function BuildRow({ platform, manifest }) {
   const detected = detectPlatform()
   const isIos = platform === "ios"
@@ -75,7 +92,7 @@ function BuildRow({ platform, manifest }) {
   return (
     <article className={`lp-build ${recommended ? "is-recommended" : ""}`}>
       <div className="lp-build__platform">
-        <span className="lp-build__icon"><Smartphone size={19} /></span>
+        <span className="lp-build__icon">{isIos ? <AppleLogo size={20} /> : <Smartphone size={19} />}</span>
         <div>
           <span className="lp-build__label">{isIos ? "iPhone & iPad" : "Android"}</span>
           <span className="lp-build__note">{isIos ? "Unsigned IPA for Sideloadly" : "Direct APK install"}</span>
@@ -215,6 +232,16 @@ export default function LandingPage() {
           <span className="lp-detect">
             <span className="lp-detect__dot" /> {platformLabel(platform)}
           </span>
+          <a
+            className="lp-btn lp-btn--soft lp-btn--sm lp-icon-btn lp-nav__github"
+            href="https://github.com/DenniiBoiii/sprkl"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="sprkl on GitHub"
+            title="sprkl on GitHub"
+          >
+            <Github size={16} />
+          </a>
           <a className="lp-btn lp-btn--solid lp-btn--sm" href="/app">Open sprkl <ArrowUpRight size={13} /></a>
         </div>
       </header>
