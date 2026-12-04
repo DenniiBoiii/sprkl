@@ -10,7 +10,7 @@ sprkl is a media-first social network for the people you actually keep up with. 
 
 The playbook for short-form media, reach, and community has been gatekept by a handful of large platforms. The tools that decide what gets seen, how a circle is moderated, and how a feed is built are treated as private property, then rented back to the people who make the culture.
 
-We think that is backwards.
+Well i think that is backwards.
 
 sprkl is an attempt to hand those tools back. A real short-form video and photo feed. Circles for close friends. Messages, group chats, and calls. Moderation with receipts. Personalisation that is yours. A public server anyone can join, and a path to running your own node.
 
