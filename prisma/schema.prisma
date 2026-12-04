@@ -55,6 +55,9 @@ model User {
   username     String   @unique
   passwordHash String
   displayName  String
+  email        String?  @unique
+  emailVerifiedAt DateTime?
+  emailNotifications Boolean @default(true)
   bio          String?
   avatarUrl    String?
   dateOfBirth  DateTime
@@ -106,7 +109,12 @@ model User {
   suspensionReason String?
   // Presence: updated on DM socket connect/disconnect. `online` is derived
   // from the live socket map; this timestamp is the fallback for "Active 5m ago".
-  lastSeenAt      DateTime?
+  // Visibility is user-controlled: hide the live dot, and choose whether last
+  // seen shows only while online (NOW), as a recent timestamp (RECENT), or not
+  // at all (HIDDEN).
+  lastSeenAt        DateTime?
+  showOnlineStatus  Boolean @default(true)
+  lastSeenVisibility String @default("RECENT")
 
   // Verification — the lil checkmark. Granted/revoked by an ADMIN from the
   // owner console; verifiedBy records which admin granted it (accountability).
@@ -121,6 +129,7 @@ model User {
   stampCode String? // null = this profile offers no stamp
 
   uploadedPulses Pulse[] @relation("UploadedByUser")
+  emailTokens    EmailToken[]
 
   following Follow[] @relation("Following")
   followers Follow[] @relation("Followers")
@@ -873,4 +882,20 @@ model MessageRequest {
 
   @@unique([senderId, recipientId])
   @@index([recipientId, status])
+}
+
+// Email verification and password reset tokens. Short-lived, single-use,
+// and scoped to one user. Kept separate from Session so a reset can revoke
+// sessions without deleting pending verification links.
+model EmailToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique @default(uuid())
+  type      String   // VERIFY | RESET
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, type])
 }

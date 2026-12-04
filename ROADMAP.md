@@ -39,7 +39,7 @@ capacity plan before it ships.
 - Optional auto-decline for accounts under a reputation threshold.
 
 ### Presence follow-ups
-**Status: shipped, default on.**
+**Status: shipped.**
 
 - A per-account "show online status" switch.
 - Last-seen granularity controls (now / recently / hidden).
@@ -63,6 +63,8 @@ capacity plan before it ships.
 
 ## Product
 
+- Account email: verification, password resets, opt-in activity mail, and
+  owner alerts (shipped).
 - Business account applications (shipped) and a proper onboarding flow after
   approval.
 - Shared moderation notes across a team.

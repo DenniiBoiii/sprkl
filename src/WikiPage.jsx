@@ -350,6 +350,8 @@ const ARTICLES = [
           <li>You can log out all other sessions at once.</li>
           <li>Export a full JSON copy of your data, or delete your account, from <strong>Settings, Your data</strong>.</li>
           <li>Private accounts require approval for new followers. Blocking hides content and threads in both directions.</li>
+          <li>Add a verified email in <strong>Settings, Notifications</strong> for account mail and password resets. Activity email is opt-in and can be turned off without removing the address.</li>
+          <li><strong>Settings, Privacy</strong> controls presence: hide the online dot, and choose whether last seen is shown only while online, as a recent time, or never.</li>
         </ul>
         <h3>Post-quantum TLS</h3>
         <p>sprkl.site negotiates the hybrid <strong>X25519MLKEM768</strong> key exchange on TLS 1.3. That combines a classical X25519 exchange with the NIST-standard ML-KEM-768, so a future quantum computer cannot recover the session key from recorded traffic alone. Caddy 2.10 and Go 1.24 enable this by default.</p>

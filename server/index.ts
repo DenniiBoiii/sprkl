@@ -5,9 +5,9 @@ import fs from "node:fs"
 import fsp from "node:fs/promises"
 import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
-import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest } from "./auth"
+import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
-import { registerDmRoutes, attachDmWebSocket, sendToUser, isUserOnline } from "./dm"
+import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView } from "./dm"
 import { sendPushToUser } from "./push"
 import { startCircleExpiryJob } from "./expiry"
 import {
@@ -64,6 +64,8 @@ import {
 SCORE_CONFIG,
 } from "./algorithm"
 import { registerEventRoutes } from "./events"
+import { sendVerificationEmail, sendPasswordResetEmail, notifyAdmin, isMailConfigured, PUBLIC_BASE_URL } from "./mailer"
+import { issueEmailToken, sendActivityEmail } from "./emailNotify"
 
 const prisma = new PrismaClient()
 const app = express()
@@ -174,6 +176,15 @@ async function notify(
   })
   sendToUser(o.recipientId, { kind: "notify", notification })
 
+  // Email is a slower, opt-in channel. It never blocks the in-app notification
+  // and silently no-ops when the recipient has no verified address.
+  void sendActivityEmail(prisma, {
+    recipientId: o.recipientId,
+    actorId: o.actorId,
+    type: o.type,
+    pulseId: o.pulseId ?? null,
+  })
+
   // Native push is best-effort and must never delay or fail the action that
   // created the notification. The push module no-ops when APNs/FCM creds are
   // absent, so this is safe in local development.
@@ -227,6 +238,7 @@ function privateVisibilityClause(viewerId: string | undefined, followingIds: str
 // No "@" — the UI adds that prefix itself for display, so allowing it in
 // the stored value produces a doubled "@@handle".
 const USERNAME_PATTERN = /^[a-z0-9_.]{3,20}$/
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Default minimum age, matching the common COPPA-style baseline used by
 // most consumer social apps. Adjust here if a different regional/policy
@@ -245,7 +257,7 @@ function calculateAge(dateOfBirth: Date): number {
 }
 
 app.post("/auth/signup", async (req: Request, res: Response) => {
-  const { username, password, displayName, dateOfBirth } = req.body ?? {}
+  const { username, password, displayName, dateOfBirth, email } = req.body ?? {}
 
   if (!username || !password || !displayName || !dateOfBirth) {
     return res.status(400).json({ error: "username, password, displayName, and dateOfBirth are required" })
@@ -259,6 +271,15 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
     return res.status(400).json({
       error: "username must be 3-20 characters: lowercase letters, numbers, underscore, or period only (no @, no spaces)",
     })
+  }
+
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : ""
+  if (normalizedEmail) {
+    if (normalizedEmail.length > 254 || !EMAIL_PATTERN.test(normalizedEmail)) {
+      return res.status(400).json({ error: "Enter a valid email address" })
+    }
+    const emailTaken = await prisma.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } })
+    if (emailTaken) return res.status(409).json({ error: "that email is already in use" })
   }
 
   const dob = new Date(dateOfBirth)
@@ -277,9 +298,14 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
 
   const passwordHash = await hashPassword(password)
   const user = await prisma.user.create({
-    data: { username: normalizedUsername, passwordHash, displayName, dateOfBirth: dob },
-    select: PUBLIC_USER_SELECT,
+    data: { username: normalizedUsername, passwordHash, displayName, dateOfBirth: dob, email: normalizedEmail || null },
+    select: SESSION_USER_SELECT,
   })
+
+  if (normalizedEmail) {
+    const token = await issueEmailToken(prisma, user.id, "VERIFY", 24 * 60 * 60 * 1000)
+    void sendVerificationEmail({ to: normalizedEmail, username: user.username, token: token.token })
+  }
 
   const session = await createSession(prisma, user.id, clientMetaFromRequest(req))
   res.status(201).json({ user, token: session.token })
@@ -306,7 +332,7 @@ app.post("/auth/login", async (req: Request, res: Response) => {
   }
 
   const session = await createSession(prisma, user.id, clientMetaFromRequest(req))
-  const publicUser = await prisma.user.findUnique({ where: { id: user.id }, select: PUBLIC_USER_SELECT })
+  const publicUser = await prisma.user.findUnique({ where: { id: user.id }, select: SESSION_USER_SELECT })
   res.json({ user: publicUser, token: session.token })
 })
 
@@ -347,7 +373,7 @@ app.post("/auth/2fa/verify", requireAuthAllowPending, async (req: Request, res: 
     data: { pending2fa: false, expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) },
   })
 
-  const publicUser = await prisma.user.findUnique({ where: { id: user.id }, select: PUBLIC_USER_SELECT })
+  const publicUser = await prisma.user.findUnique({ where: { id: user.id }, select: SESSION_USER_SELECT })
   res.json({ user: publicUser, token: req.sessionToken })
 })
 
@@ -360,6 +386,194 @@ app.post("/auth/logout", requireAuth, async (req: Request, res: Response) => {
 
 app.get("/auth/me", requireAuth, async (req: Request, res: Response) => {
   res.json({ user: req.user })
+})
+
+// ---------------------------------------------------------------------------
+// Account email
+//
+// Addresses are optional. They are only used for verification, password
+// resets, and opt-in activity mail; nothing public exposes them. SMTP is
+// configured through MAIL_* env vars and every send is best-effort, so the
+// account flows still work if the mail server is down.
+// ---------------------------------------------------------------------------
+
+function emailPage(title: string, message: string, ok: boolean) {
+  const accent = ok ? "#c2f277" : "#ff8a7a"
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · sprkl</title></head>
+<body style="margin:0;background:#080b0a;color:#f5f7f4;font-family:Arial,Helvetica,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px">
+  <main style="max-width:460px;width:100%;background:#111714;border:1px solid #253129;border-radius:18px;padding:28px">
+    <p style="margin:0 0 6px;font-size:20px;font-weight:700;letter-spacing:-0.03em;color:#c2f277">sprkl</p>
+    <h1 style="margin:0 0 10px;font-size:22px;color:${accent}">${title}</h1>
+    <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#a8b2ab">${message}</p>
+    <a href="${PUBLIC_BASE_URL}/app" style="display:inline-block;padding:11px 18px;border-radius:12px;background:#c2f277;color:#08110c;font-size:14px;font-weight:700;text-decoration:none">Open sprkl</a>
+  </main>
+</body></html>`
+}
+
+app.get("/auth/verify-email", async (req: Request, res: Response) => {
+  const token = typeof req.query.token === "string" ? req.query.token : ""
+  const wantsJson = String(req.headers.accept ?? "").includes("application/json")
+  if (!token) {
+    if (wantsJson) return res.status(400).json({ error: "token is required" })
+    return res.status(400).send(emailPage("Link missing", "This verification link is incomplete. Request a new one from your account settings.", false))
+  }
+  const row = await prisma.emailToken.findUnique({ where: { token } })
+  if (!row || row.type !== "VERIFY" || row.usedAt || row.expiresAt < new Date()) {
+    if (wantsJson) return res.status(400).json({ error: "this verification link is invalid or has expired" })
+    return res.status(400).send(emailPage("Link expired", "This verification link is invalid or has expired. Open sprkl and send a fresh one.", false))
+  }
+  await prisma.$transaction([
+    prisma.emailToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+    prisma.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date() } }),
+  ])
+  if (wantsJson) return res.json({ ok: true })
+  res.send(emailPage("Email verified", "Your address is confirmed. Activity notifications and password resets are now available.", true))
+})
+
+const emailSendAt = new Map<string, number>()
+function emailSendCooling(userId: string) {
+  const now = Date.now()
+  if (now - (emailSendAt.get(userId) ?? 0) < 60_000) return false
+  emailSendAt.set(userId, now)
+  if (emailSendAt.size > 5000) {
+    for (const [id, at] of emailSendAt) if (now - at > 60_000) emailSendAt.delete(id)
+  }
+  return true
+}
+
+app.patch("/me/email", requireAuth, async (req: Request, res: Response) => {
+  const raw = req.body?.email
+  if (typeof raw !== "string") return res.status(400).json({ error: "email is required" })
+  const email = raw.trim().toLowerCase()
+  if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    return res.status(400).json({ error: "Enter a valid email address" })
+  }
+  const taken = await prisma.user.findFirst({
+    where: { email, id: { not: req.user!.id } },
+    select: { id: true },
+  })
+  if (taken) return res.status(409).json({ error: "that email is already in use" })
+
+  const existing = await prisma.user.findUnique({
+    where: { id: req.user!.id },
+    select: { email: true, emailVerifiedAt: true },
+  })
+  const unchanged = existing?.email === email && existing?.emailVerifiedAt
+  if (!unchanged) {
+    if (!emailSendCooling(req.user!.id)) {
+      return res.status(429).json({ error: "Wait a minute before sending another verification email" })
+    }
+    await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { email, emailVerifiedAt: null },
+    })
+    const token = await issueEmailToken(prisma, req.user!.id, "VERIFY", 24 * 60 * 60 * 1000)
+    void sendVerificationEmail({ to: email, username: req.user!.username, token: token.token })
+  }
+  res.json({ email, emailVerifiedAt: unchanged ? existing?.emailVerifiedAt ?? null : null, mailConfigured: isMailConfigured() })
+})
+
+app.delete("/me/email", requireAuth, async (req: Request, res: Response) => {
+  await prisma.$transaction([
+    prisma.emailToken.updateMany({ where: { userId: req.user!.id, type: "VERIFY", usedAt: null }, data: { usedAt: new Date() } }),
+    prisma.user.update({ where: { id: req.user!.id }, data: { email: null, emailVerifiedAt: null } }),
+  ])
+  res.status(204).end()
+})
+
+app.post("/me/email/resend", requireAuth, async (req: Request, res: Response) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.user!.id },
+    select: { email: true, emailVerifiedAt: true, username: true },
+  })
+  if (!user?.email) return res.status(400).json({ error: "add an email address first" })
+  if (user.emailVerifiedAt) return res.status(400).json({ error: "this email is already verified" })
+  if (!emailSendCooling(req.user!.id)) {
+    return res.status(429).json({ error: "Wait a minute before resending" })
+  }
+  const token = await issueEmailToken(prisma, req.user!.id, "VERIFY", 24 * 60 * 60 * 1000)
+  const sent = await sendVerificationEmail({ to: user.email, username: user.username, token: token.token })
+  if (!sent) return res.status(503).json({ error: "mail is not configured on this server yet" })
+  res.json({ ok: true })
+})
+
+// Always answers 200 so the endpoint can't be used to discover accounts. The
+// cooldown is in-memory and only needs to stop accidental double-clicks.
+const resetRequestAt = new Map<string, number>()
+app.post("/auth/forgot-password", async (req: Request, res: Response) => {
+  const identifier = typeof req.body?.email === "string" ? req.body.email.trim()
+    : typeof req.body?.username === "string" ? req.body.username.trim()
+    : ""
+  if (!identifier) return res.status(400).json({ error: "email or username is required" })
+
+  const key = identifier.toLowerCase()
+  const now = Date.now()
+  const last = resetRequestAt.get(key) ?? 0
+  if (now - last < 60_000) return res.json({ ok: true })
+  resetRequestAt.set(key, now)
+  if (resetRequestAt.size > 5000) {
+    for (const [k, at] of resetRequestAt) if (now - at > 60_000) resetRequestAt.delete(k)
+  }
+
+  const user = await prisma.user.findFirst({
+    where: key.includes("@") ? { email: key } : { username: key },
+    select: { id: true, username: true, email: true, emailVerifiedAt: true },
+  })
+  if (user?.email && user.emailVerifiedAt) {
+    const token = await issueEmailToken(prisma, user.id, "RESET", 60 * 60 * 1000)
+    void sendPasswordResetEmail({ to: user.email, username: user.username, token: token.token })
+  }
+  res.json({ ok: true })
+})
+
+app.get("/auth/reset-password", async (req: Request, res: Response) => {
+  const token = typeof req.query.token === "string" ? req.query.token : ""
+  const form = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reset password · sprkl</title></head>
+<body style="margin:0;background:#080b0a;color:#f5f7f4;font-family:Arial,Helvetica,sans-serif;display:grid;place-items:center;min-height:100vh;padding:24px">
+  <main style="max-width:440px;width:100%;background:#111714;border:1px solid #253129;border-radius:18px;padding:28px">
+    <p style="margin:0 0 6px;font-size:20px;font-weight:700;letter-spacing:-0.03em;color:#c2f277">sprkl</p>
+    <h1 style="margin:0 0 14px;font-size:22px">Choose a new password</h1>
+    <form id="f" style="display:grid;gap:10px">
+      <input id="p" type="password" minlength="8" required placeholder="At least 8 characters" style="padding:12px;border-radius:10px;border:1px solid #314037;background:#0b100d;color:#f5f7f4;font-size:15px">
+      <button type="submit" style="padding:12px;border:0;border-radius:10px;background:#c2f277;color:#08110c;font-size:15px;font-weight:700;cursor:pointer">Save password</button>
+    </form>
+    <p id="m" style="margin:14px 0 0;font-size:13px;line-height:1.5;color:#a8b2ab"></p>
+  </main>
+  <script>
+    const token = ${JSON.stringify(token).replace(/</g, "\\u003c")};
+    document.getElementById('f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const m = document.getElementById('m');
+      const password = document.getElementById('p').value;
+      m.textContent = 'Saving...';
+      const r = await fetch('/api/auth/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password }) });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok) { m.style.color = '#c2f277'; m.textContent = 'Password updated. You can open sprkl and log in.'; document.getElementById('f').remove(); }
+      else { m.style.color = '#ff8a7a'; m.textContent = data.error || 'That link may have expired. Request a new one.'; }
+    });
+  </script>
+</body></html>`
+  res.send(form)
+})
+
+app.post("/auth/reset-password", async (req: Request, res: Response) => {
+  const token = typeof req.body?.token === "string" ? req.body.token : ""
+  const password = req.body?.password
+  if (!token) return res.status(400).json({ error: "token is required" })
+  if (typeof password !== "string" || password.length < 8) {
+    return res.status(400).json({ error: "password must be at least 8 characters" })
+  }
+  const row = await prisma.emailToken.findUnique({ where: { token } })
+  if (!row || row.type !== "RESET" || row.usedAt || row.expiresAt < new Date()) {
+    return res.status(400).json({ error: "this reset link is invalid or has expired" })
+  }
+  const passwordHash = await hashPassword(password)
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: row.userId }, data: { passwordHash } }),
+    prisma.emailToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+    prisma.session.deleteMany({ where: { userId: row.userId } }),
+  ])
+  res.json({ ok: true })
 })
 
 // GET /users — doubles as the People-search endpoint. ?q= filters by
@@ -539,7 +753,7 @@ app.get("/users/:id", optionalAuth, async (req: Request, res: Response) => {
       frame: true, banner: true, bannerUrl: true,
       bannerFocus: true, bannerFocusX: true, bannerZoom: true,
       suspendedUntil: true, suspensionReason: true, verifiedAt: true, stampCode: true,
-      lastSeenAt: true,
+      lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true,
       anthemTrackId: true, anthemTitle: true, anthemArtist: true, anthemArtwork: true, anthemPreview: true, anthemAddedAt: true,
     },
   })
@@ -611,7 +825,7 @@ app.get("/users/:id", optionalAuth, async (req: Request, res: Response) => {
 
   res.json({
     ...user,
-    online: isUserOnline(id),
+    ...presenceView(user),
     followersCount,
     followingCount,
     uploadsCount,
@@ -1387,7 +1601,7 @@ const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/
 // the topic-mute Save button and the instant-apply theme picker can both
 // call this without stomping on fields the other one owns.
 app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
-  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds } = req.body ?? {}
+  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications } = req.body ?? {}
   const data: Record<string, unknown> = {}
 
   if (mutedTopics !== undefined) {
@@ -1437,6 +1651,28 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: "isPrivate must be a boolean" })
     }
     data.isPrivate = isPrivate
+  }
+
+  if (emailNotifications !== undefined) {
+    if (typeof emailNotifications !== "boolean") {
+      return res.status(400).json({ error: "emailNotifications must be a boolean" })
+    }
+    data.emailNotifications = emailNotifications
+  }
+
+  // Presence privacy. `showOnlineStatus` hides the live dot; last-seen can be
+  // NOW (only while online), RECENT (timestamp when offline), or HIDDEN.
+  if (showOnlineStatus !== undefined) {
+    if (typeof showOnlineStatus !== "boolean") {
+      return res.status(400).json({ error: "showOnlineStatus must be a boolean" })
+    }
+    data.showOnlineStatus = showOnlineStatus
+  }
+  if (lastSeenVisibility !== undefined) {
+    if (!["NOW", "RECENT", "HIDDEN"].includes(lastSeenVisibility)) {
+      return res.status(400).json({ error: "lastSeenVisibility must be NOW, RECENT, or HIDDEN" })
+    }
+    data.lastSeenVisibility = lastSeenVisibility
   }
 
   // Push notification preferences. Only the known kinds are accepted; the
@@ -1534,7 +1770,7 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
   const updated = await prisma.user.update({
     where: { id: req.user!.id },
     data,
-    select: { mutedTopics: true, themeGlint1: true, themeGlint2: true, feedMode: true, feedOrder: true, hideEngagementCounts: true, isPrivate: true, notificationPrefs: true, pollIntervalSeconds: true, fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, bannerFocus: true, bannerFocusX: true, bannerZoom: true },
+    select: { mutedTopics: true, themeGlint1: true, themeGlint2: true, feedMode: true, feedOrder: true, hideEngagementCounts: true, isPrivate: true, showOnlineStatus: true, lastSeenVisibility: true, notificationPrefs: true, pollIntervalSeconds: true, fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, bannerFocus: true, bannerFocusX: true, bannerZoom: true, emailNotifications: true },
   })
 
   res.json(updated)
@@ -3517,11 +3753,18 @@ app.post("/hosting-interest", async (req: Request, res: Response) => {
   const source = typeof req.body?.source === "string" ? req.body.source.slice(0, 40) : "landing"
 
   try {
+    const existing = await prisma.hostingInterest.findUnique({ where: { email: rawEmail }, select: { id: true } })
     await prisma.hostingInterest.upsert({
       where: { email: rawEmail },
       create: { email: rawEmail, platform, source },
       update: {},
     })
+    if (!existing) {
+      void notifyAdmin(
+        "New hosting interest",
+        `${rawEmail}\nPlatform: ${platform ?? "unknown"}\nSource: ${source}`
+      )
+    }
     res.status(201).json({ ok: true })
   } catch (err) {
     console.error("hosting-interest failed", err)
@@ -3560,6 +3803,10 @@ app.post("/business-applications", async (req: Request, res: Response) => {
     const application = await prisma.businessApplication.create({
       data: { businessName, contactName, email, category, website, social, note, desiredUsername: desiredUsername || null },
     })
+    void notifyAdmin(
+      `New business application: ${businessName}`,
+      `Contact: ${contactName} <${email}>\nCategory: ${category ?? "not set"}\nWebsite: ${website ?? "not set"}\nSocial: ${social ?? "not set"}\nUsername: ${desiredUsername || "not set"}\n\n${note ?? "No note."}`
+    )
     res.status(201).json({ ok: true, id: application.id })
   } catch (err) {
     console.error("business application failed", err)
@@ -3575,6 +3822,7 @@ app.get("/config", async (_req: Request, res: Response) => {
   const value = Number(row?.value)
   res.json({
     pollIntervalSeconds: Number.isInteger(value) && value >= 5 && value <= 120 ? value : DEFAULT_POLL_SECONDS,
+    mailConfigured: isMailConfigured(),
   })
 })
 

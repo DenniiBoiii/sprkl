@@ -36,10 +36,10 @@ async function request(path, options = {}) {
 
 // --- Auth ---
 
-export async function signup({ username, password, displayName, dateOfBirth }) {
+export async function signup({ username, password, displayName, dateOfBirth, email }) {
   const result = await request("/auth/signup", {
     method: "POST",
-    body: JSON.stringify({ username, password, displayName, dateOfBirth }),
+    body: JSON.stringify({ username, password, displayName, dateOfBirth, email }),
   });
   setToken(result.token);
   return result.user;
@@ -457,6 +457,37 @@ export function updateSettings(partial) {
   return request("/me/settings", {
     method: "PATCH",
     body: JSON.stringify(partial),
+  });
+}
+
+// --- Account email ---
+
+export function setEmail(email) {
+  return request("/me/email", {
+    method: "PATCH",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function removeEmail() {
+  return request("/me/email", { method: "DELETE" });
+}
+
+export function resendEmailVerification() {
+  return request("/me/email/resend", { method: "POST" });
+}
+
+export function forgotPassword(identifier) {
+  return request("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify(identifier.includes("@") ? { email: identifier } : { username: identifier }),
+  });
+}
+
+export function resetPassword(token, password) {
+  return request("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, password }),
   });
 }
 

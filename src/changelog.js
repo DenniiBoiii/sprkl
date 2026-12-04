@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.4",
+    date: "2026-12-04",
+    title: "Account email and presence privacy",
+    items: [
+      "Add an email in Settings, Notifications, then verify it from the link. Activity mail is opt-in and honors the same follows, likes, comments, and messages toggles as push.",
+      "Forgot password now sends a single-use reset link that expires in one hour and signs out existing sessions after a reset.",
+      "Verification links expire in 24 hours. Resend them from Settings if the first one goes missing.",
+      "New business applications and hosting-interest signups now alert the owner by email.",
+      "Presence privacy: hide your online dot, and choose whether last seen shows only while online, a recent timestamp, or nothing at all.",
+      "Cleaned up the Feed & algorithm wording and refreshed the feed and profile screenshots.",
+    ],
+  },
+  {
     version: "1.2.3",
     date: "2026-12-04",
     title: "Requests, groups, presence, and group calls",

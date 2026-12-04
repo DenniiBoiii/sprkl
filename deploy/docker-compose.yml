@@ -31,6 +31,19 @@ services:
       # server's own 500 MB ceiling is the only constraint.
       GLINT_MAX_UPLOAD_MB: ${GLINT_MAX_UPLOAD_MB:-500}
       PORT: 3001
+      # Transactional mail (verification, password reset, activity, admin
+      # alerts). Submission goes to Mailcow on 587; the API never needs 25.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://sprkl.site}
+      MAIL_FROM: "${MAIL_FROM:-sprkl <noreply@sprkl.site>}"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@sprkl.site}
+      SMTP_HOST: ${SMTP_HOST:-mail.sprkl.site}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-noreply@sprkl.site}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Mailcow still presents its own self-signed certificate on 587. Set
+      # this to true once the SMTP listener has a trusted certificate.
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-false}
     volumes:
       # Bind-mounted rather than a named volume so media can be rsynced in and
       # backed up with plain files (see DEPLOY.md).

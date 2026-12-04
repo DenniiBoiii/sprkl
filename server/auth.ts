@@ -43,8 +43,10 @@ export function clientMetaFromRequest(req: Request) {
 // edits, the HTTP middleware, and the WebSocket handshake all stay in sync.
 export const SESSION_USER_SELECT = {
   id: true, username: true, displayName: true, avatarUrl: true, bio: true,
+  email: true, emailVerifiedAt: true, emailNotifications: true,
   mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true,
   feedMode: true, hideEngagementCounts: true, isPrivate: true,
+  showOnlineStatus: true, lastSeenVisibility: true,
   notificationPrefs: true, pollIntervalSeconds: true,
   fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, feedOrder: true,
   suspendedUntil: true, suspensionReason: true,
@@ -61,6 +63,9 @@ type SessionUser = {
   displayName: string
   avatarUrl: string | null
   bio: string | null
+  email: string | null
+  emailVerifiedAt: Date | null
+  emailNotifications: boolean
   mutedTopics: Topic[]
   role: UserRole
   themeGlint1: string | null
@@ -68,6 +73,8 @@ type SessionUser = {
   feedMode: FeedMode
   hideEngagementCounts: boolean
   isPrivate: boolean
+  showOnlineStatus: boolean
+  lastSeenVisibility: string
   notificationPrefs: unknown
   pollIntervalSeconds: number | null
   fontDisplay: string | null

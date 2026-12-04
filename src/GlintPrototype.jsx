@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff } from "lucide-react";
+import { Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
@@ -4669,6 +4669,8 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   const [feedOrder, setFeedOrder] = useState(currentUser.feedOrder ?? "CHRONOLOGICAL");
   const [hideEngagementCounts, setHideEngagementCounts] = useState(currentUser.hideEngagementCounts ?? false);
   const [isPrivate, setIsPrivate] = useState(currentUser.isPrivate ?? false);
+  const [showOnlineStatus, setShowOnlineStatus] = useState(currentUser.showOnlineStatus !== false);
+  const [lastSeenVisibility, setLastSeenVisibility] = useState(currentUser.lastSeenVisibility ?? "RECENT");
   const [notificationPrefs, setNotificationPrefs] = useState(() => ({
     follows: true,
     likes: true,
@@ -4678,6 +4680,11 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   }));
   const [pollIntervalSeconds, setPollIntervalSeconds] = useState(currentUser.pollIntervalSeconds ?? "");
   const [hapticsOn, setHapticsOn] = useState(() => isHapticsEnabled());
+  const [emailDraft, setEmailDraft] = useState(currentUser.email ?? "");
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMessage, setEmailMessage] = useState(null);
+  const [emailError, setEmailError] = useState(null);
+  const [emailNotifications, setEmailNotifications] = useState(currentUser.emailNotifications !== false);
   const [audiences, setAudiences] = useState([]);
   const [following, setFollowing] = useState([]);
   const [audienceName, setAudienceName] = useState("");
@@ -4725,6 +4732,87 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
     } catch (err) {
       console.error("Failed to save notification preferences:", err);
       setNotificationPrefs((prev) => ({ ...prev, [key]: !next[key] }));
+    }
+  };
+
+  // Email is a separate, opt-in channel. The address stays private; adding one
+  // sends a verification link, and activity mail only starts after it's
+  // confirmed.
+  const saveEmail = async () => {
+    const address = emailDraft.trim();
+    if (!address) { setEmailError("Enter an email address first"); return; }
+    setEmailBusy(true); setEmailError(null); setEmailMessage(null);
+    try {
+      const result = await api.setEmail(address);
+      onSettingsChange({ email: result.email, emailVerifiedAt: result.emailVerifiedAt });
+      setEmailMessage(result.mailConfigured === false
+        ? "Saved. Mail is not configured on this server yet, so the verification link will follow once SMTP is live."
+        : "Saved. Check your inbox for the verification link.");
+    } catch (err) {
+      setEmailError(err.message || "Couldn't save that address");
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const resendEmail = async () => {
+    setEmailBusy(true); setEmailError(null); setEmailMessage(null);
+    try {
+      await api.resendEmailVerification();
+      setEmailMessage("Verification email sent. Check your inbox and spam folder.");
+    } catch (err) {
+      setEmailError(err.message || "Couldn't send that email");
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const clearEmail = async () => {
+    setEmailBusy(true); setEmailError(null); setEmailMessage(null);
+    try {
+      await api.removeEmail();
+      setEmailDraft("");
+      onSettingsChange({ email: null, emailVerifiedAt: null });
+      setEmailMessage("Email removed. Account mail is off.");
+    } catch (err) {
+      setEmailError(err.message || "Couldn't remove that address");
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const toggleEmailNotifications = async () => {    const next = !emailNotifications;
+    setEmailNotifications(next);
+    try {
+      await api.updateSettings({ emailNotifications: next });
+      onSettingsChange({ emailNotifications: next });
+    } catch (err) {
+      console.error("Failed to save email notification preference:", err);
+      setEmailNotifications(!next);
+    }
+  };
+
+  const toggleOnlineStatus = async () => {
+    const next = !showOnlineStatus;
+    setShowOnlineStatus(next);
+    try {
+      await api.updateSettings({ showOnlineStatus: next });
+      onSettingsChange({ showOnlineStatus: next });
+    } catch (err) {
+      console.error("Failed to save online status visibility:", err);
+      setShowOnlineStatus(!next);
+    }
+  };
+
+  const chooseLastSeen = async (value) => {
+    const previous = lastSeenVisibility;
+    setLastSeenVisibility(value);
+    try {
+      await api.updateSettings({ lastSeenVisibility: value });
+      onSettingsChange({ lastSeenVisibility: value });
+    } catch (err) {
+      console.error("Failed to save last seen visibility:", err);
+      setLastSeenVisibility(previous);
     }
   };
 
@@ -4848,9 +4936,9 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
       case "feed":
         return renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, setFeedMode, setFeedOrder, setHideEngagementCounts, setSaved, toggle });
       case "privacy":
-        return renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes });
+        return renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes, showOnlineStatus, toggleOnlineStatus, lastSeenVisibility, chooseLastSeen });
       case "notifications":
-        return renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref, pollIntervalSeconds, globalPollInterval: appConfig?.pollIntervalSeconds ?? 20, savePollInterval, hapticsOn, onToggleHaptics: () => {
+        return renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref, pollIntervalSeconds, globalPollInterval: appConfig?.pollIntervalSeconds ?? 20, savePollInterval, hapticsOn, emailDraft, setEmailDraft, emailBusy, emailMessage, emailError, saveEmail, resendEmail, clearEmail, emailNotifications, toggleEmailNotifications, emailVerified: Boolean(currentUser.emailVerifiedAt), savedEmail: currentUser.email ?? null, mailConfigured: appConfig?.mailConfigured !== false, onToggleHaptics: () => {
           const next = !hapticsOn;
           setHapticsOn(next);
           setHapticsEnabled(next);
@@ -5506,7 +5594,7 @@ function renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, s
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Feed order</p>
       </div>
       <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-        Choose what order your Pulse feed uses. Sprkl is built to be the antidote to the endless scroll — chronological is always available and never hidden.
+        Choose what order your Pulse feed uses. Sprkl is built to be the antidote to the endless scroll. Chronological is always available and never hidden.
       </p>
 
       <div className="flex flex-col gap-2 mb-4">
@@ -5533,7 +5621,7 @@ function renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, s
             <span className="font-body text-[12px] font-semibold flex items-center gap-1.5" style={{ color: "var(--text-primary)" }}>
               For you <span className="font-body text-[12px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>coming soon</span>
             </span>
-            <span className="font-body text-[12px] block mt-0.5" style={{ color: "var(--text-muted)" }}>Recommendations once Sprkl's ranking ships — until then it behaves like Chronological.</span>
+            <span className="font-body text-[12px] block mt-0.5" style={{ color: "var(--text-muted)" }}>Recommendations once Sprkl's ranking ships. Until then it behaves like Chronological.</span>
           </span>
         </button>
       </div>
@@ -5543,7 +5631,7 @@ function renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, s
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Who’s in your feed</p>
       </div>
       <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
-        Turn discovery off to see only people you follow — a calm, chronological circle with nothing wider mixed in.
+        Turn discovery off to see only people you follow. A calm, chronological circle with nothing wider mixed in.
       </p>
       <button
         onClick={() => { setSaved(false); setFeedMode(feedMode === "FOLLOWING_ONLY" ? "ALL" : "FOLLOWING_ONLY"); }}
@@ -5562,7 +5650,7 @@ function renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, s
         <p className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>Engagement counts</p>
       </div>
       <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
-        Hide like/comment/share numbers — see a pulse for what it is, not how many people reacted.
+        Hide like/comment/share numbers. See a pulse for what it is, not how many people reacted.
       </p>
       <button
         onClick={() => { setSaved(false); setHideEngagementCounts((v) => !v); }}
@@ -5580,7 +5668,7 @@ function renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, s
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Muted topics</p>
       </div>
       <p className="font-body text-[12px] mb-4" style={{ color: "var(--text-muted)" }}>
-        Pulses tagged with a muted topic are removed from your feed entirely — not just hidden, filtered out before it ever reaches you.
+        Pulses tagged with a muted topic are removed from your feed entirely. Not just hidden, filtered out before it ever reaches you.
       </p>
       <div className="flex flex-wrap gap-2">
         {TOPICS.map((t) => {
@@ -5592,7 +5680,7 @@ function renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, s
               aria-pressed={isMuted}
               className={`chip ${isMuted ? "" : "chip--solid"}`}
             >
-              {isMuted ? `${t.label} — muted` : t.label}
+              {isMuted ? `${t.label} · muted` : t.label}
             </button>
           );
         })}
@@ -5683,7 +5771,7 @@ function renderAudiencesSubPage({ audiences, following, audienceName, setAudienc
   );
 }
 
-function renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref, pollIntervalSeconds, globalPollInterval, savePollInterval, hapticsOn, onToggleHaptics }) {
+function renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref, pollIntervalSeconds, globalPollInterval, savePollInterval, hapticsOn, emailDraft, setEmailDraft, emailBusy, emailMessage, emailError, saveEmail, resendEmail, clearEmail, emailNotifications, toggleEmailNotifications, emailVerified, savedEmail, mailConfigured, onToggleHaptics }) {
   const kinds = [
     { key: "follows", title: "Follows", description: "New followers and follow requests" },
     { key: "likes", title: "Likes", description: "Someone likes your pulse" },
@@ -5693,7 +5781,67 @@ function renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref,
   const currentPoll = pollIntervalSeconds === "" || pollIntervalSeconds == null ? globalPollInterval : Number(pollIntervalSeconds);
   return (
     <>
-      <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
+      <div className="flex items-center gap-2 mb-1 pt-2">
+        <Mail size={14} style={{ color: "var(--text-muted)" }} />
+        <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Email notifications</p>
+      </div>
+      <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+        Optional. Activity and system mail go to this address, never to anyone else. Messages are batched so one busy pulse can't flood your inbox.
+      </p>
+      <div className="flex flex-col gap-2 px-3.5 py-3 rounded-xl mb-2" style={{ background: "var(--surface)" }}>
+        <div className="flex items-center gap-2">
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            value={emailDraft}
+            onChange={(e) => setEmailDraft(e.target.value)}
+            placeholder="you@example.com"
+            aria-label="Email address"
+            className="flex-1 min-w-0 rounded-lg px-3 py-2 font-body text-[12px] outline-none"
+            style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+          />
+          {savedEmail ? (
+            <button onClick={clearEmail} disabled={emailBusy} className="press px-3 py-2 rounded-lg font-body text-[11px] font-semibold flex-shrink-0" style={{ background: "rgba(255,255,255,0.08)", color: "var(--text-muted)" }}>
+              Remove
+            </button>
+          ) : null}
+          <button onClick={saveEmail} disabled={emailBusy} className="press px-3 py-2 rounded-lg font-body text-[11px] font-bold flex-shrink-0" style={{ background: emailBusy ? "rgba(255,255,255,0.12)" : "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+            {emailBusy ? "Saving" : savedEmail ? "Update" : "Add"}
+          </button>
+        </div>
+        {savedEmail ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-body text-[11px]" style={{ color: emailVerified ? "var(--glint-1)" : "#e6b566" }}>
+              {emailVerified ? "Verified" : mailConfigured ? "Not verified yet" : "Saved, waiting on SMTP"}
+            </span>
+            {!emailVerified && mailConfigured ? (
+              <button onClick={resendEmail} disabled={emailBusy} className="press font-body text-[11px] font-semibold underline" style={{ color: "var(--text-primary)" }}>
+                Resend link
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {emailMessage ? <p className="font-body text-[11px]" style={{ color: "var(--glint-1)" }}>{emailMessage}</p> : null}
+        {emailError ? <p className="font-body text-[11px]" style={{ color: "#ff8a7a" }}>{emailError}</p> : null}
+      </div>
+      <button
+        onClick={toggleEmailNotifications}
+        aria-pressed={emailNotifications && emailVerified}
+        disabled={!emailVerified}
+        className="flex items-center justify-between w-full px-3.5 py-3 rounded-xl mb-2 text-left"
+        style={{ background: "var(--surface)", opacity: emailVerified ? 1 : 0.6 }}
+      >
+        <span className="flex-1 min-w-0">
+          <span className="font-body text-[12px] font-semibold block" style={{ color: "var(--text-primary)" }}>Email me about activity</span>
+          <span className="font-body text-[12px] block mt-0.5" style={{ color: "var(--text-muted)" }}>{emailVerified ? "Follows, likes, comments, and messages, honoring the toggles below" : "Verify an email address first"}</span>
+        </span>
+        <div className="w-9 h-5 rounded-full flex items-center px-0.5 flex-shrink-0 ml-3" style={{ background: emailNotifications && emailVerified ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "rgba(255,255,255,0.12)", justifyContent: emailNotifications && emailVerified ? "flex-end" : "flex-start" }}>
+          <div className="w-4 h-4 rounded-full" style={{ background: "var(--void)" }} />
+        </div>
+      </button>
+
+      <div className="flex items-center gap-2 mb-1 mt-5 pt-4 border-t" style={{ borderColor: "var(--hairline)" }}>
         <Bell size={14} style={{ color: "var(--text-muted)" }} />
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Push notifications</p>
       </div>
@@ -5787,7 +5935,7 @@ function renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref,
   );
 }
 
-function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes }) {
+function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes, showOnlineStatus, toggleOnlineStatus, lastSeenVisibility, chooseLastSeen }) {
   return (
     <>
       <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
@@ -5825,6 +5973,46 @@ function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSav
         <span className="font-body text-[12px]" style={{ color: "var(--text-primary)" }}>Blocked & muted accounts</span>
         <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>manage</span>
       </button>
+
+      <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
+        <EyeOff size={14} style={{ color: "var(--text-muted)" }} />
+        <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Presence</p>
+      </div>
+      <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
+        You control what other people see. Hiding presence does not stop messages or calls.
+      </p>
+      <button
+        onClick={toggleOnlineStatus}
+        aria-pressed={showOnlineStatus}
+        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-2"
+        style={{ background: "var(--surface)" }}
+      >
+        <span className="flex-1 min-w-0">
+          <span className="font-body text-[12px] font-semibold block" style={{ color: "var(--text-primary)" }}>Show online status</span>
+          <span className="font-body text-[12px] block mt-0.5" style={{ color: "var(--text-muted)" }}>{showOnlineStatus ? "The live dot appears in chats, calls, and your profile" : "The live dot is hidden everywhere"}</span>
+        </span>
+        <div className="w-9 h-5 rounded-full flex items-center px-0.5 flex-shrink-0 ml-3" style={{ background: showOnlineStatus ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "rgba(255,255,255,0.12)", justifyContent: showOnlineStatus ? "flex-end" : "flex-start" }}>
+          <div className="w-4 h-4 rounded-full" style={{ background: "var(--void)" }} />
+        </div>
+      </button>
+      <p className="font-body text-[12px] font-semibold mb-2" style={{ color: "var(--text-primary)" }}>Last seen</p>
+      <div className="flex flex-wrap gap-2 mb-4">
+        {[
+          ["NOW", "Only while online", "No timestamp after you leave"],
+          ["RECENT", "Recent time", "Active 5m ago, and so on"],
+          ["HIDDEN", "Hidden", "Never show a timestamp"],
+        ].map(([value, label, hint]) => (
+          <button
+            key={value}
+            onClick={() => chooseLastSeen(value)}
+            aria-pressed={lastSeenVisibility === value}
+            className={`chip !py-1.5 !text-[12px] ${lastSeenVisibility === value ? "chip--solid" : ""}`}
+            title={hint}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
     </>
   );
 }
@@ -12928,7 +13116,9 @@ function AuthScreen({ onAuthenticated, onBack }) {
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
+  const [email, setEmail] = useState("");
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   // Second login step: entered when the account has 2FA enabled.
   const [awaiting2fa, setAwaiting2fa] = useState(false);
@@ -12944,6 +13134,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
 
     if (mode === "signup" && !dateOfBirth) {
       setError("Date of birth is required");
@@ -12960,11 +13151,29 @@ function AuthScreen({ onAuthenticated, onBack }) {
         }
         onAuthenticated(result.user);
       } else {
-        const user = await api.signup({ username, password, displayName: displayName || username, dateOfBirth });
+        const user = await api.signup({ username, password, displayName: displayName || username, dateOfBirth, email });
         onAuthenticated(user);
       }
     } catch (err) {
       setError(err.message || "Something went wrong");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleForgot = async () => {
+    setError(null);
+    setNotice(null);
+    if (!username.trim()) {
+      setError("Type your username or email above first");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await api.forgotPassword(username.trim());
+      setNotice("If that account has a verified email, a reset link is on its way.");
+    } catch (err) {
+      setError(err.message || "Couldn't start a reset");
     } finally {
       setSubmitting(false);
     }
@@ -13085,6 +13294,16 @@ function AuthScreen({ onAuthenticated, onBack }) {
               />
               <p className="font-body text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>You must be 13 or older to create an account.</p>
             </div>
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="email (optional, for account mail)"
+              aria-label="Email address (optional)"
+              type="email"
+              autoComplete="email"
+              className="rounded-full px-4 py-3 font-body text-sm outline-none"
+              style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+            />
           </>
         )}
         <input
@@ -13101,6 +13320,9 @@ function AuthScreen({ onAuthenticated, onBack }) {
         {error && (
           <p className="font-body text-xs px-1" style={{ color: "var(--glint-1)" }}>{error}</p>
         )}
+        {notice && (
+          <p className="font-body text-xs px-1" style={{ color: "var(--glint-1)" }}>{notice}</p>
+        )}
 
         <button
           type="submit"
@@ -13112,8 +13334,19 @@ function AuthScreen({ onAuthenticated, onBack }) {
         </button>
       </form>
 
+      {mode === "login" && (
+        <button
+          onClick={handleForgot}
+          disabled={submitting}
+          className="press mt-3 font-body text-xs text-center"
+          style={{ color: "var(--text-muted)" }}
+        >
+          Forgot password?
+        </button>
+      )}
+
       <button
-        onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(null); }}
+        onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(null); setNotice(null); }}
         className="press mt-4 font-body text-xs text-center"
         style={{ color: "var(--text-muted)" }}
       >

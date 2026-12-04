@@ -5,6 +5,7 @@ import { CallType, CallStatus } from "@prisma/client"
 import type { Express, RequestHandler, Request, Response } from "express"
 import { resolveSession } from "./auth"
 import { sendPushToUser } from "./push"
+import { sendDirectMessageEmail } from "./emailNotify"
 
 const MAX_MESSAGE_LENGTH = 2000
 
@@ -92,6 +93,21 @@ const serializeMessage = (m: Message, viewerId: string): SerializedMessage => ({
 
 export function isUserOnline(userId: string) {
   return (socketsByUser.get(userId)?.size ?? 0) > 0
+}
+
+// Presence as other people are allowed to see it. The live dot and the last
+// seen timestamp are separate switches: someone can appear online but keep
+// their offline time private, or hide both.
+export function presenceView(user: {
+  id: string
+  lastSeenAt?: Date | null
+  showOnlineStatus?: boolean | null
+  lastSeenVisibility?: string | null
+}) {
+  const online = user.showOnlineStatus !== false && isUserOnline(user.id)
+  const visibility = user.lastSeenVisibility ?? "RECENT"
+  const lastSeenAt = visibility === "HIDDEN" || visibility === "NOW" ? null : user.lastSeenAt ?? null
+  return { online, lastSeenAt }
 }
 
 // Blocking is symmetric in this app (blocks apply in both directions), so a
@@ -434,6 +450,12 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           }
         }
         ws.send(JSON.stringify({ kind: "sent", tempId, message: serializeMessage(message, userId), requested }))
+        void sendDirectMessageEmail(prisma, {
+          recipientId: to,
+          senderId: userId,
+          preview: content,
+          requested,
+        })
         return
       }
     })
@@ -543,10 +565,10 @@ export function registerDmRoutes(
     const partners = partnerIds.length
       ? await prisma.user.findMany({
           where: { id: { in: partnerIds } },
-          select: { id: true, username: true, displayName: true, avatarUrl: true, isPrivate: true, lastSeenAt: true },
+          select: { id: true, username: true, displayName: true, avatarUrl: true, isPrivate: true, lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true },
         })
       : []
-    const partnerById = new Map(partners.map((p) => [p.id, { ...p, online: isUserOnline(p.id) }]))
+    const partnerById = new Map(partners.map((p) => [p.id, { ...p, ...presenceView(p) }]))
 
     const ordered = [...threads.entries()]
       .filter(([partnerId]) => !requestSenderIds.has(partnerId))
@@ -575,10 +597,10 @@ export function registerDmRoutes(
     const partners = partnerIds.length
       ? await prisma.user.findMany({
           where: { id: { in: partnerIds } },
-          select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true },
+          select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true },
         })
       : []
-    const partnerById = new Map(partners.map((p) => [p.id, { ...p, online: isUserOnline(p.id) }]))
+    const partnerById = new Map(partners.map((p) => [p.id, { ...p, ...presenceView(p) }]))
     res.json(
       visible
         .map((c) => {
@@ -610,7 +632,7 @@ export function registerDmRoutes(
       orderBy: { createdAt: "desc" },
       take: 100,
       include: {
-        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true } },
+        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true } },
       },
     })
     const senderIds = rows.map((r) => r.senderId)
@@ -629,7 +651,7 @@ export function registerDmRoutes(
     }
     res.json(rows.map((r) => ({
       id: r.id,
-      sender: { ...r.sender, online: isUserOnline(r.sender.id) },
+      sender: { ...r.sender, ...presenceView(r.sender) },
       createdAt: r.createdAt,
       count: counts.get(r.senderId) ?? 0,
       message: latest.get(r.senderId) ? serializeMessage(latest.get(r.senderId)!, me) : null,
@@ -642,7 +664,7 @@ export function registerDmRoutes(
     const me = req.user!.id
     const request = await prisma.messageRequest.findUnique({
       where: { id: req.params.id },
-      include: { sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true } } },
+      include: { sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true } } },
     })
     if (!request || request.recipientId !== me) return res.status(404).json({ error: "request not found" })
     if (request.status !== "ACCEPTED") {
@@ -652,7 +674,7 @@ export function registerDmRoutes(
       ])
     }
     sendToUser(request.senderId, { kind: "message-request-accepted", requestId: request.id, by: me })
-    res.json({ ok: true, partner: { ...request.sender, online: isUserOnline(request.sender.id) } })
+    res.json({ ok: true, partner: { ...request.sender, ...presenceView(request.sender) } })
   })
 
   // POST /dm/requests/:id/decline — recipient says no. The sender is told, and
@@ -677,7 +699,7 @@ export function registerDmRoutes(
     }
     const partner = await prisma.user.findUnique({
       where: { id: partnerId },
-      select: { id: true, username: true, displayName: true, avatarUrl: true, isPrivate: true, lastSeenAt: true },
+      select: { id: true, username: true, displayName: true, avatarUrl: true, isPrivate: true, lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true },
     })
     if (!partner) return res.status(404).json({ error: "User not found" })
     if (await isBlockedEitherWay(prisma, me, partnerId)) {
@@ -715,7 +737,7 @@ export function registerDmRoutes(
       select: { id: true, status: true, createdAt: true },
     })
     res.json({
-      partner: { ...partner, online: isUserOnline(partner.id) },
+      partner: { ...partner, ...presenceView(partner) },
       messages: messages.map((m) => serializeMessage(m, me)),
       calls,
       request: request ? { ...request, direction: "OUTGOING" } : null,

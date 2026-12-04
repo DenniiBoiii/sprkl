@@ -60,9 +60,12 @@ The iOS build is not an App Store build. TestFlight needs a paid Apple Developer
   <img src="docs/screenshots/landing.png" alt="sprkl landing page" width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/fyp-mobile.png" alt="sprkl For You feed on mobile" width="30%">
-  <img src="docs/screenshots/transparency.png" alt="sprkl feed order, following-only, hide counts, and muted topics controls" width="30%">
-  <img src="docs/screenshots/app-mobile.png" alt="sprkl mobile messages with Chats, Groups, Requests, and Calls" width="30%">
+  <img src="docs/screenshots/fyp-mobile.png" alt="sprkl For You feed on mobile" width="48%">
+  <img src="docs/screenshots/transparency.png" alt="sprkl feed order, following-only, hide counts, and muted topics controls" width="48%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/profile.png" alt="sprkl profile page with photo grid" width="48%">
+  <img src="docs/screenshots/app-mobile.png" alt="sprkl mobile messages with Chats, Groups, Requests, and Calls" width="48%">
 </p>
 <p align="center">
   <img src="docs/screenshots/fyp-desktop.png" alt="sprkl desktop For You feed" width="100%">
