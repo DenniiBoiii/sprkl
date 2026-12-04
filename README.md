@@ -57,7 +57,11 @@ The iOS build is not an App Store build. TestFlight needs a paid Apple Developer
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/landing.png" alt="sprkl landing page" width="100%">
+  <img src="docs/screenshots/landing.png" alt="sprkl public homepage with the editorial hero and real product screenshots" width="100%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/landing-features.png" alt="sprkl homepage feature section with the editorial type system" width="49%">
+  <img src="docs/screenshots/landing-host.png" alt="sprkl homepage self-host panel and waitlist" width="49%">
 </p>
 <p align="center">
   <img src="docs/screenshots/fyp-mobile.png" alt="sprkl For You feed on mobile" width="48%">

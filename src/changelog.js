@@ -14,6 +14,7 @@ export const CHANGELOG = [
       "New business applications and hosting-interest signups now alert the owner by email.",
       "Presence privacy: hide your online dot, and choose whether last seen shows only while online, a recent timestamp, or nothing at all.",
       "Cleaned up the Feed & algorithm wording and refreshed the feed and profile screenshots.",
+      "The public homepage now uses a bolder editorial layout with real product screenshots and a clearer build table.",
     ],
   },
   {

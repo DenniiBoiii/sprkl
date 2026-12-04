@@ -2,31 +2,19 @@ import React, { useEffect, useMemo, useState } from "react"
 import {
   ArrowRight,
   ArrowUpRight,
-  Bookmark,
-  BookOpen,
-  Calendar,
   Check,
-  CircleDashed,
-  Clock,
   Download,
-  Globe2,
-  Heart,
   Loader2,
-  MessageCircle,
   Monitor,
-  Music2,
-  Plus,
-  Repeat2,
-  Search,
-  Send,
   Server,
   ShieldCheck,
   Smartphone,
-  Sparkles,
-  User,
-  Zap,
 } from "lucide-react"
 import glintLogo from "./assets/glint-logo.png"
+import feedShot from "./assets/landing/feed.webp"
+import profileShot from "./assets/landing/profile.webp"
+import messagesShot from "./assets/landing/messages.webp"
+import desktopShot from "./assets/landing/desktop.webp"
 import { detectPlatform, platformLabel, isMobileDevice } from "./device.js"
 import { CHANGELOG } from "./changelog.js"
 import "./landing.css"
@@ -37,8 +25,16 @@ const API_BASE =
     ? "http://localhost:3001"
     : "/api")
 
-const FALLBACK_VERSION = "1.2.3"
+const FALLBACK_VERSION = "1.2.4"
 const DOWNLOADS = "/downloads"
+
+const TICKER = [
+  "No invented metrics",
+  "No rented reach",
+  "No black box",
+  "Chronological by default",
+  "Your circle, not their algorithm",
+]
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return null
@@ -52,126 +48,56 @@ function downloadUrl(manifest, platform, kind) {
   return kind === "ios" ? `${DOWNLOADS}/sprkl-ios-latest.ipa` : `${DOWNLOADS}/sprkl-android-latest.apk`
 }
 
-function PlayBadge({ children, tone = "lime" }) {
-  return <span className={`lp-badge lp-badge--${tone}`}>{children}</span>
-}
-
-function GlassCard({ children, className = "", as: Tag = "div", ...rest }) {
-  return <Tag className={`lp-glass ${className}`} {...rest}>{children}</Tag>
-}
-
-function PhoneMock() {
+function HeroCollage() {
   return (
-    <div className="lp-phone-wrap" aria-hidden="true">
-      <div className="lp-phone">
-        <div className="lp-phone__screen">
-          <div className="lp-phone__media">
-            <div className="lp-phone__orb lp-phone__orb--a" />
-            <div className="lp-phone__orb lp-phone__orb--b" />
-            <div className="lp-phone__grain" />
-            <div className="lp-phone__top">
-              <span className="lp-phone__brand">
-                <img src={glintLogo} alt="" />
-                sprkl
-              </span>
-              <span className="lp-phone__switch">
-                <span>Following</span>
-                <span className="is-on">Discover</span>
-              </span>
-              <span className="lp-phone__header-icons">
-                <span className="lp-phone__header-icon"><Sparkles size={12} /></span>
-                <span className="lp-phone__header-icon"><Search size={12} /></span>
-              </span>
-            </div>
-            <div className="lp-phone__rail">
-              <span className="lp-phone__avatar" />
-              <span className="lp-phone__action">
-                <span className="lp-phone__rail-btn"><Heart size={14} /></span>
-                <span>248</span>
-              </span>
-              <span className="lp-phone__action">
-                <span className="lp-phone__rail-btn"><MessageCircle size={14} /></span>
-                <span>31</span>
-              </span>
-              <span className="lp-phone__action">
-                <span className="lp-phone__rail-btn"><Bookmark size={13} /></span>
-              </span>
-              <span className="lp-phone__action">
-                <span className="lp-phone__rail-btn"><Repeat2 size={14} /></span>
-                <span>24</span>
-              </span>
-              <span className="lp-phone__sound">
-                <Music2 size={13} />
-              </span>
-            </div>
-            <div className="lp-phone__caption">
-              <p><strong>@mara</strong> golden hour on the roof, one more time.</p>
-              <span className="lp-phone__audio">♫ rooftop hum · original sound</span>
-              <div className="lp-phone__tags">
-                <span>#goldenhour</span>
-                <span>#circles</span>
-              </div>
-            </div>
-          </div>
-          <div className="lp-phone__nav">
-            <span className="is-active"><Sparkles size={16} />Pulse</span>
-            <span><CircleDashed size={16} />Circles</span>
-            <span className="lp-phone__split">
-              <span className="lp-phone__split-btn"><Send size={13} /></span>
-              <span className="lp-phone__split-divider" />
-              <span className="lp-phone__split-btn"><Plus size={15} /></span>
-            </span>
-            <span><Calendar size={16} />Events</span>
-            <span><User size={16} />You</span>
-          </div>
-        </div>
-      </div>
+    <div className="lp-collage" aria-hidden="true">
+      <span className="lp-collage__meta">FIG. 01 / THE PRODUCT</span>
+      <figure className="lp-collage__card lp-collage__card--back">
+        <img src={profileShot} alt="" width="780" height="1688" />
+        <figcaption><span>02</span> Your profile</figcaption>
+      </figure>
+      <figure className="lp-collage__card lp-collage__card--front">
+        <img src={feedShot} alt="" width="780" height="1688" />
+        <figcaption><span>01</span> The feed</figcaption>
+      </figure>
     </div>
   )
 }
 
-function DownloadCard({ platform, manifest }) {
+function BuildRow({ platform, manifest }) {
   const detected = detectPlatform()
   const isIos = platform === "ios"
-  const isAndroid = platform === "android"
-  const recommended = (isIos && detected === "ios") || (isAndroid && detected === "android")
+  const recommended = (isIos && detected === "ios") || (!isIos && detected === "android")
   const entry = manifest?.[platform]
   const size = formatBytes(entry?.size)
   const file = downloadUrl(manifest, platform, platform)
 
   return (
-    <GlassCard className={`lp-download ${recommended ? "is-recommended" : ""}`}>
-      <div className="lp-download__head">
-        <span className={`lp-download__icon ${isIos ? "is-ios" : "is-android"}`}>
-          <Smartphone size={20} />
-        </span>
+    <article className={`lp-build ${recommended ? "is-recommended" : ""}`}>
+      <div className="lp-build__platform">
+        <span className="lp-build__icon"><Smartphone size={19} /></span>
         <div>
-          <h3>{isIos ? "iPhone & iPad" : "Android"}</h3>
-          <p>{isIos ? "Unsigned IPA for Sideloadly" : "Direct APK install"}</p>
+          <span className="lp-build__label">{isIos ? "iPhone & iPad" : "Android"}</span>
+          <span className="lp-build__note">{isIos ? "Unsigned IPA for Sideloadly" : "Direct APK install"}</span>
         </div>
-        {recommended && <PlayBadge>For this device</PlayBadge>}
+        {recommended && <span className="lp-build__badge">This device</span>}
       </div>
-      <div className="lp-download__meta">
+      <div className="lp-build__meta">
         <span>v{manifest?.version || FALLBACK_VERSION}</span>
         {size && <span>{size}</span>}
         {manifest?.built && <span>{manifest.built}</span>}
       </div>
-      <a className="lp-btn lp-btn--soft lp-download__btn" href={file} download>
-        <Download size={16} /> Download {isIos ? "IPA" : "APK"}
+      <a className="lp-btn lp-btn--solid lp-btn--sm lp-build__action" href={file} download>
+        Download {isIos ? "IPA" : "APK"} <ArrowUpRight size={14} />
       </a>
-      <p className="lp-download__note">
-        {isIos
-          ? "Apple does not allow unsigned apps in the App Store. Install with Sideloadly on a Mac or PC."
-          : "Enable “Install unknown apps” for your browser, then open the downloaded file."}
-      </p>
-    </GlassCard>
+    </article>
   )
 }
 
 const INSIDE_TABS = [
   {
     id: "moderation",
-    label: "Moderation",
+    label: "01 / Moderation",
     title: "Human review, with receipts.",
     copy: "Reports go into a queue with duplicate grouping, previews, and a required decision note. Owners can verify accounts, promote moderators, suspend with a reason, and read server analytics. Members can appeal a removal and see exactly why it happened.",
     points: [
@@ -185,7 +111,7 @@ const INSIDE_TABS = [
   },
   {
     id: "personalisation",
-    label: "Personalisation",
+    label: "02 / Personalisation",
     title: "Make it look like you.",
     copy: "Themes, fonts, avatar frames, banners, and a profile anthem are all built in. Pick two colors, choose from eleven font pairs, crop a banner right on your profile, and keep the choices across the app.",
     points: [
@@ -199,7 +125,7 @@ const INSIDE_TABS = [
   },
   {
     id: "algorithm",
-    label: "The algorithm",
+    label: "03 / The algorithm",
     title: "A feed you can inspect.",
     copy: "Chronological is the default and never hidden. Following-only removes discovery entirely. Muted topics are filtered before delivery. A feedprint is a shareable lens built from the topics you actually engage with, so you can see and share your own signal.",
     points: [
@@ -266,111 +192,144 @@ export default function LandingPage() {
   const primaryDownload = platform === "ios"
     ? downloadUrl(manifest, "ios", "ios")
     : downloadUrl(manifest, "android", "android")
-  const primaryDownloadLabel = platform === "ios" ? "Download IPA" : platform === "android" ? "Download APK" : "Download the apps"
+  const primaryDownloadLabel = platform === "ios" ? "Download IPA" : platform === "android" ? "Download APK" : "Get the apps"
   const activeInside = INSIDE_TABS.find((t) => t.id === insideTab) ?? INSIDE_TABS[0]
 
   return (
     <div className="lp">
-      <div className="lp__atmosphere" aria-hidden="true">
-        <span className="lp__glow lp__glow--lime" />
-        <span className="lp__glow lp__glow--mint" />
-        <span className="lp__grid" />
-      </div>
-
       <header className="lp-nav">
         <a className="lp-brand" href="/" aria-label="sprkl home">
           <img src={glintLogo} alt="" />
           <span>sprkl</span>
+          <em>Public beta</em>
         </a>
         <nav className="lp-nav__links" aria-label="Main">
           <a href="#features">The app</a>
+          <a href="#inside">Inside</a>
           <a href="#download">Download</a>
+          <a href="#host">Host</a>
           <a href="#network">Network</a>
-          <a href="#host">Host your own</a>
           <a href="/help">Wiki</a>
         </nav>
         <div className="lp-nav__actions">
           <span className="lp-detect">
             <span className="lp-detect__dot" /> {platformLabel(platform)}
           </span>
-          <a className="lp-btn lp-btn--solid lp-btn--sm" href="/app">Open sprkl</a>
+          <a className="lp-btn lp-btn--solid lp-btn--sm" href="/app">Open sprkl <ArrowUpRight size={13} /></a>
         </div>
       </header>
 
       <main>
         <section className="lp-hero">
-          <div className="lp-hero__copy">
-            <span className="lp-eyebrow"><Sparkles size={14} /> A quieter social network</span>
-            <h1>
-              The other social media companies gatekept it from you.
-              <span className="lp-accent lp-accent--block">We are providing it to you.</span>
-            </h1>
-            <p className="lp-hero__lede">
-              sprkl is a media-first home for the people you actually keep up with.
-              Post a pulse, drop a circle, and let the feed feel human again,
-              on your phone or in your browser.
-            </p>
-            <div className="lp-hero__cta">
-              <a className="lp-btn lp-btn--solid" href="/app">
-                Open the web app <ArrowRight size={17} />
-              </a>
-              <a className="lp-btn lp-btn--soft" href={platform === "desktop" ? "#download" : primaryDownload} download={platform !== "desktop"}>
-                <Download size={16} /> {primaryDownloadLabel}
-              </a>
-            </div>
-            <div className="lp-hero__trust">
-              <span><ShieldCheck size={14} /> Private circles</span>
-              <span><Zap size={14} /> Fast, media-first feed</span>
-              <span><Globe2 size={14} /> Open-source energy</span>
-            </div>
-            <p className="lp-hero__detected">
-              {mobile
-                ? `Detected ${platformLabel(platform)}. The app opens full-screen with native safe areas and a thumb-friendly dock.`
-                : "On desktop you get a full three-column workspace: navigation, feed, and your circle at a glance."}
-            </p>
+          <div className="lp-hero__meta">
+            <span>Issue 01 / The public server</span>
+            <span>Media-first / Small circles</span>
+            <span>Open source, AGPL-3.0</span>
           </div>
-          <PhoneMock />
+          <div className="lp-hero__grid">
+            <div className="lp-hero__copy">
+              <p className="lp-kicker"><span>01</span> A social network for the people you actually know</p>
+              <h1>
+                <span className="lp-hero__pre">The other social media companies gatekept it from you.</span>
+                <span className="lp-hero__main">We are providing it to you.</span>
+              </h1>
+              <p className="lp-hero__lede">
+                sprkl is a media-first home for the people you actually keep up with.
+                Post a pulse, drop a circle, and let the feed feel human again,
+                on your phone or in your browser.
+              </p>
+              <div className="lp-hero__cta">
+                <a className="lp-btn lp-btn--solid" href="/app">
+                  Open the web app <ArrowRight size={16} />
+                </a>
+                <a className="lp-btn lp-btn--soft" href={platform === "desktop" ? "#download" : primaryDownload} download={platform !== "desktop"}>
+                  <Download size={15} /> {primaryDownloadLabel}
+                </a>
+              </div>
+              <div className="lp-hero__trust">
+                <span>Private circles</span>
+                <span>Fast, media-first feed</span>
+                <span>Open-source energy</span>
+              </div>
+              <p className="lp-hero__detected">
+                <span>On this device</span>
+                {mobile
+                  ? `Detected ${platformLabel(platform)}. The app opens full-screen with native safe areas and a thumb-friendly dock.`
+                  : "On desktop you get a full three-column workspace: navigation, feed, and your circle at a glance."}
+              </p>
+            </div>
+            <div className="lp-hero__visual">
+              <HeroCollage />
+            </div>
+          </div>
         </section>
 
+        <div className="lp-ticker" aria-label="What sprkl stands for">
+          <div className="lp-ticker__track">
+            {TICKER.map((item) => (
+              <span key={item}>{item}<i aria-hidden="true">/</i></span>
+            ))}
+          </div>
+        </div>
+
         <section id="features" className="lp-section lp-features">
-          <div className="lp-features__layout">
-            <div className="lp-section__head lp-features__head">
-              <span className="lp-eyebrow">What makes it different</span>
-              <h2>Built for the group chat, not the algorithm.</h2>
-              <p>Three surfaces, one small circle. No public scoreboard, no infinite feed tricks.</p>
-            </div>
-            <div className="lp-feature-list">
-              <article className="lp-feature-row">
-                <span className="lp-feature-row__index">01</span>
-                <div className="lp-feature-row__body">
-                  <h3>Circles, not broadcasts</h3>
-                  <p>24-hour shares for the people you choose. See who watched, reply in a thread, or let it disappear.</p>
-                </div>
-                <span className="lp-feature-row__tag">24h</span>
-              </article>
-              <article className="lp-feature-row">
-                <span className="lp-feature-row__index">02</span>
-                <div className="lp-feature-row__body">
-                  <h3>Messages that feel close</h3>
-                  <p>One-to-one threads, group chats, photo drops, and calls, all in the same warm, uncluttered surface.</p>
-                </div>
-                <span className="lp-feature-row__tag">DM</span>
-              </article>
-              <article className="lp-feature-row">
-                <span className="lp-feature-row__index">03</span>
-                <div className="lp-feature-row__body">
-                  <h3>A feed you can steer</h3>
-                  <p>Discover what is new or follow only the people you follow. No infinite tricks, no engagement traps.</p>
-                </div>
-                <span className="lp-feature-row__tag">Feed</span>
-              </article>
+          <div className="lp-section__head">
+            <span className="lp-section__num" aria-hidden="true">02</span>
+            <h2>Built for the group chat, not the algorithm.</h2>
+            <p>Three surfaces, one small circle. No public scoreboard, no infinite feed tricks.</p>
+          </div>
+          <div className="lp-feature-grid">
+            <article className="lp-feature">
+              <span className="lp-feature__index">01</span>
+              <h3>Circles, not broadcasts</h3>
+              <p>24-hour shares for the people you choose. See who watched, reply in a thread, or let it disappear.</p>
+              <span className="lp-feature__tag">24h</span>
+            </article>
+            <article className="lp-feature">
+              <span className="lp-feature__index">02</span>
+              <h3>Messages that feel close</h3>
+              <p>One-to-one threads, group chats, photo drops, and calls, all in the same warm, uncluttered surface.</p>
+              <span className="lp-feature__tag">DM</span>
+            </article>
+            <article className="lp-feature">
+              <span className="lp-feature__index">03</span>
+              <h3>A feed you can steer</h3>
+              <p>Discover what is new or follow only the people you follow. No infinite tricks, no engagement traps.</p>
+              <span className="lp-feature__tag">Feed</span>
+            </article>
+          </div>
+          <figure className="lp-wide-shot">
+            <img src={desktopShot} alt="sprkl desktop workspace with the navigation rail, feed, and context column" width="1440" height="960" loading="lazy" />
+            <figcaption><span>FIG. 02</span> The desktop workspace. Navigation, feed, and your circle in one frame.</figcaption>
+          </figure>
+        </section>
+
+        <section className="lp-section lp-message-band">
+          <div className="lp-message-band__inner">
+            <figure className="lp-message-band__shot">
+              <img src={messagesShot} alt="sprkl messages with Chats, Groups, Requests, and Calls" width="780" height="1688" loading="lazy" />
+            </figure>
+            <div className="lp-message-band__copy">
+              <span className="lp-message-band__num" aria-hidden="true">03</span>
+              <h2>Close is a design decision.</h2>
+              <p>
+                Message requests keep strangers out of the inbox until you say yes.
+                Groups get their own tab. Calls show direction, duration, and missed
+                calls. Presence is yours to show or hide.
+              </p>
+              <ul className="lp-message-band__points">
+                <li><Check size={14} /> Message requests gate strangers before the inbox</li>
+                <li><Check size={14} /> Groups, calls, and presence live in one thread</li>
+                <li><Check size={14} /> Online status and last seen are yours to control</li>
+              </ul>
+              <a className="lp-text-link" href="/app">Open your messages <ArrowRight size={15} /></a>
             </div>
           </div>
         </section>
 
         <section id="inside" className="lp-section lp-inside">
           <div className="lp-section__head">
-            <span className="lp-eyebrow">Under the hood</span>
+            <span className="lp-section__num" aria-hidden="true">04</span>
             <h2>More than a feed.</h2>
             <p>Moderation, personalisation, and the algorithm are part of the product, not an afterthought.</p>
           </div>
@@ -395,7 +354,7 @@ export default function LandingPage() {
               <div className="lp-inside__copy">
                 <h3>{activeInside.title}</h3>
                 <p>{activeInside.copy}</p>
-                <a className="lp-inside__link" href={activeInside.link}>
+                <a className="lp-text-link" href={activeInside.link}>
                   Read the how-to <ArrowRight size={15} />
                 </a>
               </div>
@@ -408,43 +367,31 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="lp-section lp-wiki-cta">
-          <div className="lp-wiki-cta__inner">
-            <div>
-              <span className="lp-eyebrow"><BookOpen size={14} /> Wiki</span>
-              <h2>How-tos, without the scavenger hunt.</h2>
-              <p>Posting, circles, calls, moderation, themes, hosting, and post-quantum TLS. Short articles, no videos to scrub.</p>
-            </div>
-            <a className="lp-btn lp-btn--solid" href="/help">Open the wiki <ArrowRight size={16} /></a>
-          </div>
-        </section>
-
         <section id="download" className="lp-section lp-downloads">
           <div className="lp-section__head">
-            <span className="lp-eyebrow">Get sprkl</span>
+            <span className="lp-section__num" aria-hidden="true">05</span>
             <h2>Take the circle with you.</h2>
             <p>Current builds, straight from the source. Android installs in a tap; the iOS build is unsigned for Sideloadly.</p>
           </div>
-          <div className="lp-download-grid">
-            <DownloadCard platform="android" manifest={manifest} />
-            <DownloadCard platform="ios" manifest={manifest} />
-            <GlassCard className="lp-download lp-download--web">
-              <div className="lp-download__head">
-                <span className="lp-download__icon is-web"><Monitor size={20} /></span>
+          <div className="lp-build-table">
+            <BuildRow platform="android" manifest={manifest} />
+            <BuildRow platform="ios" manifest={manifest} />
+            <article className="lp-build">
+              <div className="lp-build__platform">
+                <span className="lp-build__icon"><Monitor size={19} /></span>
                 <div>
-                  <h3>Web</h3>
-                  <p>Desktop workspace & mobile browser</p>
+                  <span className="lp-build__label">Web</span>
+                  <span className="lp-build__note">Desktop workspace and mobile browser</span>
                 </div>
               </div>
-              <div className="lp-download__meta">
+              <div className="lp-build__meta">
                 <span>No install</span>
                 <span>Always current</span>
               </div>
-              <a className="lp-btn lp-btn--soft lp-download__btn" href="/app">
-                Open the web app <ArrowUpRight size={15} />
+              <a className="lp-btn lp-btn--soft lp-btn--sm lp-build__action" href="/app">
+                Open the web app <ArrowUpRight size={14} />
               </a>
-              <p className="lp-download__note">Sign in with your sprkl account. The layout adapts to iPhone, Android, or desktop automatically.</p>
-            </GlassCard>
+            </article>
           </div>
           <div className="lp-install">
             <details>
@@ -461,9 +408,9 @@ export default function LandingPage() {
         </section>
 
         <section id="host" className="lp-section lp-host">
-          <GlassCard className="lp-host__card">
+          <div className="lp-host__card">
             <div className="lp-host__copy">
-              <span className="lp-eyebrow"><Server size={14} /> Coming soon · Self-host</span>
+              <p className="lp-eyebrow"><Server size={14} /> Coming soon / Self-host</p>
               <h2>Your own private sprkl.</h2>
               <p>
                 Run a server for your family, school, or circle. Keep the feed,
@@ -512,7 +459,7 @@ export default function LandingPage() {
                 </form>
               )}
             </div>
-          </GlassCard>
+          </div>
           <div className="lp-host__principles">
             <div className="lp-principle">
               <span className="lp-principle__num">01</span>
@@ -534,7 +481,7 @@ export default function LandingPage() {
 
         <section id="network" className="lp-section lp-network">
           <div className="lp-section__head">
-            <span className="lp-eyebrow"><Globe2 size={14} /> The network</span>
+            <span className="lp-section__num" aria-hidden="true">06</span>
             <h2>One circle, many homes.</h2>
             <p>
               Nodes and repeaters let a sprkl server live close to its people.
@@ -544,24 +491,24 @@ export default function LandingPage() {
             </p>
           </div>
           <div className="lp-node-grid">
-            <GlassCard className="lp-node">
+            <article className="lp-node">
               <span className="lp-node__status is-live"><span /> Live</span>
               <h3>Primary node</h3>
               <p>The main sprkl site and API. Owns accounts, writes, and the canonical feed.</p>
               <code>sprkl.site</code>
-            </GlassCard>
-            <GlassCard className="lp-node">
+            </article>
+            <article className="lp-node">
               <span className="lp-node__status is-building"><span /> In development</span>
               <h3>Media edge</h3>
               <p>Regional cache for photos and video so a feed opens fast wherever you are.</p>
-              <code>edge · planned</code>
-            </GlassCard>
-            <GlassCard className="lp-node">
+              <code>edge / planned</code>
+            </article>
+            <article className="lp-node">
               <span className="lp-node__status is-planned"><span /> Planned</span>
               <h3>US repeater</h3>
               <p>A community-hosted read replica and call relay for North America.</p>
-              <code>repeater · planned</code>
-            </GlassCard>
+              <code>repeater / planned</code>
+            </article>
           </div>
           <p className="lp-network__note">
             Running spare hardware? <a href="#host">Join the host list</a> and tell us where you are.
@@ -575,10 +522,21 @@ export default function LandingPage() {
           </div>
         </section>
 
+        <section className="lp-section lp-wiki-cta">
+          <div className="lp-wiki-cta__inner">
+            <div>
+              <span className="lp-wiki-cta__num" aria-hidden="true">07</span>
+              <h2>How-tos, without the scavenger hunt.</h2>
+              <p>Posting, circles, calls, moderation, themes, hosting, and post-quantum TLS. Short articles, no videos to scrub.</p>
+            </div>
+            <a className="lp-btn lp-wiki-cta__btn" href="/help">Open the wiki <ArrowRight size={16} /></a>
+          </div>
+        </section>
+
         <section id="changelog" className="lp-section lp-changelog">
           <div className="lp-changelog__layout">
             <div className="lp-section__head lp-changelog__head">
-              <span className="lp-eyebrow"><Clock size={14} /> Changelog</span>
+              <span className="lp-section__num" aria-hidden="true">08</span>
               <h2>What shipped, newest first.</h2>
               <p>Concrete changes, not a marketing timeline. The app archives every build by platform and version.</p>
             </div>
@@ -603,23 +561,26 @@ export default function LandingPage() {
       </main>
 
       <footer className="lp-footer">
-        <div className="lp-footer__brand">
-          <img src={glintLogo} alt="" />
-          <div>
-            <strong>sprkl</strong>
-            <span>small moments, bright circles.</span>
+        <span className="lp-footer__wordmark" aria-hidden="true">sprkl</span>
+        <div className="lp-footer__base">
+          <div className="lp-footer__brand">
+            <img src={glintLogo} alt="" />
+            <div>
+              <strong>sprkl</strong>
+              <span>small moments, bright circles.</span>
+            </div>
           </div>
+          <div className="lp-footer__links">
+            <a href="/app">Web app</a>
+            <a href="#download">Download</a>
+            <a href="#host">Host your own</a>
+            <a href="/help">Wiki</a>
+            <a href="/dmca">Copyright</a>
+            <a href="#changelog">Changelog</a>
+            <a href="https://sprkl.site/api/health" target="_blank" rel="noreferrer">Status</a>
+          </div>
+          <p className="lp-footer__fine">© {new Date().getFullYear()} sprkl. Built for people, not metrics.</p>
         </div>
-        <div className="lp-footer__links">
-          <a href="/app">Web app</a>
-          <a href="#download">Download</a>
-          <a href="#host">Host your own</a>
-          <a href="/help">Wiki</a>
-          <a href="/dmca">Copyright</a>
-          <a href="#changelog">Changelog</a>
-          <a href="https://sprkl.site/api/health" target="_blank" rel="noreferrer">Status</a>
-        </div>
-        <p className="lp-footer__fine">© {new Date().getFullYear()} sprkl. Built for people, not metrics.</p>
       </footer>
 
       {mobile && (
