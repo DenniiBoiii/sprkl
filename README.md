@@ -14,7 +14,7 @@ Well i think that is backwards.
 
 sprkl is an attempt to hand those tools back. A real short-form video and photo feed. Circles for close friends. Messages, group chats, and calls. Moderation with receipts. Personalisation that is yours. A public server anyone can join, and a path to running your own node.
 
-No invented metrics. No rented reach. No black box.
+No invented metrics. No rented reach. No black box. You can share the lens that shapes your feed, or switch ranking off entirely.
 
 ## Live
 
@@ -45,14 +45,27 @@ The iOS build is not an App Store build. TestFlight needs a paid Apple Developer
 - **Personalisation:** themes, font pairs, avatar frames, banners, Spotify anthems, and haptics.
 - **Self-hosting:** a private node can run the same API, web app, Postgres, and Caddy stack.
 
+## Transparency is a feature, not a policy page
+
+- **Share your algorithm.** A feedprint is a shareable lens built from the topics you actually engage with. Send the link, and someone can browse your lens or try the code. It is not a black box.
+- **Turn it off.** Chronological is the default and is never hidden. Following-only removes discovery entirely. The ranked For you mode is marked coming soon instead of being silently shipped.
+- **Filter before delivery.** Muted topics are removed before the feed is built, not hidden after the fact.
+- **Hide the scoreboard.** Like, comment, and share counts can be turned off.
+- **Moderation with receipts.** Reports, appeals, suspensions, and resolutions require a written decision note. You can read why content was removed and appeal it.
+- **Take your data.** Export a JSON copy of everything or delete the account.
+
 ## Screenshots
 
 <p align="center">
   <img src="docs/screenshots/landing.png" alt="sprkl landing page" width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/app-desktop.png" alt="sprkl desktop app showing messages" width="68%">
-  <img src="docs/screenshots/app-mobile.png" alt="sprkl mobile messages" width="28%">
+  <img src="docs/screenshots/fyp-mobile.png" alt="sprkl For You feed on mobile" width="30%">
+  <img src="docs/screenshots/transparency.png" alt="sprkl feed order, following-only, hide counts, and muted topics controls" width="30%">
+  <img src="docs/screenshots/app-mobile.png" alt="sprkl mobile messages with Chats, Groups, Requests, and Calls" width="30%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/fyp-desktop.png" alt="sprkl desktop For You feed" width="100%">
 </p>
 <p align="center"><em>Demo data, captured from the running app.</em></p>
 
