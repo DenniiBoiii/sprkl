@@ -1,0 +1,1534 @@
+/* Fonts are loaded on demand by ensureFontPair() — only the pair the user
+   actually selected. These metric-matched fallback faces hold the same line box
+   as the two default webfonts, so the swap doesn't shift layout (CLS). */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial");
+  size-adjust: 107%;
+  ascent-override: 90%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Space Grotesk Fallback";
+  src: local("Arial");
+  size-adjust: 105%;
+  ascent-override: 91%;
+  descent-override: 21%;
+  line-gap-override: 0%;
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Graphite-green canvas — cinematic rather than flat black. */
+  --void: #080B0A;
+  --surface: #111714;
+  --text-primary: #F5F7F4;
+  --text-muted: #A8B2AB;
+  --glint-1: #C2F277;
+  --glint-2: #3FAE88;
+  --on-accent: #08110C;
+
+  /* Default font pair: Space Grotesk (display) + Inter (body) */
+  --font-display: 'Space Grotesk', 'Space Grotesk Fallback', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
+
+  /* Semantic type scale — size, line-height and weight are one decision.
+     Unitless leading scales with the size; em tracking scales with the face. */
+  --text-caption: 0.8125rem;  /* 13px */
+  --text-body: 1rem;          /* 16px */
+  --text-heading: 1.125rem;   /* 18px */
+  --text-title: 1.5rem;       /* 24px */
+  --text-display: 2.25rem;    /* 36px */
+
+  /* --- Semantic tokens ------------------------------------------------ */
+  --surface-2: #18211C;
+  --surface-3: #202C25;
+
+  --hairline: rgba(214, 236, 224, 0.08);
+  --hairline-strong: rgba(214, 236, 224, 0.16);
+
+  /* Glass controls and elevated navigation. */
+  /* Small round controls use tint only (no per-control backdrop-filter): nested
+     blur on circles caused rectangular artifacts and per-frame cost over video. */
+  --glass: rgba(13, 20, 16, 0.74);
+  --glass-strong: rgba(13, 20, 16, 0.86);
+  --nav-bg: linear-gradient(180deg, rgba(10, 15, 12, 0.72), rgba(10, 15, 12, 0.94));
+
+  /* Liquid-glass material accents — deepika-builds/liquid-glass recipe:
+     specular top highlight, 1px inset glass border, bottom inner glow, and a
+     soft drop shadow. */
+  --glass-highlight: rgba(255, 255, 255, 0.45);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-bottom-glow: rgba(255, 255, 255, 0.06);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+  /* Scrims / shadows, tinted to the canvas. */
+  --scrim: rgba(4, 8, 5, 0.72);
+  --scrim-soft: rgba(4, 8, 5, 0.45);
+  --overlay-top: rgba(4, 8, 5, 0.08);
+  --overlay-mid: rgba(4, 8, 5, 0.3);
+  --overlay-bottom: rgba(4, 8, 5, 0.9);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.55);
+
+  /* Accent tints. Fallback for anything rendered outside the app frame; the
+     frame re-derives them with color-mix() so they follow the picked theme. */
+  --accent-faint: color-mix(in srgb, var(--glint-1) 7%, transparent);
+  --accent-soft: color-mix(in srgb, var(--glint-1) 16%, transparent);
+  --accent-strong: color-mix(in srgb, var(--glint-1) 22%, transparent);
+  --accent-glow: color-mix(in srgb, var(--glint-1) 42%, transparent);
+
+  --ring-muted: rgba(158, 172, 162, 0.5);
+
+  /* Idle dock labels/icons. Brighter than --text-muted so they hold contrast
+     over video behind the translucent dock (see docs/interface-overhaul.md). */
+  --nav-idle: #DCE6DF;
+
+  --danger: #FF6B61;
+  --danger-2: #FF453A;
+
+  /* Shape roles (one per shape, see docs/polish-plan.md §2):
+     circles = single-icon actions; pills = segmented choices and chips;
+     rounded rectangles (--r-md) = content cards and inputs;
+     the Create control (18px) is the only rounded-square primary. */
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-xl: 28px;
+
+  /* Brand gradient lives in one place so light-trails always match. */
+  --gradient: linear-gradient(135deg, var(--glint-1), var(--glint-2));
+
+  color-scheme: dark;
+}
+
+.font-display { font-family: var(--font-display); }
+.font-body { font-family: var(--font-body); }
+
+/* Role classes: one decision per text role instead of size + leading + weight
+   scattered through components. Use where a whole block matches the role. */
+.type-display { font-size: var(--text-display); line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
+.type-title   { font-size: var(--text-title);   line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; }
+.type-heading { font-size: var(--text-heading); line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+.type-body    { font-size: var(--text-body);    line-height: 1.5; font-weight: 400; }
+.type-caption { font-size: var(--text-caption); line-height: 1.4; font-weight: 400; }
+
+/* --------------------------------------------------------------------------
+   Global behaviour
+   -------------------------------------------------------------------------- */
+
+* { -webkit-tap-highlight-color: transparent; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: #040705;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+}
+
+/* Inputs stay 16px on mobile so iOS never auto-zooms the page. */
+@media (max-width: 520px) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}
+
+/* Underlines from the font's own metrics so they sit at a consistent distance
+   across the font pairs users can pick. */
+a { text-underline-position: from-font; text-decoration-thickness: from-font; }
+
+::selection { background: var(--accent-glow); color: #06110A; }
+
+/* Keyboard users get a visible ring; mouse/touch users never see it. */
+/* No forced border-radius here: it would reshape a focused circle into a square.
+   Modern browsers draw the outline to follow the element's own radius. */
+:focus-visible {
+  outline: 2px solid var(--glint-1);
+  outline-offset: 2px;
+}
+
+video { display: block; }
+
+/* Native-feeling press feedback. Apply `.press` to tappable elements. */
+.press { transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease; }
+.press:not(:disabled):active { transform: scale(0.96); }
+.press:disabled { cursor: default; }
+
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Themed range slider (the composer's trim handles). Native range styling is
+   wildly inconsistent across engines and would sit unthemed in a dark UI, so
+   this normalises both the track and the thumb to the current theme's accent
+   tint. Scoped to the class so no other input is affected. */
+.glint-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+}
+.glint-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.glint-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: var(--glint-1);
+  border: 2px solid var(--void);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.glint-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.glint-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--glint-1);
+  border: 2px solid var(--void);
+}
+.glint-range:focus-visible { outline: 2px solid var(--glint-1); outline-offset: 4px; }
+
+/* --------------------------------------------------------------------------
+   Component system — reusable surface, control and layout classes. Kept as
+   plain CSS on top of Tailwind so the visual language stays in one file and
+   JSX can stay behaviour-first.
+   -------------------------------------------------------------------------- */
+
+/* Frosted glass. Prefer this over ad-hoc rgba/blur literals. */
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--hairline-strong);
+}
+
+/* Icon-only button with a guaranteed 44px target and consistent hover. */
+.icon-button {
+  width: 44px;
+  height: 44px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--text-primary);
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.icon-button:not(:disabled):active { transform: scale(0.96); }
+@media (hover: hover) {
+  .icon-button:hover { background: var(--accent-soft); }
+}
+
+/* Round control that sits over moving media. */
+.media-control {
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(8, 11, 10, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease;
+}
+.media-control:not(:disabled):active { transform: scale(0.94); }
+@media (hover: hover) {
+  .media-control:hover { background: rgba(8, 11, 10, 0.72); }
+}
+
+/* Brand mark — the real Glint logo (transparent PNG), scaled to fit. */
+.glint-mark {
+  width: 30px;
+  height: 30px;
+  display: inline-block;
+  object-fit: contain;
+  flex: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* App top bar — contextual brand header over the current screen. */
+.app-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 10px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(12, 18, 14, 0.9), rgba(12, 18, 14, 0.55) 72%, rgba(12, 18, 14, 0));
+  box-shadow: inset 0 1px 1px var(--glass-highlight);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .app-header {
+    background: linear-gradient(180deg, rgba(12, 18, 14, 0.72), rgba(12, 18, 14, 0.32) 72%, rgba(12, 18, 14, 0));
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  }
+}
+.app-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  pointer-events: none;
+}
+.app-header > * { pointer-events: none; }
+.app-header__brand { pointer-events: none; }
+.feed-switch { pointer-events: auto; }
+.app-header .icon-button { pointer-events: auto; }
+
+/* Liquid-glass header for full-screen panels (Profile, Messages, etc.). */
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  background: rgba(13, 20, 16, 0.9);
+  box-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 0 0 1px var(--glass-border);
+  border-bottom: 1px solid var(--hairline);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .panel-header {
+    background: rgba(13, 20, 16, 0.62);
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  }
+}
+.app-header__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--text-primary);
+}
+.app-header__brand-word {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.03em;
+}
+
+/* Segmented switch inside the Pulse header. */
+.feed-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--hairline);
+}
+.feed-switch__option {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.feed-switch__option.is-active {
+  background-origin: border-box;
+  background: var(--gradient);
+  color: var(--on-accent);
+}
+
+/* Pulse action rail controls. */
+.pulse-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.pulse-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--text-primary);
+}
+.pulse-action__count {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 1;
+  color: inherit;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.pulse-action .pulse-action__count { color: var(--text-primary); }
+.pulse-action.is-active { color: var(--glint-1); }
+.pulse-action.is-active .pulse-action__count { color: var(--glint-1); }
+
+/* Author avatar at the top of the action rail. */
+.pulse-author {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  padding: 2px;
+  background: var(--gradient);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pulse-author__core {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  border: 2px solid var(--void);
+  overflow: hidden;
+}
+
+/* Sound orbit — concentric light-trail rings that slowly spin. */
+.sound-orbit {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  position: relative;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--glass);
+  border: 1px solid var(--hairline-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sound-orbit::before,
+.sound-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  border: 1px dashed var(--glint-2);
+  opacity: 0.55;
+  animation: spin 9s linear infinite;
+}
+.sound-orbit::after {
+  inset: -5px;
+  border-color: var(--glint-1);
+  border-right-color: transparent;
+  opacity: 0.4;
+  animation-duration: 13s;
+}
+
+/* Audio chip under a caption. */
+.audio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
+}
+.audio-chip__marquee {
+  font-family: var(--font-body);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom app dock — same glass treatment as the top bar, floated over the
+   content so video scrolls beneath it and the blur is actually visible. */
+.app-nav {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  /* The dock is a visual layer only. Its empty areas pass touch and wheel
+     through to the feed underneath; just the buttons are interactive. */
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  padding: 6px 6px calc(env(safe-area-inset-bottom) + 6px);
+  background: linear-gradient(180deg, rgba(12, 18, 14, 0.55), rgba(12, 18, 14, 0.9));
+  box-shadow: inset 0 1px 1px var(--glass-highlight);
+  border-top: 1px solid var(--hairline);
+}
+/* iOS already keeps the home indicator inside the safe area; don't add a
+   second full inset on top of it (that read as a big empty strip). */
+@supports (-webkit-touch-callout: none) {
+  .app-nav { padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 16px)); }
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .app-nav {
+    backdrop-filter: blur(24px) saturate(1.4);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  }
+}
+.app-nav::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  pointer-events: none;
+}
+.app-nav button { pointer-events: auto; }
+.nav-item {
+  min-width: 60px;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--nav-idle);
+  border-radius: 14px;
+  transition: color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.nav-item:not(:disabled):active { transform: scale(0.96); }
+.nav-item.is-active { color: var(--glint-1); }
+.nav-item__label {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.nav-item__indicator {
+  width: 16px;
+  height: 3px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+.nav-item.is-active .nav-item__indicator { background: var(--gradient); }
+
+/* The raised Create control — a flat, fully-opaque, button-like action. */
+.create-control {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 6px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--glint-1);
+  color: var(--on-accent);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.6);
+  transform: translateY(-8px);
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.create-control:not(:disabled):active { transform: translateY(-8px) scale(0.95); }
+/* Split Create control: Messages on the left, new post on the right. */
+.create-control--split {
+  width: 112px;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 20px;
+}
+.create-split__btn {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-accent);
+  border-radius: 16px;
+}
+.create-split__btn:active { background: rgba(8, 17, 12, 0.14); }
+.create-split__divider { width: 1px; height: 26px; background: rgba(8, 17, 12, 0.28); }
+
+/* Story ring — a partially open light-trail instead of a closed circle. */
+.story-ring {
+  width: 70px;
+  height: 70px;
+  border-radius: 999px;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.story-ring--live {
+  background: conic-gradient(from 210deg, var(--glint-1) 0deg, var(--glint-2) 240deg, transparent 240deg, transparent 300deg, var(--glint-1) 300deg, var(--glint-1) 360deg);
+}
+.story-ring--watched { background: var(--ring-muted); }
+.story-ring__gap {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  padding: 2px;
+  background: var(--void);
+}
+
+/* Chronological Circles card. */
+.circle-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  text-align: start;
+  transition: background-color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.circle-card:not(:disabled):active { transform: scale(0.99); }
+@media (hover: hover) {
+  .circle-card:hover { background: var(--surface-2); }
+}
+.circle-card__thumb {
+  width: 56px;
+  height: 72px;
+  border-radius: 12px;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--hairline-strong);
+}
+
+/* Bottom sheet surface. */
+.bottom-sheet {
+  border-radius: 28px 28px 0 0;
+  background: var(--surface);
+  border-top: 1px solid var(--hairline-strong);
+  box-shadow: inset 0 1px 1px var(--glass-highlight), inset 0 0 0 1px var(--glass-border), var(--glass-shadow);
+  overscroll-behavior: contain;
+  overflow: hidden;
+}
+.sheet-grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Quick reaction chips (comments). */
+.reactions {
+  display: flex;
+  gap: 6px;
+  padding: 10px 14px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.reactions::-webkit-scrollbar { display: none; }
+.reaction-chip {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease;
+}
+.reaction-chip:not(:disabled):active { transform: scale(0.9); }
+@media (hover: hover) {
+  .reaction-chip:hover { background: var(--accent-soft); }
+}
+
+/* Scrollable overlays never scroll the page behind them. */
+.sheet-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.sheet-scroll::-webkit-scrollbar { display: none; }
+
+/* All clickable elements signal affordance; disabled ones don't. */
+button, [role="button"] { cursor: pointer; }
+button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
+
+/* Segmented tabs (search categories, profile sub-tabs, etc.). */
+.seg-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+.seg-tab {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.seg-tab.is-active { background: var(--gradient); background-origin: border-box; color: var(--on-accent); }
+
+/* Pill chips and their solid primary variant. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.chip:not(:disabled):active { transform: scale(0.96); }
+/* Gradient fills with a border (a transparent 2px ring on a theme swatch, a 1px
+   border on a pill) painted the gradient under the border and repeated it into
+   it, leaving a hard seam. Start the gradient at the border edge everywhere. */
+/* !important is needed: inline `background:` shorthands reset background-origin. */
+[style*="gradient"] { background-origin: border-box !important; }
+
+/* background-origin: border-box stops the gradient repeating into the (transparent)
+   1px border, which drew a hard seam around the pill. */
+/* Progressive enhancement: trim the leading a font reserves above caps and
+   below the baseline, so text in chips/badges sits optically centred. Browsers
+   without text-box (including Firefox today) keep the default leading — no
+   layout shift, no fallback needed. */
+.chip, .anthem-label, .pulse-action__count, .nav-item__label, .stat__value {
+  text-box: trim-both cap alphabetic;
+}
+
+.chip--solid { background: var(--gradient); background-origin: border-box; color: var(--on-accent); border-color: transparent; }
+
+/* Native colour pickers: Chromium draws the swatch as a square inside the input,
+   so round the swatch itself rather than just clipping the input. */
+.glint-color-input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+  overflow: hidden;
+  cursor: pointer;
+}
+.glint-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.glint-color-input::-webkit-color-swatch { border: 0; border-radius: 999px; }
+.glint-color-input::-moz-color-swatch { border: 0; border-radius: 999px; }
+
+/* Compact stat blocks (profile counts). */
+.stat { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.stat__value {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--text-primary);
+}
+.stat__label { font-family: var(--font-body); font-size: 12px; color: var(--text-muted); }
+
+/* Full-width list rows (inbox, notifications, search results). */
+.list-row {
+  min-height: 56px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  text-align: start;
+}
+
+/* Call history rows in the Messages inbox. The main area opens the thread;
+   the trailing control redials with the same call type. */
+.call-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.call-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  text-align: start;
+  border-radius: 12px;
+}
+.call-row__main:hover { background: rgba(255, 255, 255, 0.035); }
+.call-row__action {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--glint-1);
+}
+.call-row__action:hover { background: var(--accent-faint); }
+
+/* Camera-only controls that sit over the live feed. */
+.cam-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.cam-switch__opt {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+.cam-switch__opt.is-active { background: #fff; color: #0A0A0A; }
+
+.cam-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.cam-chip:not(:disabled):active { transform: scale(0.96); }
+.cam-chip--active { background: #fff; color: #0A0A0A; }
+
+.cam-action {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  transition: background-color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.cam-action:not(:disabled):active { transform: scale(0.94); }
+
+/* --------------------------------------------------------------------------
+   Profile customisation — avatar frames and animated banners
+   -------------------------------------------------------------------------- */
+
+.avatar-frame { position: relative; display: inline-block; }
+
+/* Shape classes. The core is the caller's avatar fill; clip-path crops it to
+   the chosen silhouette while the border-radius variants keep it soft. */
+.avatar-frame--circle { border-radius: 999px; overflow: hidden; }
+.avatar-frame--rounded { border-radius: 30%; overflow: hidden; }
+.avatar-frame--diamond {
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+.avatar-frame--heart {
+  clip-path: polygon(50% 86%, 61% 76%, 80% 60%, 90% 40%, 88% 22%, 75% 13%, 58% 13%, 50% 24%, 42% 13%, 25% 13%, 12% 22%, 10% 40%, 20% 60%, 39% 76%);
+}
+.avatar-frame--star {
+  clip-path: polygon(50% 2%, 61% 32%, 93% 32%, 68% 51%, 78% 86%, 50% 64%, 22% 86%, 32% 51%, 7% 32%, 39% 32%);
+}
+
+/* Passport spread: two halves of the open-passport artwork treated as 3D
+   pages, so turning between stamp pages feels like flipping a real passport. */
+.passport-spread { perspective: 1400px; }
+.passport-page {
+  position: relative;
+  width: 50%;
+  height: 100%;
+  background-image: url("/passport-open.png");
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+  transition: transform 620ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.passport-page--left { background-position: left center; transform-origin: right center; }
+.passport-page--right { background-position: right center; transform-origin: left center; }
+.passport-page.is-turning-next { transform: rotateY(-172deg); }
+.passport-page.is-turning-prev { transform: rotateY(172deg); }
+@media (prefers-reduced-motion: reduce) {
+  .passport-page { transition-duration: 1ms; }
+}
+
+/* Passport stamps: a gentle staggered wiggle draws the eye to each collected
+   stamp on the open spread so people can tell whose is whose. */
+@keyframes passport-stamp-wiggle {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+  50% { transform: rotate(2.5deg) translateY(-2px); }
+}
+.passport-stamp-img { animation: passport-stamp-wiggle 1.9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .passport-stamp-img { animation: none; }
+}
+
+/* Banners. Gradient presets; the animated ones loop. A bottom glass pane
+   dissolves the artwork into the canvas — the same masked-glass treatment the
+   floating header uses at the top, mirrored — so there's no hard line where
+   the banner ends and no flat dark band before the profile content. */
+/* Tall enough to read behind the floating glass header (which overlays the
+   top of the screen on profiles) and to give uploaded art room to breathe. */
+.profile-banner { position: relative; height: 252px; width: 100%; overflow: hidden; background: var(--void); }
+.profile-banner__media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Edge bleed for zoomed-out banners: the bands are filled with the art's own
+   edge pixels stretched into colour gradients (drawn by BannerBleed to match
+   the sharp layer's zoom), so nothing shape-like shows outside the art. */
+.profile-banner__bleed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: blur(10px) saturate(1.15);
+}
+.profile-banner::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* Same gentle treatment as the header's glass: short, weak blur, fading in
+     late — a whisper over the controls' zone that hands off to clear art. */
+  height: 104px;
+  background: linear-gradient(180deg, rgba(8, 11, 10, 0), rgba(8, 11, 10, 0.4) 55%, var(--void) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-mask-image: linear-gradient(180deg, transparent 15%, #000 85%);
+  mask-image: linear-gradient(180deg, transparent 15%, #000 85%);
+  pointer-events: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .profile-banner::after {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.profile-banner--aurora {
+  background: linear-gradient(120deg, #3FAE88, #C2F277, #4FD1FF, #3FAE88);
+  background-size: 300% 300%;
+  animation: bannerShift 9s ease-in-out infinite;
+}
+.profile-banner--embers {
+  background: linear-gradient(120deg, #FF6B61, #FFC24B, #FF3D68, #FF6B61);
+  background-size: 300% 300%;
+  animation: bannerShift 7s ease-in-out infinite;
+}
+.profile-banner--wave {
+  background: linear-gradient(120deg, #2B4C8C, #4FD1FF, #C2F277, #2B4C8C);
+  background-size: 300% 300%;
+  animation: bannerShift 11s ease-in-out infinite;
+}
+.profile-banner--prism {
+  background: conic-gradient(from 180deg, #C2F277, #4FD1FF, #FF6BD6, #FFC24B, #C2F277);
+  background-size: 200% 200%;
+  animation: bannerShift 8s linear infinite;
+}
+@keyframes bannerShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+
+/* Safe-area helpers for notched phones */
+.safe-bottom { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+.safe-top { padding-top: max(0px, env(safe-area-inset-top)); }
+
+/* --------------------------------------------------------------------------
+   Motion
+   -------------------------------------------------------------------------- */
+
+@keyframes drift { 0% { transform: scale(1) rotate(0deg); } 50% { transform: scale(1.18) rotate(2.5deg); } 100% { transform: scale(1) rotate(0deg); } }
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes burst { 0% { transform: scale(0.3); opacity: 1; } 70% { transform: scale(1.5); opacity: 0.55; } 100% { transform: scale(2.1); opacity: 0; } }
+@keyframes bob { 0%,100% { transform: translate(-50%,-50%) translateY(0); } 50% { transform: translate(-50%,-50%) translateY(-6px); } }
+@keyframes glintFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes glintPulse { 0%, 100% { transform: scale(1); opacity: 0.65; } 50% { transform: scale(1.12); opacity: 0.2; } }
+@keyframes glintSheetUp { from { transform: translateY(7%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes glintScaleIn { from { transform: scale(0.94); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes glintShimmer { 0% { background-position: 140% 0; } 100% { background-position: -140% 0; } }
+
+.overlay-in { animation: glintFade 180ms ease-out both; }
+.sheet-in { animation: glintSheetUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pop-in { animation: glintScaleIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Skeleton loading surface */
+.skeleton {
+  background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.09) 37%, rgba(255,255,255,0.04) 63%);
+  background-size: 220% 100%;
+  animation: glintShimmer 1.5s ease-in-out infinite;
+}
+
+/* Respect users who don't want motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Users who turn on "Reduce transparency" get solid surfaces instead of blur
+   and refraction. !important also overrides the inline backdrop-filter that
+   liquid-glass.js sets on the top bar and dock. */
+@media (prefers-reduced-transparency: reduce) {
+  .app-header,
+  .panel-header,
+  .app-nav,
+  .glass,
+  .feed-switch,
+  .audio-chip,
+  .sound-orbit,
+  .media-control {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .app-header,
+  .panel-header,
+  .app-nav,
+  .glass,
+  .feed-switch,
+  .audio-chip,
+  .sound-orbit {
+    background: var(--surface) !important;
+  }
+  .media-control {
+    background: rgba(8, 11, 10, 0.85) !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   App shell — framed phone mock on desktop, full-bleed on real devices
+   -------------------------------------------------------------------------- */
+
+.glint-frame {
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 9 / 19.5;
+  max-height: 900px;
+}
+
+@media (max-width: 520px), (display-mode: standalone) {
+  .glint-shell { padding: 0 !important; }
+  /* A real device already draws its own status bar — hide our mock one and
+     inset the app for the notch instead. */
+  .glint-statusbar { display: none !important; }
+  .glint-frame {
+    max-width: none;
+    aspect-ratio: auto;
+    max-height: none;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Profile anthem (MySpace-style profile song, played via Spotify's embed).
+   Shape roles: the card is a rounded rect, the play control a circle, the
+   artwork a sound disc with the single orbit ring — spinning while audio
+   actually plays (playback_update drives the class). */
+.anthem-card {
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  padding: 12px;
+}
+.anthem-disc {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 0 0 6px var(--accent-faint);
+}
+.anthem-disc img { width: 100%; height: 100%; object-fit: cover; }
+.anthem-disc.is-playing img { animation: anthem-spin 5s linear infinite; }
+@keyframes anthem-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .anthem-disc.is-playing img { animation: none; }
+}
+.anthem-label {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* The anthem's progress rail (a styled range input) — accentColor carries the
+   lime, but the track/thumb deserve a glass look so the bar reads as part of
+   the card instead of a browser default. */
+.anthem-card input[type="range"] { accent-color: var(--glint-1); }
+
+/* Floating glass header variant (profile screens): the header hovers over the
+   banner instead of sitting above it in flow, so the artwork isn't cut off by
+   a solid bar. The glass lives on a ::before pane that extends past the
+   controls and is masked to nothing — backdrop-filter can't be faded on the
+   element itself, so this is how the blur genuinely dissolves instead of
+   ending in a hard line (the feed's header has the same soft edge). Controls
+   stay crisp and clickable; taps pass through to the banner behind. */
+.panel-header--overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background: transparent;
+  border-bottom: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+.panel-header--overlay button,
+.panel-header--overlay input {
+  pointer-events: auto;
+}
+.panel-header--overlay::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* Short and gentle: a tall, strong pane here frosted the artwork's focal
+     point (it was blurring faces near the top of the banner). This only
+     shields the controls and hands off to clear art quickly. */
+  height: 88px;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(13, 20, 16, 0.66), rgba(13, 20, 16, 0.26) 55%, rgba(13, 20, 16, 0));
+  backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-mask-image: linear-gradient(180deg, #000 18%, transparent 85%);
+  mask-image: linear-gradient(180deg, #000 18%, transparent 85%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .panel-header--overlay::before {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(13, 20, 16, 0.9);
+    -webkit-mask-image: none;
+    mask-image: none;
+    height: 62px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Desktop workspace
+   The same app tree, framed like a desktop product: persistent left rail,
+   centered feed, and (on wide screens) a context column. Mobile devices are
+   explicitly excluded via the data-mobile flag set at startup.
+   -------------------------------------------------------------------------- */
+.desktop-rail,
+.desktop-aside { display: none; }
+
+@media (min-width: 900px) {
+  html:not([data-mobile="true"]) .glint-shell.has-desktop {
+    gap: 18px;
+    padding: 20px;
+    align-items: center;
+    justify-content: center;
+  }
+  html:not([data-mobile="true"]) .glint-shell.has-desktop .glint-frame {
+    width: min(620px, 58vw);
+    max-width: 620px;
+    min-width: 460px;
+    height: min(calc(100dvh - 40px), 940px);
+    aspect-ratio: auto;
+    max-height: none;
+    border-radius: 30px;
+  }
+  html:not([data-mobile="true"]) .glint-shell.has-desktop .glint-statusbar { display: none; }
+  html:not([data-mobile="true"]) .glint-shell.has-desktop .app-nav { display: none; }
+
+  html:not([data-mobile="true"]) .glint-shell.has-desktop .desktop-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    width: 88px;
+    height: min(calc(100dvh - 40px), 940px);
+    padding: 16px 8px;
+    flex: none;
+    border-radius: 26px;
+    background: linear-gradient(180deg, rgba(15, 22, 18, 0.78), rgba(9, 14, 11, 0.9));
+    border: 1px solid var(--hairline-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 22px 60px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(22px) saturate(1.35);
+    -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  }
+  .desktop-rail__brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-primary);
+    font-family: var(--font-display);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .desktop-rail__brand img { width: 30px; height: 30px; object-fit: contain; }
+  .desktop-rail__nav {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    flex: 1;
+  }
+  .desktop-nav-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 54px;
+    padding: 6px 2px;
+    border-radius: 14px;
+    color: var(--nav-idle);
+    transition: color 140ms ease, background 140ms ease, transform 140ms ease;
+  }
+  .desktop-nav-item:hover { background: rgba(255, 255, 255, 0.05); }
+  .desktop-nav-item.is-active { color: var(--glint-1); background: var(--accent-faint); }
+  .desktop-nav-item:active { transform: scale(0.96); }
+  .desktop-nav-item__icon { position: relative; display: grid; place-items: center; }
+  .desktop-nav-item__label {
+    font-family: var(--font-display);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .desktop-nav-item__badge {
+    position: absolute;
+    top: -5px;
+    right: -9px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--gradient);
+    color: var(--void);
+    font-family: var(--font-display);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    box-shadow: 0 0 0 2px #0b110d;
+  }
+  .desktop-rail__create {
+    display: grid;
+    place-items: center;
+    width: 50px;
+    height: 50px;
+    margin: 8px 0;
+    border-radius: 17px;
+    background: var(--glint-1);
+    color: var(--void);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    transition: transform 140ms ease, box-shadow 140ms ease;
+  }
+  .desktop-rail__create:hover { box-shadow: 0 16px 34px rgba(194, 242, 119, 0.24); }
+  .desktop-rail__create:active { transform: scale(0.94); }
+  .desktop-rail__bottom {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline);
+  }
+  .desktop-rail__link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    padding: 8px 2px;
+    border-radius: 12px;
+    color: var(--text-muted);
+    font-family: var(--font-display);
+    font-size: 9px;
+    font-weight: 600;
+    transition: color 140ms ease, background 140ms ease;
+  }
+  .desktop-rail__link:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+}
+
+@media (min-width: 1280px) {
+  html:not([data-mobile="true"]) .glint-shell.has-desktop .glint-frame { width: 620px; }
+  html:not([data-mobile="true"]) .glint-shell.has-desktop .desktop-aside {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 296px;
+    height: min(calc(100dvh - 40px), 940px);
+    overflow-y: auto;
+    padding: 2px;
+    flex: none;
+    scrollbar-width: none;
+  }
+  .desktop-aside::-webkit-scrollbar { display: none; }
+  .desktop-aside__me {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 13px;
+    border-radius: 18px;
+    text-align: left;
+    background: var(--glass);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .desktop-aside__me:hover { background: var(--glass-strong); }
+  .desktop-aside__avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    overflow: hidden;
+    flex: none;
+    display: grid;
+    place-items: center;
+  }
+  .desktop-aside__avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .desktop-aside__meta { flex: 1; min-width: 0; }
+  .desktop-aside__meta strong {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .desktop-aside__meta span { display: block; color: var(--text-muted); font-size: 12px; }
+  .desktop-aside__card {
+    padding: 16px;
+    border-radius: 18px;
+    background: var(--glass);
+    border: 1px solid var(--hairline);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .desktop-aside__card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .desktop-aside__card-head strong {
+    font-family: var(--font-display);
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+  .desktop-aside__card p { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+  .desktop-aside__apps { display: flex; gap: 6px; margin-bottom: 11px; }
+  .desktop-aside__apps a {
+    flex: 1;
+    padding: 8px 6px;
+    border-radius: 10px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--hairline);
+    transition: background 140ms ease, border-color 140ms ease;
+  }
+  .desktop-aside__apps a:hover { background: var(--accent-faint); border-color: rgba(194, 242, 119, 0.3); }
+  .desktop-aside__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-display);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--glint-1);
+  }
+  .desktop-aside__more:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .desktop-aside__fine {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 6px;
+    color: rgba(168, 178, 171, 0.6);
+    font-size: 10.5px;
+  }
+  .desktop-aside__fine a:hover { color: var(--text-primary); }
+}
+
+/* Device-aware mobile shape: an iPad or a large Android phone still gets the
+   edge-to-edge app rather than the desktop window frame. */
+html[data-mobile="true"] .glint-shell { padding: 0 !important; }
+html[data-mobile="true"] .glint-statusbar { display: none !important; }
+html[data-mobile="true"] .glint-frame {
+  max-width: none;
+  aspect-ratio: auto;
+  max-height: none;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Sound page grid: three-up thumbnails, like a sound's video wall. */
+.sound-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+}
+.sound-grid__item {
+  position: relative;
+  aspect-ratio: 9 / 14;
+  overflow: hidden;
+  background: var(--surface);
+}
+.sound-grid__media { position: absolute; inset: 0; display: block; }
+.sound-grid__media img { width: 100%; height: 100%; object-fit: cover; }
+.sound-grid__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 48%, rgba(0, 0, 0, 0.62));
+}
+.sound-grid__meta {
+  position: absolute;
+  left: 8px;
+  bottom: 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
+}
+
+button.audio-chip { cursor: pointer; text-align: left; }
+button.audio-chip:hover { background: var(--glass-strong); border-color: var(--hairline-strong); }
+
+/* Presence */
+.presence-dot {
+  display: inline-block;
+  flex: none;
+  border-radius: 999px;
+  background: #66736b;
+  border: 2px solid var(--void);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+.presence-dot.is-on {
+  background: var(--glint-1);
+  box-shadow: 0 0 8px rgba(194, 242, 119, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+.presence-dot--avatar {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+}
+
+.inbox-count {
+  display: inline-block;
+  min-width: 15px;
+  height: 15px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--glint-1);
+  color: var(--void);
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+/* Message requests */
+.request-row {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.request-row__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.request-row__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 8px;
+}

@@ -1,0 +1,93 @@
+// Public changelog shown on the homepage. Newest first. Keep entries short,
+// specific, and honest: every line should be a thing a person can actually do
+// or notice in the build.
+
+export const CHANGELOG = [
+  {
+    version: "1.2.3",
+    date: "2026-12-04",
+    title: "Requests, groups, presence, and group calls",
+    items: [
+      "Message requests: strangers land in Requests, with an accept warning that calls unlock after approval. Declining blocks further sends.",
+      "Groups now have their own tab, separate from private chats.",
+      "Online status and last seen in chats, calls, and profiles. It updates when the DM socket connects or disconnects.",
+      "Group calls from a group thread: ring every member, then join a small peer-to-peer mesh with voice or video tiles.",
+      "The vinyl control in the action rail now opens the sound page, same as the audio label. Posts with no audio label open the Sounds library.",
+      "Live streaming is now listed in the wiki roadmap.",
+      "New /dmca copyright page with a valid notice checklist and an email draft builder, plus a copyright how-to in the wiki.",
+    ],
+  },
+  {
+    version: "1.2.2",
+    date: "2026-12-04",
+    title: "The public door and business applications",
+    items: [
+      "New homepage statement: the other social media companies gatekept it from you. We are providing it to you.",
+      "Business account applications on the registration screen, for teams, brands, venues, media, sports, music, nonprofits, and public-facing creators.",
+      "Owners review applications in the owner console under Business accounts, with approve, decline, and reopen.",
+      "The wiki now explains the public site, who it is for, and how business accounts work.",
+    ],
+  },
+  {
+    version: "1.2.1",
+    date: "2026-12-04",
+    title: "Haptics, call history, sounds, and a wiki",
+    items: [
+      "Light haptic feedback on send, like, tab changes, feed snaps, and call connect, with an off switch in Settings.",
+      "Messages now has a Chats / Calls switch. The call log shows direction, type, duration, missed calls, and a redial control.",
+      "Tap the audio label on a video to open its sound page and see every public pulse using the same sound.",
+      "Search now has a sound library: every distinct sound posted, most used first, with one-tap use in the camera.",
+      "New /help wiki with 14 how-tos covering posting, circles, sounds, the algorithm, messages, moderation, themes, hosting, and security.",
+      "Verified hybrid post-quantum TLS: sprkl.site negotiates X25519MLKEM768 on TLS 1.3.",
+    ],
+  },
+  {
+    version: "1.2.0",
+    date: "2026-12-04",
+    title: "The public site and the desktop workspace",
+    items: [
+      "New sprkl.site landing page with direct Android APK and unsigned iOS IPA downloads.",
+      "Desktop web app with a persistent left rail, a centered feed, and a context column.",
+      "Group chats with named groups, member lists, live delivery, and leave or delete.",
+      "Self-host waitlist and a network plan for media edges, read replicas, and US repeaters.",
+    ],
+  },
+  {
+    version: "1.1.16",
+    date: "2026-12-04",
+    title: "Real profile photos in Discover",
+    items: [
+      "The Pulse author bubble and the full-screen viewer render the real avatar.",
+      "Legacy `/avatars/...` paths fall back to the gradient instead of a broken image.",
+    ],
+  },
+  {
+    version: "1.1.15",
+    date: "2026-12-04",
+    title: "iOS video calls and a calmer analytics sheet",
+    items: [
+      "Added a TLS TURN relay and a second STUN server for iOS call reliability.",
+      "The remote stream attaches on track, connection, and ICE state, and playback is re-kicked when it becomes visible.",
+      "Circle analytics pauses the story clock and video, and the 100% auto-close is guarded while it is open.",
+    ],
+  },
+  {
+    version: "1.1.14",
+    date: "2026-12-04",
+    title: "Inbox avatars and a shared avatar guard",
+    items: [
+      "Message list and thread header show the partner's real profile photo.",
+      "One avatar resolver now serves messages, comments, circles, the story viewer, analytics, and calls.",
+    ],
+  },
+  {
+    version: "1.1.13",
+    date: "2026-12-04",
+    title: "Comment replies and circle previews",
+    items: [
+      "Comment avatars render real media, and replies work one level deep with cascade delete.",
+      "The GIF button is labeled GIF.",
+      "Circle rings, headers, and Just-now thumbnails render avatars and post previews.",
+    ],
+  },
+]

@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+# Builds the Vite frontend with the public API baked in, then serves it from
+# Caddy. Caddy also proxies /api/* to the API container, so the whole app is
+# one origin — no CORS in the browser and one hostname to certify.
+FROM node:22-bookworm-slim AS build
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY . .
+
+ARG VITE_API_BASE=https://sprkl.site/api
+ARG VITE_WS_BASE=wss://sprkl.site/api/ws
+ENV VITE_API_BASE=$VITE_API_BASE \
+    VITE_WS_BASE=$VITE_WS_BASE
+
+RUN npm run build
+
+
+FROM caddy:2-alpine
+
+COPY --from=build /app/dist /srv
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+
+EXPOSE 80

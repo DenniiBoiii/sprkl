@@ -1,0 +1,526 @@
+import React, { useMemo, useState } from "react"
+import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, Search, Sparkles } from "lucide-react"
+import glintLogo from "./assets/glint-logo.png"
+import "./landing.css"
+import "./wiki.css"
+
+const ARTICLES = [
+  {
+    id: "start",
+    category: "Start here",
+    title: "Create an account and find your circle",
+    keywords: "signup login username password profile server connect",
+    body: (
+      <>
+        <p>sprkl runs on a server. On the public site that server is sprkl.site; on a self-hosted node it is whatever domain the owner runs. The connection screen remembers your choice after the first visit.</p>
+        <ol>
+          <li>Open the web app at <a href="/app">/app</a>, or launch the installed app.</li>
+          <li>If this is a fresh install, press <strong>Connect to Sprkl</strong>. To use a private node, paste its API URL instead.</li>
+          <li>Create an account with a username and password, or log in.</li>
+          <li>Open <strong>You</strong> to add a display name, bio, avatar, banner, and theme.</li>
+        </ol>
+        <p>Usernames are unique per server. A private node can use the same username as someone on another node because the two servers are separate.</p>
+      </>
+    ),
+  },
+  {
+    id: "post",
+    category: "Create",
+    title: "Post a pulse or a photo set",
+    keywords: "post pulse video photo camera editor caption audio draft upload",
+    body: (
+      <>
+        <p>A pulse is a short video or a photo set. Both use the same composer and the same profile grid.</p>
+        <ol>
+          <li>Press the <strong>plus</strong> control in the dock, or the split create button on desktop.</li>
+          <li>Record clips or pick photos. You can switch between video and photo mode inside the camera.</li>
+          <li>Trim clips, add text, stickers, looks, and audio, then continue to details.</li>
+          <li>Write a caption, add hashtags, and post.</li>
+        </ol>
+        <h3>Drafts and background uploads</h3>
+        <p>Finished takes can be saved as drafts on the device. If you leave the composer while an upload is running, sprkl returns to the feed and shows a square Processing tile in your profile grid until the post is ready.</p>
+      </>
+    ),
+  },
+  {
+    id: "roadmap",
+    category: "Start here",
+    title: "What is next: live streaming and the roadmap",
+    keywords: "roadmap live streaming stream obs rtmp hls group call sfu self host",
+    body: (
+      <>
+        <p>These are the next builds, not shipped features. The repository roadmap is the source of truth; this page is the short version.</p>
+        <h3>Live streaming</h3>
+        <p>A live stream is a separate service from a call or a post. It needs an ingest path for OBS and phone cameras, low-latency playback at the edge, live chat on the existing group socket, a moderation delay and kill switch, and optional recording into the media pipeline. The cost is mostly egress and transcoding, so a regional media edge or repeater is the natural place to terminate it. Live streaming is planned, not built.</p>
+        <h3>Group call follow-ups</h3>
+        <p>Group calls currently use a small peer-to-peer mesh for a handful of people. Next: call history in the Calls tab, a region-aware TURN relay, and an SFU before raising the participant cap.</p>
+        <h3>Network</h3>
+        <p>One-command self-host installer, a US media edge on community hardware, a read replica and repeater API, and regional TURN. The full plan is in the repository network notes.</p>
+        <h3>Security</h3>
+        <p>Hybrid post-quantum TLS is already on. Post-quantum signatures wait on the certificate ecosystem, and backups need a key-rotation review.</p>
+      </>
+    ),
+  },
+  {
+    id: "public-site",
+    category: "Start here",
+    title: "Using the public sprkl site",
+    keywords: "public site sprkl.site register join wider audience public use accounts",
+    body: (
+      <>
+        <p><a href="https://sprkl.site">sprkl.site</a> is the public server. It is not a demo and it is not read-only: anyone can register, follow people, post, join circles, and use the web app or the phone builds. The apps and the site share the same accounts.</p>
+        <p>If you are coming from a larger platform, the point is to bring your circle with you, not to rebuild an audience for an algorithm. Register, follow the people you actually keep up with, and post the first thing. The public server is meant to be used.</p>
+        <h3>Public site, private nodes</h3>
+        <p>A private node is a separate server with its own accounts. You can use the public site and a private node at the same time; they are different homes, not two logins for the same place.</p>
+        <h3>Business and public accounts</h3>
+        <p>Teams, brands, venues, media, sports, music, nonprofits, and public-facing creators can apply for a business account from the registration screen. Applications are reviewed by a person. Personal accounts stay free and instant.</p>
+      </>
+    ),
+  },
+  {
+    id: "business",
+    category: "Start here",
+    title: "Business and public accounts",
+    keywords: "business account brand team creator public figure apply verification review",
+    body: (
+      <>
+        <p>A business account is for a team, brand, venue, publication, artist, nonprofit, or public-facing creator. It is not a paid tier and it does not buy reach. It exists so a public account can be run by more than one person and be clearly identified.</p>
+        <h3>How to apply</h3>
+        <ol>
+          <li>Open the registration screen on <a href="https://sprkl.site/app">sprkl.site/app</a>.</li>
+          <li>Press <strong>Business or public figure? Apply for a business account</strong>.</li>
+          <li>Add the business name, a contact name, a work email, the category, a website or social handle, and the username you want.</li>
+          <li>Tell us what the account will post and who it is for.</li>
+        </ol>
+        <h3>What happens next</h3>
+        <p>An owner reviews the application. Approval does not create the account automatically; we follow up at the email you gave so the account can be set up properly. Declined applications are kept on file and can be reopened.</p>
+        <h3>What not to expect</h3>
+        <ul>
+          <li>No payment for verification. The checkmark is a review decision, not a purchase.</li>
+          <li>No guaranteed reach. The feed rules are the same for everyone.</li>
+          <li>No impersonation. Applications need a real contact and a real link.</li>
+        </ul>
+        <p>Owners and moderators can review applications in the owner console under <strong>Business accounts</strong>.</p>
+      </>
+    ),
+  },
+  {
+    id: "sounds",
+    category: "Create",
+    title: "Sounds, sound pages, and the audio library",
+    keywords: "sound audio music library original sound use sound sound page audio page",
+    body: (
+      <>
+        <p>sprkl's sound library is every distinct sound people have already posted with. There is no licensed catalogue behind it, so the labels are real platform content and the counts are real usage counts.</p>
+        <h3>From a video</h3>
+        <p>Tap the audio label under any video, or the circular vinyl control in the action rail. The sound page opens with every public pulse that uses the same label. Tap a thumbnail to watch it, or press <strong>Use</strong> to open the camera with that sound already attached.</p>
+        <p>On a photo post, or a legacy clip with no audio label, the vinyl opens the <strong>Sounds</strong> library instead, so the control always does something useful.</p>
+        <h3>From Search</h3>
+        <p>Open Search and choose <strong>Sounds</strong>. The list is ordered by how many pulses use each sound. Type to filter it. If nothing matches, you can still label the sound yourself in the composer.</p>
+        <h3>From the composer</h3>
+        <p>In the editor, open <strong>Audio</strong>, then <strong>Add sound</strong>. Pick a library sound, use the audio from your own clip as an original sound, or type a custom label.</p>
+        <h3>What appears on a sound page</h3>
+        <ul>
+          <li>Public pulses that use the exact same audio label, newest first.</li>
+          <li>Private posts are included only if you follow the author.</li>
+          <li>Blocked and muted accounts are excluded.</li>
+          <li>Expired circle posts can appear, because their sound was genuinely published.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "circles",
+    category: "The feed",
+    title: "Circles, custom audiences, and analytics",
+    keywords: "circle story 24 hours close friends audience analytics viewers",
+    body: (
+      <>
+        <p>A circle is a 24-hour share. It appears in the Circles rail, not in the main Pulse feed.</p>
+        <ul>
+          <li>Choose a preset audience or build a custom circle in <strong>Settings, Custom circles</strong>.</li>
+          <li>Tap a circle to watch it. Tap the left or right edge to move through posts.</li>
+          <li>Your own circle shows an analytics sheet. Swipe up or tap the analytics control to see views and who watched. The story timer pauses while analytics is open.</li>
+        </ul>
+        <p>Circles can include photo or video posts. Replies to a circle live in the same comments system as pulses, one level deep.</p>
+      </>
+    ),
+  },
+  {
+    id: "algorithm",
+    category: "The feed",
+    title: "How the feed and feedprint work",
+    keywords: "algorithm feed discover following chronological ranked feedprint signal topic muted",
+    body: (
+      <>
+        <p>There are two decisions: <strong>who is in the feed</strong> and <strong>what order it uses</strong>.</p>
+        <h3>Who is in the feed</h3>
+        <p><strong>Discover</strong> includes public posts from people you do not follow yet. <strong>Following only</strong> removes discovery entirely and shows only accounts you follow. Change this with the switch at the top of Pulse, or in <strong>Settings, Feed and algorithm</strong>.</p>
+        <h3>What order it uses</h3>
+        <p><strong>Chronological</strong> is the default and is never hidden. A ranked <strong>For you</strong> mode is marked coming soon in the app; until it ships, it behaves like chronological.</p>
+        <h3>Feedprint</h3>
+        <p>A feedprint is a shareable lens built from the topics you actually engage with. Open the sparkle control in the Pulse header to preview yours, copy a link, or try a friend's code. A feedprint changes which topics are boosted; it does not expose private posts.</p>
+        <h3>Filters and signals</h3>
+        <ul>
+          <li><strong>Muted topics</strong> are removed before delivery, not hidden after the fact.</li>
+          <li>Posts reported by several people are hidden from feeds until a moderator reviews them.</li>
+          <li>Accounts with a low reputation score are kept out of discovery. Original posts raise the score; upheld violations lower it.</li>
+          <li>Hiding engagement counts is supported if you would rather not see numbers.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "messages",
+    category: "Connect",
+    title: "Messages, group chats, and calls",
+    keywords: "dm message group chat call video audio webrtc inbox unread",
+    body: (
+      <>
+        <p>Open <strong>Messages</strong> from the dock or the desktop rail. The inbox has four views: <strong>Chats</strong> for private threads, <strong>Groups</strong> for group chats, <strong>Requests</strong> for people you do not follow yet, and <strong>Calls</strong> for call history. Swipe left or right across the list to move between them, or tap the switch.</p>
+        <h3>One-to-one</h3>
+        <p>Tap a person to open the thread. Messages send over a WebSocket, so they arrive live when the app is open. Press the phone or video control in the thread header to start a call.</p>
+        <h3>Groups</h3>
+        <p>Press <strong>New message</strong>, then <strong>New group</strong>, give the group a name, and select people. Group messages live in the <strong>Groups</strong> tab so they do not push private chats down. The owner can remove the group; members can leave it.</p>
+        <h3>Group calls</h3>
+        <p>Open a group and press the phone or video control. Every member gets an incoming group call. People who join are added to a small peer-to-peer mesh, with video tiles or avatars depending on the call type. The host ending the call ends it for everyone.</p>
+        <h3>Online status</h3>
+        <p>A green dot means the person has the app connected. The thread header and profile show <strong>Online</strong>, or <strong>Active 5m ago</strong> from their last connection. Status appears only inside Messages and on profiles, not in public posts.</p>
+        <h3>Call history</h3>
+        <p>Switch to <strong>Calls</strong>. The log shows incoming, outgoing, missed, declined, and completed calls with the call type, duration, and time. Tap a row to open the thread, or press the trailing phone or video control to call again.</p>
+        <h3>1:1 calls</h3>
+        <p>Calls are peer-to-peer WebRTC with STUN and TURN relays for difficult networks. Both people need the app open. If a call sticks on Connecting, try again on Wi-Fi, or ask the node owner to add a regional TURN relay.</p>
+      </>
+    ),
+  },
+  {
+    id: "requests",
+    category: "Connect",
+    title: "Message requests, and why calls unlock after you accept",
+    keywords: "message request stranger accept decline block calls warning inbox",
+    body: (
+      <>
+        <p>A message request is the layer between a stranger and your inbox. If someone you do not follow sends you a message, it goes to <strong>Requests</strong> instead of <strong>Chats</strong>. Their messages stay out of your private list until you accept.</p>
+        <h3>Accepting</h3>
+        <ol>
+          <li>Open <strong>Messages</strong> and switch to <strong>Requests</strong>.</li>
+          <li>Read the preview. Press <strong>Accept</strong>.</li>
+          <li>Read the warning: once you accept, that person can message you and call you.</li>
+          <li>Press <strong>Accept request</strong> to move the thread into Chats, or <strong>Cancel</strong> to leave it in Requests.</li>
+        </ol>
+        <h3>Deleting</h3>
+        <p><strong>Delete</strong> declines the request and tells the sender. Further messages from that person are blocked by the server. You can still find the account elsewhere and block it if needed.</p>
+        <h3>Calls</h3>
+        <p>Calls are gated by the same rule. A stranger cannot call you before you accept their request. Once accepted, the phone and video controls appear in the thread for both people.</p>
+        <p>This is deliberately not automatic. The request is a pause, not a punishment.</p>
+      </>
+    ),
+  },
+  {
+    id: "personalise",
+    category: "Make it yours",
+    title: "Themes, fonts, frames, banners, and anthems",
+    keywords: "theme color font pair avatar frame banner crop zoom anthem spotify profile",
+    body: (
+      <>
+        <p>Everything in this article lives under <strong>You, Edit profile, Appearance</strong> or <strong>Settings, Appearance</strong>.</p>
+        <ul>
+          <li><strong>Theme:</strong> five presets plus two custom colors. The theme drives buttons, rings, gradients, and highlights across the app.</li>
+          <li><strong>Fonts:</strong> eleven display and body pairs, including Space Grotesk with Inter, Fraunces with Inter, and Bricolage Grotesque with Inter. Changes apply instantly.</li>
+          <li><strong>Avatar frame:</strong> circle, rounded, heart, star, or diamond.</li>
+          <li><strong>Banner:</strong> a preset, an uploaded GIF or image, or none. Open the banner editor on your profile to crop, zoom, and set the focal point.</li>
+          <li><strong>Anthem:</strong> pick a Spotify track. Visitors can preview it from your profile; playback is handled by Spotify's embed.</li>
+          <li><strong>Haptics:</strong> light vibration on send, like, tab changes, feed snaps, and call connect. Turn it off in <strong>Settings, Notifications, Haptics</strong>.</li>
+        </ul>
+        <p>Only the font pair you choose is downloaded. The rest are not fetched.</p>
+      </>
+    ),
+  },
+  {
+    id: "passport",
+    category: "Make it yours",
+    title: "Passport stamps and community designs",
+    keywords: "passport stamp collect travel design submit approve",
+    body: (
+      <>
+        <p>The passport is a small collectible layer for places and moments. Profile stamp codes can be collected when you visit a profile that has one.</p>
+        <ul>
+          <li>Open your passport from your profile to see collected stamps.</li>
+          <li>Tap a profile's stamp control to collect it. Collecting twice is safe; the app tells you it is already there.</li>
+          <li>Designers can submit artwork from <strong>Settings, Stamp designs</strong>. An owner or moderator reviews submissions before they become available.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "events",
+    category: "Connect",
+    title: "Create and RSVP to events",
+    keywords: "event rsvp casual business venue address online capacity",
+    body: (
+      <>
+        <p>Events are public or private listings with a date, venue or online link, and an optional capacity.</p>
+        <ol>
+          <li>Open the Events tab and press the create control.</li>
+          <li>Choose Casual or Business, then add a title, time, place, and details.</li>
+          <li>Publish. Guests can RSVP as Going or Interested.</li>
+        </ol>
+        <p>Event links use the form <code>/app/events/&lt;id&gt;</code>. The event screen reads the same event data as the Events tab.</p>
+      </>
+    ),
+  },
+  {
+    id: "report",
+    category: "Safety",
+    title: "Report a post, block someone, or appeal a decision",
+    keywords: "report block mute appeal moderation removed review safety",
+    body: (
+      <>
+        <p>Reporting is intentionally boring and accountable.</p>
+        <ul>
+          <li>Open the flag control on a pulse, or the report option on a profile, and choose a reason.</li>
+          <li>To stop seeing someone, block or mute them in <strong>Settings, Privacy, Blocked and muted accounts</strong>. Blocking also hides existing threads both ways.</li>
+          <li>If your content is removed, open <strong>Settings, Reports and appeals</strong> to read the moderator's note and submit an appeal.</li>
+          <li>Appeals are reviewed by a person. A decision note is required when a report or appeal is resolved.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "copyright",
+    category: "Safety",
+    title: "Copyright and DMCA takedowns",
+    keywords: "copyright dmca takedown notice counter notice infringement repeat infringer",
+    body: (
+      <>
+        <p>If you own a copyrighted work and believe a post on sprkl.site infringes it, send a DMCA takedown notice. The public server's designated contact is <strong>admin@sprkl.site</strong>.</p>
+        <h3>What to include</h3>
+        <ul>
+          <li>Your physical or electronic signature.</li>
+          <li>Identification of the copyrighted work.</li>
+          <li>The exact URL of the material you say is infringing.</li>
+          <li>Your name, address, phone number, and email.</li>
+          <li>A good faith statement that the use is not authorized.</li>
+          <li>A statement under penalty of perjury that the notice is accurate and you own the work or are authorized to act for the owner.</li>
+        </ul>
+        <p>The <a href="/dmca">DMCA page</a> has a draft builder and a quick checklist.</p>
+        <h3>Counter-notice</h3>
+        <p>If your post was removed and you believe that was a mistake, send a counter-notice to the same address with the subject <strong>DMCA Counter-Notice</strong>. Include your signature, the removed material and where it appeared, a statement under penalty of perjury that you have a good faith belief it was removed by mistake or misidentification, and your contact details.</p>
+        <h3>Repeat infringers</h3>
+        <p>Accounts that receive repeated valid notices may be suspended or terminated. False notices can create liability under 17 U.S.C. §512(f). This is a policy summary, not legal advice.</p>
+      </>
+    ),
+  },
+  {
+    id: "moderation",
+    category: "Safety",
+    title: "Moderation tools for owners and moderators",
+    keywords: "moderation owner moderator admin queue reports appeals suspend role verify analytics nsfw",
+    body: (
+      <>
+        <p>Accounts have one of three roles: <strong>member</strong>, <strong>moderator</strong>, or <strong>owner</strong>. Owners can open the owner console; moderators can open the moderation queue.</p>
+        <h3>Reports and appeals</h3>
+        <ul>
+          <li>The queue groups duplicate reports, sorts by oldest or most reported, and shows a preview.</li>
+          <li>Every resolution requires a decision note, so the record explains itself.</li>
+          <li>Removing content updates the author's reputation score. Appeals can restore content and overturn the decision.</li>
+          <li>An automatic content scan can flag likely nudity or sexual content before a person sees it.</li>
+        </ul>
+        <h3>Accounts</h3>
+        <ul>
+          <li>Search users, verify or unverify, and promote or demote moderators.</li>
+          <li>Suspend an account for a set number of days with a required reason, or lift the suspension.</li>
+          <li>Analytics show user and content trends over a selectable window.</li>
+        </ul>
+        <h3>Defaults</h3>
+        <p>Owners can set the default polling interval for the whole server. Each person can override it in their own notification settings.</p>
+      </>
+    ),
+  },
+  {
+    id: "security",
+    category: "Safety",
+    title: "Privacy, security, and post-quantum TLS",
+    keywords: "security privacy 2fa two factor sessions export delete data quantum post quantum tls mlkem encryption",
+    body: (
+      <>
+        <h3>Account security</h3>
+        <ul>
+          <li>Two-factor authentication and a list of active sessions are in <strong>Settings, Security</strong>.</li>
+          <li>You can log out all other sessions at once.</li>
+          <li>Export a full JSON copy of your data, or delete your account, from <strong>Settings, Your data</strong>.</li>
+          <li>Private accounts require approval for new followers. Blocking hides content and threads in both directions.</li>
+        </ul>
+        <h3>Post-quantum TLS</h3>
+        <p>sprkl.site negotiates the hybrid <strong>X25519MLKEM768</strong> key exchange on TLS 1.3. That combines a classical X25519 exchange with the NIST-standard ML-KEM-768, so a future quantum computer cannot recover the session key from recorded traffic alone. Caddy 2.10 and Go 1.24 enable this by default.</p>
+        <p>This is not "quantum-proof" everywhere. Authentication signatures are still classical, as they are on most of the web, and messages stored on the server are protected by normal disk and database controls, not by a quantum-resistant envelope. Quantum key distribution (QKD) is not used because it needs dedicated fiber hardware and does not fit a browser or mobile app. The practical path is hybrid post-quantum TLS now, then post-quantum signatures when the TLS ecosystem ships them.</p>
+        <p>You can verify the handshake yourself with OpenSSL 3.5 or newer:</p>
+        <pre><code>openssl s_client -connect sprkl.site:443 -groups X25519MLKEM768 -brief</code></pre>
+        <p>Look for <code>Negotiated TLS1.3 group: X25519MLKEM768</code>.</p>
+      </>
+    ),
+  },
+  {
+    id: "host",
+    category: "Run a node",
+    title: "Host your own sprkl node",
+    keywords: "self host node server docker postgres caddy domain tls repeater decentralise",
+    body: (
+      <>
+        <p>A private node runs the same API, web app, Postgres database, and media store on hardware you control. It can stay disconnected from the main server forever, or join later as a read-only repeater.</p>
+        <h3>What you need</h3>
+        <ul>
+          <li>A Linux box or VPS with Docker and Docker Compose.</li>
+          <li>A domain name pointed at the box, or a tunnel if it sits behind CGNAT.</li>
+          <li>Roughly 4 vCPU, 8 GB RAM, and 100 GB of SSD for a small circle.</li>
+        </ul>
+        <h3>What the installer will do</h3>
+        <ol>
+          <li>Write the environment file and generate secrets.</li>
+          <li>Start the API, web app, Postgres, and Caddy with automatic TLS.</li>
+          <li>Run database migrations, then serve the app on your domain.</li>
+          <li>Print the DNS records to create and a health check URL.</li>
+        </ol>
+        <p>The self-host build is not public yet. <a href="/#host">Join the host list</a> and we will send the setup guide when it is ready. The network plan, including read replicas and TURN relays, is written up in the repository.</p>
+      </>
+    ),
+  },
+  {
+    id: "trouble",
+    category: "Run a node",
+    title: "Troubleshooting the common stuff",
+    keywords: "troubleshoot notifications push video upload calls messages blank loading cache offline",
+    body: (
+      <>
+        <h3>Notifications do not arrive</h3>
+        <p>In-app activity always records. Push delivery needs platform credentials: a Firebase service account for Android and an APNs key for iOS. If those are not configured on the server, the app still works but push stays silent.</p>
+        <h3>A video will not play</h3>
+        <p>Try another pulse, then reload. Videos are served from <code>/media</code>; if the node's disk is full or the media directory is not mounted, playback fails while the rest of the app keeps working.</p>
+        <h3>Messages look empty</h3>
+        <p>The inbox retries automatically every 15 seconds. If it shows an error, press <strong>Try again</strong>. A server that is reachable but returning errors will show the message instead of pretending the inbox is empty.</p>
+        <h3>A call sticks on Connecting</h3>
+        <p>Calls need UDP or TURN. Restrictive networks block direct peer connections. A regional TURN relay on a repeater fixes most of these cases.</p>
+        <h3>I cannot log in on a private node</h3>
+        <p>Each node has its own accounts. An account on sprkl.site does not exist on someone else's node. Create an account there, or ask the owner for an invite if registration is closed.</p>
+      </>
+    ),
+  },
+]
+
+const CATEGORIES = ["Start here", "The feed", "Create", "Connect", "Make it yours", "Safety", "Run a node"]
+
+export default function WikiPage() {
+  const [query, setQuery] = useState("")
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return ARTICLES
+    return ARTICLES.filter((a) =>
+      `${a.title} ${a.keywords} ${a.category}`.toLowerCase().includes(q)
+    )
+  }, [query])
+
+  return (
+    <div className="lp wiki">
+      <header className="lp-nav">
+        <a className="lp-brand" href="/" aria-label="sprkl home">
+          <img src={glintLogo} alt="" />
+          <span>sprkl</span>
+        </a>
+        <nav className="lp-nav__links" aria-label="Main">
+          <a href="/#features">The app</a>
+          <a href="/#download">Download</a>
+          <a href="/#host">Host your own</a>
+          <a href="/help" aria-current="page">Wiki</a>
+        </nav>
+        <div className="lp-nav__actions">
+          <a className="lp-btn lp-btn--soft lp-btn--sm" href="/">
+            <ArrowLeft size={14} /> Site
+          </a>
+          <a className="lp-btn lp-btn--solid lp-btn--sm" href="/app">Open sprkl</a>
+        </div>
+      </header>
+
+      <main className="wiki-main">
+        <aside className="wiki-side">
+          <div className="wiki-side__head">
+            <BookOpen size={16} style={{ color: "var(--lp-lime)" }} />
+            <span>Help center</span>
+          </div>
+          <label className="wiki-search">
+            <Search size={14} />
+            <span className="lp-sr">Search the wiki</span>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search how-tos"
+              type="search"
+            />
+          </label>
+          <nav className="wiki-side__nav" aria-label="Wiki articles">
+            {CATEGORIES.map((category) => {
+              const items = filtered.filter((a) => a.category === category)
+              if (items.length === 0) return null
+              return (
+                <div key={category} className="wiki-side__group">
+                  <p>{category}</p>
+                  {items.map((a) => (
+                    <a key={a.id} href={`#${a.id}`}>
+                      <ChevronRight size={12} /> {a.title}
+                    </a>
+                  ))}
+                </div>
+              )
+            })}
+            {filtered.length === 0 && <p className="wiki-side__empty">No articles match that search.</p>}
+          </nav>
+        </aside>
+
+        <div className="wiki-content">
+          <div className="wiki-hero">
+            <span className="lp-eyebrow"><Sparkles size={14} /> Wiki</span>
+            <h1>How sprkl works.</h1>
+            <p>Short, practical guides for the app, the feed, moderation, and running a node. If something is missing, this is the place to add it.</p>
+          </div>
+
+          {filtered.map((article) => (
+            <section key={article.id} id={article.id} className="wiki-article">
+              <p className="wiki-article__category">{article.category}</p>
+              <h2>{article.title}</h2>
+              <div className="wiki-article__body">{article.body}</div>
+            </section>
+          ))}
+
+          {filtered.length === 0 && (
+            <div className="wiki-empty">
+              <p>No articles match “{query}”. Try “feed”, “moderation”, “calls”, or “host”.</p>
+              <button onClick={() => setQuery("")} className="lp-btn lp-btn--soft">Clear search</button>
+            </div>
+          )}
+
+          <div className="wiki-foot">
+            <span>Still stuck?</span>
+            <a className="lp-btn lp-btn--soft" href="/#host">Ask about hosting <ArrowRight size={14} /></a>
+          </div>
+        </div>
+      </main>
+
+      <footer className="lp-footer">
+        <div className="lp-footer__brand">
+          <img src={glintLogo} alt="" />
+          <div>
+            <strong>sprkl</strong>
+            <span>small moments, bright circles.</span>
+          </div>
+        </div>
+        <div className="lp-footer__links">
+          <a href="/">Home</a>
+          <a href="/app">Web app</a>
+          <a href="/#download">Download</a>
+          <a href="/#host">Host your own</a>
+        </div>
+        <p className="lp-footer__fine">© {new Date().getFullYear()} sprkl. Built for people, not metrics.</p>
+      </footer>
+    </div>
+  )
+}

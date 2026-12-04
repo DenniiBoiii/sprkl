@@ -1,0 +1,34 @@
+.env
+media/
+
+node_modules/
+dist/
+.research/
+.DS_Store
+*.tsbuildinfo
+
+# Internal process notes and ops docs stay out of the public repo.
+PROGRESS.md
+glint-build-handoff.md
+IOS.md
+PUSH.md
+DEPLOY.md
+ENVSAMPLES/
+.env.example copy
+hello.py
+exp*.png
+anthem-after-click.png
+
+# Native build output
+android/.gradle/
+android/app/build/
+android/build/
+ios/build/
+ios/App/Pods/
+ios/App/DerivedData/
+xcuserdata/
+android/local.properties
+android/app/src/main/assets/public/
+ios/App/App/public/
+test_scan.mjs
+glint-prototype.jsx

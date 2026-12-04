@@ -1,0 +1,124 @@
+.dmca-main {
+  grid-template-columns: minmax(0, 1fr) 280px;
+  align-items: start;
+}
+.dmca-content { max-width: 860px; }
+.dmca-section { padding-top: 24px; }
+.dmca-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 20px;
+  border: 1px solid var(--lp-line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.dmca-form__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.dmca-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--lp-muted);
+  font-size: 12px;
+}
+.dmca-form input,
+.dmca-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--lp-line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  resize: vertical;
+}
+.dmca-form input:focus,
+.dmca-form textarea:focus {
+  border-color: rgba(194, 242, 119, 0.6);
+  box-shadow: 0 0 0 3px rgba(194, 242, 119, 0.1);
+}
+.dmca-check {
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 9px !important;
+  font-size: 12.5px !important;
+  line-height: 1.55;
+  color: var(--lp-muted);
+}
+.dmca-check input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+  accent-color: var(--lp-lime);
+}
+.dmca-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+.dmca-form__hint {
+  margin: 0;
+  color: var(--lp-muted);
+  font-size: 11.5px;
+}
+
+.dmca-side { position: sticky; top: 104px; }
+.dmca-side__card {
+  margin-bottom: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--lp-line);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.dmca-side__card p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--lp-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.dmca-side__card p:last-child { margin-bottom: 0; }
+.dmca-side__card svg { flex: none; margin-top: 2px; color: var(--lp-lime); }
+.dmca-side__title {
+  color: var(--lp-ink) !important;
+  font-weight: 600;
+  font-size: 12px !important;
+}
+.dmca-side__card a {
+  display: block;
+  color: var(--lp-lime);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.dmca-side__card a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dmca-side__fine { color: rgba(169, 182, 174, 0.78) !important; font-size: 11px !important; }
+.dmca-side__warn { border-color: rgba(242, 184, 75, 0.28); background: rgba(242, 184, 75, 0.045); }
+.dmca-side__warn .dmca-side__title svg { color: #f2b84b; }
+.dmca-side__link {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--lp-lime);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .dmca-main { grid-template-columns: 1fr; }
+  .dmca-side { position: static; }
+}
+@media (max-width: 560px) {
+  .dmca-form__row { grid-template-columns: 1fr; }
+}

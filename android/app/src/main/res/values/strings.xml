@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">sprkl</string>
+    <string name="title_activity_main">sprkl</string>
+    <string name="package_name">com.sprkl.app</string>
+    <string name="custom_url_scheme">com.sprkl.app</string>
+</resources>

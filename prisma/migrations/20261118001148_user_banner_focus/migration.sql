@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "User" ADD COLUMN     "bannerFocus" INTEGER NOT NULL DEFAULT 50;

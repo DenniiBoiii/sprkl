@@ -1,0 +1,70 @@
+# sprkl roadmap
+
+*Last updated 2026-12-04. Newest priorities first. Shipped items stay for
+context; the wiki explains how to use them.*
+
+## Now / next
+
+### Live streaming
+**Status: planned, not built.**
+
+A public live stream is a different problem from a 1:1 call:
+
+- **Ingest:** RTMP or WHIP/WebRTC from OBS and the phone camera.
+- **Playback:** HLS or LL-HLS at the edge, with a WebRTC low-latency option.
+- **Chat:** reuse the group message socket, with slow mode and moderation.
+- **Moderation:** live reports, a delay window, and a hard kill switch.
+- **Recording:** optional VOD into the existing media pipeline.
+- **Cost:** egress and transcoding are the real constraints. A repeater with
+  a media edge is the natural place to terminate streams.
+- **Access:** host-only at first, then approved business accounts, then
+  everyone if the safety tooling holds.
+
+This is a separate service, not a new button on the composer. It needs its own
+capacity plan before it ships.
+
+### Group call follow-ups
+**Status: shipped as a small mesh.**
+
+- Group call history in the Calls tab.
+- A region-aware TURN relay served through `GET /api/config`.
+- Raise the participant cap only after testing on real devices.
+- A larger room needs an SFU; the mesh is for small circles.
+
+### Message requests follow-ups
+**Status: shipped.**
+
+- A Requests badge on the dock, not just inside Messages.
+- A "mark as read" action without accepting.
+- Optional auto-decline for accounts under a reputation threshold.
+
+### Presence follow-ups
+**Status: shipped, default on.**
+
+- A per-account "show online status" switch.
+- Last-seen granularity controls (now / recently / hidden).
+- Presence in group member lists.
+
+## Self-host and network
+
+- One-command self-host installer (Docker Compose bundle).
+- US media edge on community hardware.
+- Postgres read replica and read-only repeater API.
+- Regional coturn on repeaters.
+- Node registry with signed node cards.
+- Optional federation, starting with public posts only. See `NODES.md`.
+
+## Security
+
+- Hybrid post-quantum TLS is on (`X25519MLKEM768`). See `QUANTUM.md`.
+- Post-quantum signatures when the CA ecosystem ships them.
+- Backup encryption and key rotation review.
+- HSTS after every subdomain is confirmed HTTPS-only.
+
+## Product
+
+- Business account applications (shipped) and a proper onboarding flow after
+  approval.
+- Shared moderation notes across a team.
+- A public changelog and roadmap (this file is the source).
+- Better offline behaviour for drafts and media.

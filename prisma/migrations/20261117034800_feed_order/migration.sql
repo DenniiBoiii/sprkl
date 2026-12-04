@@ -1,0 +1,5 @@
+-- CreateEnum
+CREATE TYPE "FeedOrder" AS ENUM ('CHRONOLOGICAL', 'RECOMMENDED');
+
+-- AlterTable
+ALTER TABLE "User" ADD COLUMN     "feedOrder" "FeedOrder" NOT NULL DEFAULT 'CHRONOLOGICAL';

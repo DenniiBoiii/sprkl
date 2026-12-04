@@ -1,0 +1,66 @@
+name: sprkl
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sprkl
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create deploy/.env from .env.example first}
+      POSTGRES_DB: sprkl
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sprkl -d sprkl"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://sprkl:${POSTGRES_PASSWORD}@db:5432/sprkl
+      GLINT_MEDIA_DIR: /data/media
+      # A VPS with a real public IPv4 has no Cloudflare body limit, so the
+      # server's own 500 MB ceiling is the only constraint.
+      GLINT_MAX_UPLOAD_MB: ${GLINT_MAX_UPLOAD_MB:-500}
+      PORT: 3001
+    volumes:
+      # Bind-mounted rather than a named volume so media can be rsynced in and
+      # backed up with plain files (see DEPLOY.md).
+      - ../media:/data/media
+    expose:
+      - "3001"
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-https://sprkl.site/api}
+        VITE_WS_BASE: ${VITE_WS_BASE:-wss://sprkl.site/api/ws}
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      DOMAIN: ${DOMAIN:-sprkl.site}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    volumes:
+      # Certificates survive restarts/redeploys. Losing these means re-issuing
+      # certs, and Let's Encrypt rate-limits that.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

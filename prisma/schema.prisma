@@ -1,0 +1,876 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum PulseStatus {
+  ACTIVE
+  EXPIRED
+  REMOVED
+  PENDING_REVIEW
+}
+
+// Fixed taxonomy, not free-text — keeps "mute this topic" meaningful and
+// makes an invalid topic value impossible at the database level rather
+// than something the app has to validate defensively everywhere.
+enum Topic {
+  COMEDY
+  FOOD
+  DIY
+  MUSIC
+  PETS
+  TECH
+  LIFESTYLE
+  ART
+}
+
+enum StampDesignStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FeedMode {
+  ALL
+  FOLLOWING_ONLY
+}
+
+enum FeedOrder {
+  CHRONOLOGICAL
+  RECOMMENDED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  displayName  String
+  bio          String?
+  avatarUrl    String?
+  dateOfBirth  DateTime
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now())
+  mutedTopics  Topic[]
+
+  // Personal experience controls (Settings → Appearance / Feed)
+  themeGlint1          String? // hex, e.g. "#A7DF70" — null means use the default palette
+  themeGlint2          String? // hex, second gradient stop — null means use the default palette
+  feedMode             FeedMode @default(ALL) // ALL = current default; FOLLOWING_ONLY = chronological, no discovery — the real, current equivalent of "no algorithm" (see PROGRESS.md, there is no ranking algorithm to actually disable yet)
+  feedOrder            FeedOrder @default(CHRONOLOGICAL) // feed ordering intent; RECOMMENDED is reserved for the future ranking engine and currently sorts identically to CHRONOLOGICAL (createdAt desc)
+  hideEngagementCounts Boolean  @default(false)
+
+  // Profile customisation (Settings → Appearance → Profile style)
+  frame  String  @default("circle") // avatar frame id, see FRAME_PRESETS in the frontend
+  banner String? // banner preset id, see BANNER_PRESETS; null/undefined = none
+  bannerUrl String? // uploaded banner media key (banners/…), takes precedence over the preset
+  bannerFocus Int  @default(50) // vertical crop position (0 top … 100 bottom) — used when the art is taller than the banner
+  bannerFocusX Int @default(50) // horizontal crop position (0 left … 100 right) — used when the art is wider than the banner
+  bannerZoom Int @default(100) // banner zoom, percent of the cover fit (100 = fill, <100 shrink to see more of the art, >100 zoom in)
+
+  // Typography (Settings → Appearance → Font style)
+  fontDisplay String? // CSS font-family string for headings
+  fontBody    String? // CSS font-family string for body text
+
+  // Profile anthem (MySpace-style profile song, 2026 edition). Set by pasting
+  // a Spotify track link; metadata is snapshotted at save time from Spotify's
+  // public oEmbed endpoint + embed page (no key, no quota, no OAuth — the
+  // 2026-02 developer-policy changes don't affect either). The snapshot means
+  // the profile never depends on Spotify's Web API at view time. Playback is
+  // our own glass player on the 30-second preview MP3 (also scraped from the
+  // public embed page at save time), with a link out for the full track.
+  anthemTrackId String?   // Spotify track id (22-char base62)
+  anthemTitle   String?
+  anthemArtist  String?
+  anthemArtwork String?   // artwork URL (i.scdn.co), shown on the anthem disc
+  anthemPreview String?   // 30s preview MP3 URL (p.scdn.co/mp3-preview/…)
+  anthemAddedAt DateTime?
+
+  // Privacy (Settings → Privacy). When private, new follows become requests
+  // and only accepted followers can see this person's uploads / circle posts.
+  isPrivate Boolean @default(false)
+
+  // Account-level moderation — a transparent suspension. suspendedUntil in the
+  // future means the account can't write (post/comment/like/follow) until then;
+  // suspensionReason is the moderator's written explanation the user always sees.
+  suspendedUntil  DateTime?
+  suspensionReason String?
+  // Presence: updated on DM socket connect/disconnect. `online` is derived
+  // from the live socket map; this timestamp is the fallback for "Active 5m ago".
+  lastSeenAt      DateTime?
+
+  // Verification — the lil checkmark. Granted/revoked by an ADMIN from the
+  // owner console; verifiedBy records which admin granted it (accountability).
+  // There's no self-serve request flow: the owner decides who's real.
+  verifiedAt DateTime?
+  verifiedBy String?
+  suspendedById   String?
+
+  // Passport stamps: an admin can mark a profile as a stamp stop. Visitors tap
+  // the postcard on that profile to add it to their own passport (one per
+  // profile, enforced by a unique constraint).
+  stampCode String? // null = this profile offers no stamp
+
+  uploadedPulses Pulse[] @relation("UploadedByUser")
+
+  following Follow[] @relation("Following")
+  followers Follow[] @relation("Followers")
+
+  // Pending follow requests, both directions.
+  followRequestsSent     FollowRequest[] @relation("FollowRequestsSent")
+  followRequestsReceived FollowRequest[] @relation("FollowRequestsReceived")
+
+  // Message requests, both directions. A pending row means the sender is a
+  // stranger and the recipient has not accepted the thread yet.
+  messageRequestsSent     MessageRequest[] @relation("MessageRequestsSent")
+  messageRequestsReceived MessageRequest[] @relation("MessageRequestsReceived")
+
+  // Block/mute lists, both directions (Block is symmetric in effect: content
+  // is hidden whichever side created it).
+  blocking  Block[] @relation("Blocking")
+  blockedBy Block[] @relation("BlockedBy")
+  muting    Mute[]  @relation("Muting")
+  mutedBy   Mute[]  @relation("MutedBy")
+
+  bookmarkedPulses Pulse[] @relation("Bookmarked")
+  reposts      Repost[]
+
+  sentMessages     Message[] @relation("SentMessages")
+  receivedMessages Message[] @relation("ReceivedMessages")
+
+  likes      Like[]
+  comments   Comment[]   @relation("WroteComment")
+  storyViews StoryView[]
+
+  sessions Session[]
+
+  // Native push preferences. JSON so new notification kinds can be added
+  // without a migration; missing keys default to enabled in the server.
+  // Example: { "follows": true, "likes": false, "comments": true, "messages": true }
+  notificationPrefs Json?
+
+  // How often the app polls messages/notifications (seconds). Null = inherit
+  // the owner-configured global default.
+  pollIntervalSeconds Int?
+
+  // Native push tokens (APNs / FCM), one row per device. Tokens rotate, so the
+  // client re-registers on every launch and the server upserts by token.
+  pushTokens PushToken[] @relation("PushTokenUser")
+
+  callsMade     Call[] @relation("Caller")
+  callsReceived Call[] @relation("Callee")
+
+  audiences           Audience[]         @relation("Audiences")
+  audienceMemberships AudienceMember[]   @relation("AudienceMemberships")
+
+  ownedGroups      GroupChat[]    @relation("GroupOwner")
+  groupMemberships GroupMember[]  @relation("GroupMemberships")
+  groupMessages    GroupMessage[] @relation("GroupMessages")
+
+  // Two-factor auth (TOTP). The secret is set at setup but 2FA only takes
+  // effect once a valid code confirms it (totpEnabled). Recovery codes are
+  // one-time backups, stored hashed.
+  totpSecret    String?
+  totpEnabled   Boolean        @default(false)
+  recoveryCodes RecoveryCode[]
+
+  resolvedFlags    Flag[]   @relation("FlagModerator")
+  reportsFiled     Flag[]   @relation("ReportedBy")
+  appealsSubmitted Appeal[] @relation("SubmittedAppeals")
+  appealsResolved  Appeal[] @relation("AppealModerator")
+
+  // Notifications (in-app activity feed + live badge; see Notification below).
+  notificationsReceived Notification[] @relation("NotificationRecipient")
+  notificationsMade     Notification[] @relation("NotificationActor")
+
+  // Algorithm: reputation score
+  userScore UserScore?
+  scoreEvents ScoreEvent[]
+
+  // Shared feedprints (see Feedprint)
+  feedprints Feedprint[] @relation("Feedprints")
+
+  // Events
+  createdEvents    Event[]         @relation("CreatedEvents")
+  eventAttendance  EventAttendee[] @relation("EventAttendance")
+
+  passportStamps  PassportStamp[] @relation("PassportCollector")
+  stampsCollectedFrom PassportStamp[] @relation("PassportStampSource")
+  submittedStampDesigns StampDesign[] @relation("StampDesignSubmitter")
+}
+
+model PassportStamp {
+  id          String   @id @default(uuid())
+  collectorId String
+  targetId    String
+  code        String   // which stamp design was collected (e.g. "hello")
+  collectedAt DateTime @default(now())
+
+  collector User @relation("PassportCollector", fields: [collectorId], references: [id], onDelete: Cascade)
+  target    User @relation("PassportStampSource", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([collectorId, targetId])
+  @@index([collectorId, collectedAt])
+}
+
+model RecoveryCode {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+enum ContentOriginality {
+  ORIGINAL
+  REPOST
+  REMIX
+  UNKNOWN
+}
+
+// A Pulse is either a video (the original format) or a photo carousel. Photos
+// reuse `videoKey` for the first image so every existing consumer (feeds,
+// profile grids, notifications) has a poster without a special case.
+enum MediaType {
+  VIDEO
+  PHOTO
+}
+
+model Pulse {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation("UploadedByUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  mediaType    MediaType @default(VIDEO)
+  // Carousel images in display order (photos/<id>.jpg keys). Empty for video.
+  photoKeys    String[]  @default([])
+  videoKey     String
+  thumbnailKey String
+  duration     Float
+  aspectRatio  String
+  caption      String?
+  audioLabel   String?
+  topics       Topic[]
+  hashtags     String[] @default([]) // free-form # tags, normalized lowercase without "#" (max 5)
+  status       PulseStatus @default(ACTIVE)
+  createdAt    DateTime    @default(now())
+  expiresAt    DateTime?
+
+  // Optional custom circle audience. Null = every follower can see a circle
+  // post; set = only members of that audience (plus the author) can see it.
+  audienceId String?
+  audience   Audience? @relation(fields: [audienceId], references: [id], onDelete: SetNull)
+
+  likesCount    Int @default(0)
+  commentsCount Int @default(0)
+  sharesCount   Int @default(0)
+  repostsCount  Int @default(0)
+
+// AI content scan result — set when upload is processed; null = not scanned,
+  // "PENDING" = scan queued/running, "CLEAR" = passed, "FLAGGED" = held for review.
+  aiScanStatus String?
+  aiScanResult Json?
+  aiScannedAt  DateTime?
+
+  // Algorithm: content originality classification (set at upload, can be updated by moderation)
+  originality ContentOriginality @default(UNKNOWN)
+  // Algorithm: whether this pulse is eligible for algorithmic distribution
+  algorithmEligible Boolean @default(true)
+
+  bookmarkedBy User[] @relation("Bookmarked")
+  reposts      Repost[]
+
+  likes    Like[]
+  comments Comment[] @relation("CommentedOn")
+
+  storyViews   StoryView[]
+  Notification Notification[]
+}
+
+// A shared "feedprint": a snapshot of how someone's feed is tuned — the topics
+// and hashtags they actually engage with, who they follow, and what they mute.
+// Friends open the code/link and can browse the feed through that lens, which
+// is the honest version of "show me your algorithm". Snapshots are frozen JSON
+// at share time, not live references, so a feedprint stays what its owner
+// shared even as their habits change.
+model Feedprint {
+  id        String    @id @default(uuid())
+  code      String    @unique
+  ownerId   String
+  owner     User      @relation("Feedprints", fields: [ownerId], references: [id], onDelete: Cascade)
+  snapshot  Json
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+  views     Int       @default(0)
+  applies   Int       @default(0)
+}
+
+// Which Circle (story) posts a user has actually watched. Per-post rather
+// than per-author so a ring re-lights when someone posts something new —
+// same behavior as every mainstream story UI.
+model StoryView {
+  id       String   @id @default(uuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pulseId  String
+  pulse    Pulse    @relation(fields: [pulseId], references: [id], onDelete: Cascade)
+  viewedAt DateTime @default(now())
+
+  @@unique([userId, pulseId])
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pulseId   String
+  pulse     Pulse    @relation(fields: [pulseId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, pulseId])
+}
+
+// A repost resurfaces someone else's pulse on the reposter's profile. One per
+// person per pulse; toggling it off removes the row.
+model Repost {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pulseId   String
+  pulse     Pulse    @relation(fields: [pulseId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, pulseId])
+  @@index([userId, createdAt])
+}
+
+model Follow {
+  id         String   @id @default(uuid())
+  followerId String
+  follower   User     @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  followedId String
+  followed   User     @relation("Followers", fields: [followedId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([followerId, followedId])
+}
+
+// A pending ask to follow a private account. Deliberately separate from Follow
+// so accepted follows stay exactly what every existing query already assumes:
+// row present = following. Acceptance creates a Follow and deletes the request;
+// rejection just deletes it. So there's no status column to filter everywhere.
+model FollowRequest {
+  id          String   @id @default(uuid())
+  requesterId String
+  requester   User     @relation("FollowRequestsSent", fields: [requesterId], references: [id], onDelete: Cascade)
+  targetId    String
+  target      User     @relation("FollowRequestsReceived", fields: [targetId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@unique([requesterId, targetId])
+}
+
+// Blocking is mutual in effect (either direction hides content), but stored as
+// a directed row so we know who created it. Creating a block tears down follows
+// and pending follow requests in both directions.
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String
+  blocker   User     @relation("Blocking", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("BlockedBy", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+// Muting hides a user's content from your feeds without them knowing and
+// without touching the follow graph (unlike a block).
+model Mute {
+  id        String   @id @default(uuid())
+  muterId   String
+  muter     User     @relation("Muting", fields: [muterId], references: [id], onDelete: Cascade)
+  mutedId   String
+  muted     User     @relation("MutedBy", fields: [mutedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([muterId, mutedId])
+}
+
+enum CommentType {
+  TEXT
+  GIF
+  STICKER
+}
+
+model Comment {
+  id           String         @id @default(uuid())
+  pulseId      String
+  pulse        Pulse          @relation("CommentedOn", fields: [pulseId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User           @relation("WroteComment", fields: [userId], references: [id], onDelete: Cascade)
+  // One level of replies: a reply points at a top-level comment. Replies to a
+  // reply are flattened onto the same parent by the API.
+  parentId     String?
+  parent       Comment?       @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      Comment[]      @relation("CommentReplies")
+  type         CommentType    @default(TEXT)
+  // TEXT: the comment text itself. GIF: the GIF's URL. STICKER: one of our
+  // own fixed sticker ids (see STICKERS in the frontend) — never
+  // externally-hosted, so nothing to validate against a remote service.
+  content      String
+  createdAt    DateTime       @default(now())
+  removed      Boolean        @default(false)
+  Notification Notification[]
+
+  @@index([pulseId, createdAt])
+  @@index([parentId])
+}
+
+model Message {
+  id              String   @id @default(uuid())
+  senderId        String
+  sender          User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientId     String
+  recipient       User     @relation("ReceivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
+  content         String
+  readByRecipient Boolean  @default(false)
+  // True while this message belongs to an unaccepted stranger thread. The
+  // recipient sees it under Requests; accepting flips the whole thread.
+  requested       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  // DM inbox queries always filter on one of these two columns (my sent, my
+  // received) — indexing both keeps conversation listing from scanning the
+  // whole table as the app grows.
+  @@index([senderId])
+  @@index([recipientId])
+}
+
+// Group chat. Kept separate from 1:1 Message rows so the existing DM inbox
+// stays exactly as it is; group threads are their own surface.
+model GroupChat {
+  id        String         @id @default(uuid())
+  name      String
+  ownerId   String
+  owner     User           @relation("GroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+  members   GroupMember[]
+  messages  GroupMessage[]
+}
+
+model GroupMember {
+  id       String    @id @default(uuid())
+  groupId  String
+  group    GroupChat @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User      @relation("GroupMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  role     String    @default("member") // "owner" | "member"
+  joinedAt DateTime  @default(now())
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model GroupMessage {
+  id        String    @id @default(uuid())
+  groupId   String
+  group     GroupChat @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User      @relation("GroupMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime  @default(now())
+
+  @@index([groupId, createdAt])
+}
+
+// The in-app activity feed. Events are created in the same round-trip as the
+// action that caused them (like/comment/follow/request/accept), deduped via
+// a composite `key` (see server/index.ts `notify()`), and pushed live to the
+// recipient's WebSocket so the bell lights up without a poll.
+enum NotificationType {
+  FOLLOWED
+  FOLLOW_REQUESTED
+  FOLLOW_ACCEPTED
+  LIKED_PULSE
+  COMMENTED_PULSE
+  EVENT_CREATED
+  EVENT_REMINDER
+  EVENT_RSVP
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  recipientId String
+  recipient   User             @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actorId     String
+  actor       User             @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  type        NotificationType
+  // Referenced content (for LIKED/COMMENTED); null for the follow-family
+  // events. Both cascade so deleting a pulse/comment takes its notifications
+  // with it (no dangling rows in the feed).
+  pulseId     String?
+  pulse       Pulse?           @relation(fields: [pulseId], references: [id], onDelete: Cascade)
+  commentId   String?
+  comment     Comment?         @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  eventId     String?
+  event       Event?           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  isUnread    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  // Dedup key, e.g. "{recipient}:LIKED_PULSE:{actor}:{pulse}" so one like
+  // per person per pulse sits at one row (a re-like after unlike re-lights
+  // it), while comments carry their own commentId so every comment is a row.
+  key         String           @unique
+
+  @@index([recipientId, isUnread])
+  @@index([recipientId, createdAt])
+}
+
+// One row per native device token. APNs tokens (iOS) and FCM tokens (Android)
+// both live here; `platform` tells the deliverer which transport to use.
+// Tokens rotate, so the client re-registers each launch and this is upserted
+// by the unique token rather than inserted blindly.
+model PushToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation("PushTokenUser", fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String   // "ios" | "android"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// One row per 1:1 call. Created when the caller offers, updated when the
+// callee answers/declines or either side ends. The DM thread merges these
+// rows into the message timeline so call history lives with the conversation.
+enum CallType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  RINGING
+  ANSWERED
+  COMPLETED
+  MISSED
+  REJECTED
+  CANCELLED
+}
+
+model Call {
+  id              String     @id @default(uuid())
+  callId          String     @unique
+  callerId        String
+  caller          User       @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
+  calleeId        String
+  callee          User       @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+  type            CallType
+  status          CallStatus @default(RINGING)
+  startedAt       DateTime   @default(now())
+  answeredAt      DateTime?
+  endedAt         DateTime?
+  durationSeconds Int        @default(0)
+
+  @@index([callerId, startedAt])
+  @@index([calleeId, startedAt])
+}
+
+// Tiny key/value store for owner-controlled app defaults (currently the
+// message/notification polling interval).
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// A user-defined circle for private story posts. Members are a subset of the
+// owner's followers (validated server-side at write time). A Pulse with an
+// audienceId is visible only to those members.
+model Audience {
+  id        String           @id @default(uuid())
+  ownerId   String
+  owner     User             @relation("Audiences", fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime         @default(now())
+  members   AudienceMember[]
+  pulses    Pulse[]
+
+  @@unique([ownerId, name])
+}
+
+model AudienceMember {
+  id         String   @id @default(uuid())
+  audienceId String
+  audience   Audience @relation(fields: [audienceId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation("AudienceMemberships", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([audienceId, userId])
+  @@index([userId])
+}
+
+// Fixed reason taxonomy — same principle as Topic: a report reason the
+// author sees needs to be a real category, not vague boilerplate, or the
+// "100% transparency" goal is just a slogan.
+enum ReportReason {
+  NUDITY_SEXUAL_CONTENT
+  HARASSMENT_BULLYING
+  HATE_SPEECH
+  VIOLENCE
+  SPAM
+  MISINFORMATION
+  FAKE_AI_CONTENT
+  OTHER
+}
+
+enum FlagResolution {
+  NO_ACTION
+  REMOVED
+}
+
+enum AppealStatus {
+  PENDING
+  UPHELD
+  OVERTURNED
+}
+
+model Flag {
+  id         String       @id @default(uuid())
+  reporterId String
+  reporter   User         @relation("ReportedBy", fields: [reporterId], references: [id], onDelete: Cascade)
+  reason     ReportReason
+  resource   String // "Pulse" | "Comment"
+  resourceId String
+  details    String?
+
+  createdAt    DateTime        @default(now())
+  resolution   FlagResolution?
+  note         String?         // moderator's written explanation, shown to the content's author on removal
+  resolvedById String?
+  resolvedBy   User?           @relation("FlagModerator", fields: [resolvedById], references: [id])
+  resolvedAt   DateTime?
+  resolved     Boolean         @default(false)
+
+  appeal Appeal?
+
+  // One report per person per piece of content — prevents a single user
+  // from inflating the report count against something by reporting it
+  // repeatedly.
+  @@unique([reporterId, resource, resourceId])
+}
+
+model Appeal {
+  id            String       @id @default(uuid())
+  flagId        String       @unique
+  flag          Flag         @relation(fields: [flagId], references: [id], onDelete: Cascade)
+  submittedById String
+  submittedBy   User         @relation("SubmittedAppeals", fields: [submittedById], references: [id], onDelete: Cascade)
+  message       String
+  status        AppealStatus @default(PENDING)
+  // Shown to the author regardless of outcome — the actual reasoning, not
+  // a form-letter response. This field existing and always being populated
+  // on resolution is the mechanism behind the transparency requirement.
+  decisionNote  String?
+  createdAt     DateTime     @default(now())
+  resolvedById  String?
+  resolvedBy    User?        @relation("AppealModerator", fields: [resolvedById], references: [id])
+  resolvedAt    DateTime?
+}
+
+model Session {
+  id         String   @id @default(uuid())
+  token      String   @unique @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  // Active Sessions Manager metadata — shown so a user can recognise and
+  // revoke a device they don't recognise.
+  lastUsedAt DateTime @default(now())
+  userAgent  String?
+  ipAddress  String?
+  // Set when a login is awaiting a TOTP code: the session row exists but
+  // grants no access until /auth/2fa/verify succeeds, at which point this
+  // flips false and the expiry extends to the normal 30 days.
+  pending2fa Boolean  @default(false)
+}
+
+// Algorithm: User reputation score — drives distribution eligibility and
+// purgatory state. Score ranges 0-1000. Below 100 = purgatory (shadowbanned
+// from algorithmic feeds, content only visible to direct followers).
+model UserScore {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score       Int      @default(500) // Starting neutral score
+  // Breakdown for transparency/debugging
+  engagementScore  Int @default(0)   // Positive: likes, comments, shares, views received
+  originalityScore Int @default(0)   // Positive: original content posted
+  reportPenalty    Int @default(0)   // Negative: FAKE_AI_CONTENT reports upheld
+  spamPenalty      Int @default(0)   // Negative: SPAM reports upheld
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  @@index([score])
+}
+
+// Algorithm: Score change log for audit trail and user-facing breakdown
+model ScoreEvent {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  delta       Int      // Positive or negative change
+  reason      String   // Human-readable: "like_received", "fake_ai_report_upheld", etc.
+  metadata    Json?    // { pulseId, reporterId, flagId, etc. }
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// Events: Real-world meetups and gatherings
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  ENDED
+}
+
+enum EventVisibility {
+  PUBLIC        // Anyone can discover and RSVP
+  FOLLOWERS_ONLY // Only followers of creator can see/RSVP
+  PRIVATE       // Invite-only (via share link)
+}
+
+enum EventKind {
+  CASUAL    // Hangouts, jams, meetups — no organizer details needed
+  BUSINESS  // Formal/professional: networking, workshops, talks — organizer + contact required
+}
+
+model Event {
+  id          String        @id @default(uuid())
+  creatorId   String
+  creator     User          @relation("CreatedEvents", fields: [creatorId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  // Location: either a venue name/address or "Online" + link
+  venueName   String?
+  address     String?
+  latitude    Float?
+  longitude   Float?
+  onlineLink  String?
+  // Time
+  startsAt    DateTime
+  endsAt      DateTime?
+  // Capacity (null = unlimited)
+  capacity    Int?
+  // Categorization
+  topics      Topic[]
+  // Casual vs business. Business events carry organizer details (below).
+  kind             EventKind       @default(CASUAL)
+  organizationName String?
+  contactEmail     String?
+  // Visibility and status
+  visibility  EventVisibility @default(PUBLIC)
+  status      EventStatus     @default(DRAFT)
+  // Algorithm: boost score for discovery
+  boostScore  Int             @default(0)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  attendees   EventAttendee[]
+  notifications Notification[]
+
+  @@index([startsAt])
+  @@index([latitude, longitude])
+  @@index([creatorId, status])
+  @@index([kind, status, startsAt])
+}
+
+model EventAttendee {
+  id        String   @id @default(uuid())
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("EventAttendance", fields: [userId], references: [id], onDelete: Cascade)
+  status    String   @default("GOING") // GOING, INTERESTED, DECLINED
+  createdAt DateTime @default(now())
+
+  @@unique([eventId, userId])
+  @@index([userId])
+}
+// (adding to User model above)
+
+
+// Community-made stamp designs. Users submit artwork, admins approve it, and
+// approved codes can be assigned to profiles as collectible stamp stops.
+model StampDesign {
+  id            String            @id @default(uuid())
+  code          String            @unique
+  name          String
+  imageKey      String
+  status        StampDesignStatus @default(PENDING)
+  submittedById String?
+  reviewedById  String?
+  createdAt     DateTime          @default(now())
+
+  submitter User? @relation("StampDesignSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+}
+
+// Public "host your own / run a node" waitlist from the marketing site.
+model HostingInterest {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  platform  String?  // ios | android | desktop, as detected by the site
+  source    String   @default("landing")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// Public application for a business / team / public-facing creator account.
+// Reviewed by an owner; approval does not create the account automatically.
+model BusinessApplication {
+  id              String   @id @default(uuid())
+  businessName    String
+  contactName     String
+  email           String
+  category        String?
+  website         String?
+  social          String?
+  desiredUsername String?
+  note            String?
+  status          String   @default("PENDING") // PENDING | APPROVED | DECLINED
+  createdAt       DateTime @default(now())
+  reviewedAt      DateTime?
+
+  @@index([status, createdAt])
+}
+
+// A stranger-to-stranger message thread. Status is per direction, so A can
+// request B and B can request A without either row overwriting the other.
+model MessageRequest {
+  id          String   @id @default(uuid())
+  senderId    String
+  sender      User     @relation("MessageRequestsSent", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   User     @relation("MessageRequestsReceived", fields: [recipientId], references: [id], onDelete: Cascade)
+  status      String   @default("PENDING") // PENDING | ACCEPTED | DECLINED
+  createdAt   DateTime @default(now())
+  respondedAt DateTime?
+
+  @@unique([senderId, recipientId])
+  @@index([recipientId, status])
+}

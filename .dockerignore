@@ -1,0 +1,18 @@
+node_modules
+dist
+media
+.git
+.research
+android
+
+# Never bake secrets into a layer.
+.env
+deploy/.env
+backups
+*.dump
+*.apk
+*.png
+*.jpg
+*.gif
+*.mp4
+.DS_Store

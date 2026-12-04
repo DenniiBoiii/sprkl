@@ -1,0 +1,42 @@
+# Production edge for sprkl.site on a VPS with a public IPv4.
+# Caddy obtains and renews the Let's Encrypt certificate itself, so there is no
+# Cloudflare account, no nameserver migration, and no 100 MB request cap.
+{
+	email admin@sprkl.site
+	admin off
+}
+
+# Apex: the app + the API on one origin.
+{$DOMAIN:sprkl.site} {
+	encode zstd gzip
+
+	# API and WebSocket share one prefix. The frontend is built with
+	# VITE_API_BASE=https://sprkl.site/api, so /api/auth/login → /auth/login
+	# and /api/ws → /ws (the DM socket).
+	handle /api/* {
+		uri strip_prefix /api
+		reverse_proxy api:3001
+	}
+
+	# Hashed bundles can be cached forever; index.html must not be.
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+	# Build artifacts change on every release. The manifest is always
+	# revalidated; the binaries are safe to cache for an hour.
+	@manifest path /downloads/manifest.json
+	header @manifest Cache-Control "no-cache"
+	@binaries path /downloads/*.apk /downloads/*.ipa
+	header @binaries Cache-Control "public, max-age=3600"
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# www → apex, so shared links don't split the origin.
+www.{$DOMAIN:sprkl.site} {
+	redir https://{$DOMAIN:sprkl.site}{uri} permanent
+}

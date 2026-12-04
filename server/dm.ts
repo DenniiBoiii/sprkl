@@ -1,0 +1,861 @@
+import { WebSocketServer, WebSocket } from "ws"
+import type { Server } from "http"
+import type { PrismaClient, Message } from "@prisma/client"
+import { CallType, CallStatus } from "@prisma/client"
+import type { Express, RequestHandler, Request, Response } from "express"
+import { resolveSession } from "./auth"
+import { sendPushToUser } from "./push"
+
+const MAX_MESSAGE_LENGTH = 2000
+
+// ---------------------------------------------------------------------------
+// Raw WebSocket hub. One set of sockets per user id; a user can legitimately
+// have several (multiple tabs). Sends are fan-out to every live socket of the
+// recipient, so an open tab on the phone and the laptop both light up.
+// ---------------------------------------------------------------------------
+
+const socketsByUser = new Map<string, Set<WebSocket>>()
+
+// Live group calls. Small mesh calls (host + joiners); nothing is persisted
+// yet, so a call ends when everyone leaves or the host ends it.
+type ActiveGroupCall = {
+  callId: string
+  groupId: string
+  hostId: string
+  type: CallType
+  participants: Set<string>
+  createdAt: number
+}
+const groupCalls = new Map<string, ActiveGroupCall>()
+
+function groupCallPayload(kind: string, call: ActiveGroupCall, extra: Record<string, unknown> = {}) {
+  return { kind, callId: call.callId, groupId: call.groupId, callType: call.type === CallType.VIDEO ? "video" : "audio", ...extra }
+}
+
+function broadcastGroupCall(call: ActiveGroupCall, payload: Record<string, unknown>, except?: string) {
+  for (const participant of call.participants) {
+    if (participant === except) continue
+    sendToUser(participant, payload)
+  }
+}
+
+function addSocket(userId: string, ws: WebSocket) {
+  let set = socketsByUser.get(userId)
+  if (!set) {
+    set = new Set()
+    socketsByUser.set(userId, set)
+  }
+  set.add(ws)
+}
+
+function removeSocket(userId: string, ws: WebSocket) {
+  const set = socketsByUser.get(userId)
+  if (!set) return
+  set.delete(ws)
+  if (set.size === 0) socketsByUser.delete(userId)
+}
+
+export function sendToUser(userId: string, payload: unknown) {
+  const set = socketsByUser.get(userId)
+  if (!set) return
+  const frame = JSON.stringify(payload)
+  for (const ws of set) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(frame)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DM privilege + shape helpers
+// ---------------------------------------------------------------------------
+
+type SerializedMessage = {
+  id: string
+  from: string
+  to: string
+  content: string
+  readByRecipient: boolean
+  requested: boolean
+  createdAt: Date
+  fromMe: boolean
+}
+
+const serializeMessage = (m: Message, viewerId: string): SerializedMessage => ({
+  id: m.id,
+  from: m.senderId,
+  to: m.recipientId,
+  content: m.content,
+  readByRecipient: m.readByRecipient,
+  requested: m.requested,
+  createdAt: m.createdAt,
+  fromMe: m.senderId === viewerId,
+})
+
+export function isUserOnline(userId: string) {
+  return (socketsByUser.get(userId)?.size ?? 0) > 0
+}
+
+// Blocking is symmetric in this app (blocks apply in both directions), so a
+// block from either side makes the thread untouchable — you can't see, open,
+// or send to someone who's blocked you, and they can't see or send to you.
+const isBlockedEitherWay = (prisma: PrismaClient, a: string, b: string) =>
+  prisma.block
+    .findFirst({ where: { OR: [{ blockerId: a, blockedId: b }, { blockerId: b, blockedId: a }] } })
+    .then((row) => row !== null)
+
+async function blockedUserIds(prisma: PrismaClient, userId: string): Promise<Set<string>> {
+  const blocks = await prisma.block.findMany({
+    where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    select: { blockerId: true, blockedId: true },
+  })
+  return new Set(blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)))
+}
+
+// ---------------------------------------------------------------------------
+// WebSocket protocol (also carries the Notification push — server → client
+// `{ kind: "notify", notification }` — see the notify() helper in index.ts):
+//   client → server:  { kind: "ping" } | { kind: "send", to, content, tempId }
+//                     | { kind: "read", with }
+//   server → client:  { kind: "pong" }
+//                     | { kind: "sent", tempId, message }   (persisted + ack)
+//                     | { kind: "dm", message }              (delivered)
+//                     | { kind: "read", with, count }        (read receipt)
+//                     | { kind: "notify", notification }     (activity feed)
+//                     | { kind: "error", tempId?, message }  (rejected send)
+// ---------------------------------------------------------------------------
+
+export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
+  const wss = new WebSocketServer({ server, path: "/ws" })
+
+  wss.on("connection", async (ws, req) => {
+    // The browser WebSocket API can't set headers, so the handshake carries
+    // the bearer token as a query param (same privilege model as the HTTP
+    // middleware; the token is session-scoped and the connection is still
+    // rejected 4401 when it's missing/expired/2FA-pending).
+    const rawToken = new URL(req.url ?? "/ws", "http://localhost").searchParams.get("token")
+    const session = rawToken ? await resolveSession(prisma, rawToken) : null
+    if (!session) {
+      ws.close(4401, "invalid session")
+      return
+    }
+    const userId = session.user.id
+
+    addSocket(userId, ws)
+    void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+    ws.on("pong", () => {
+      // heartbeat answer — mark alive
+      ;(ws as WebSocket & { isAlive?: boolean }).isAlive = true
+    })
+
+    ws.on("message", async (raw) => {
+      let msg: Record<string, unknown>
+      try {
+        msg = JSON.parse(raw.toString())
+      } catch {
+        return
+      }
+      if (msg.kind === "ping") {
+        ws.send(JSON.stringify({ kind: "pong" }))
+        return
+      }
+      if (msg.kind === "read") {
+        const withId = msg.with
+        if (typeof withId === "string" && withId !== userId) {
+          const updated = await prisma.message.updateMany({
+            where: { senderId: withId, recipientId: userId, readByRecipient: false },
+            data: { readByRecipient: true },
+          })
+          if (updated.count > 0) sendToUser(withId, { kind: "read", with: userId, count: updated.count })
+        }
+        return
+      }
+      // WebRTC call signalling. The server is a dumb relay: it never inspects
+      // SDP or candidates, it only validates the recipient and stamps the
+      // authenticated sender id so a client can't spoof `from`.
+      if (msg.kind === "call-offer" || msg.kind === "call-answer" || msg.kind === "call-ice" || msg.kind === "call-end" || msg.kind === "call-reject") {
+        const to = msg.to
+        const callId = msg.callId
+        if (typeof to !== "string" || to === userId || typeof callId !== "string" || callId.length > 80) return
+        if (await isBlockedEitherWay(prisma, userId, to)) {
+          ws.send(JSON.stringify({ kind: "call-reject", callId, to: userId, reason: "blocked" }))
+          return
+        }
+        const target = await prisma.user.findUnique({ where: { id: to }, select: { id: true } })
+        if (!target) return
+        // Stranger calls are gated on the recipient accepting the message
+        // request (or following the caller). The client hides the buttons, but
+        // the relay enforces it too.
+        if (msg.kind === "call-offer") {
+          const calleeFollowsCaller = await prisma.follow.findUnique({
+            where: { followerId_followedId: { followerId: to, followedId: userId } },
+            select: { id: true },
+          })
+          const acceptedRequest = calleeFollowsCaller ? null : await prisma.messageRequest.findFirst({
+            where: {
+              OR: [
+                { senderId: userId, recipientId: to, status: "ACCEPTED" },
+                { senderId: to, recipientId: userId, status: "ACCEPTED" },
+              ],
+            },
+            select: { id: true },
+          })
+          if (!calleeFollowsCaller && !acceptedRequest) {
+            ws.send(JSON.stringify({ kind: "call-reject", callId, to: userId, reason: "Message request not accepted yet" }))
+            return
+          }
+        }
+        const payload: Record<string, unknown> = { ...msg, from: userId }
+        if (msg.kind === "call-offer") {
+          payload.fromUser = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, username: true, displayName: true, avatarUrl: true },
+          })
+          const callType = msg.callType === "video" ? CallType.VIDEO : CallType.AUDIO
+          await prisma.call.upsert({
+            where: { callId },
+            update: {},
+            create: { callId, callerId: userId, calleeId: to, type: callType, status: CallStatus.RINGING },
+          }).catch(() => {})
+          // Unanswered calls self-heal in the log after 45s.
+          setTimeout(() => {
+            prisma.call.updateMany({
+              where: { callId, status: CallStatus.RINGING },
+              data: { status: CallStatus.MISSED, endedAt: new Date() },
+            }).catch(() => {})
+          }, 45_000)
+        } else if (msg.kind === "call-answer") {
+          await prisma.call.updateMany({
+            where: { callId },
+            data: { status: CallStatus.ANSWERED, answeredAt: new Date() },
+          }).catch(() => {})
+        } else if (msg.kind === "call-end") {
+          const call = await prisma.call.findUnique({ where: { callId } }).catch(() => null)
+          if (call) {
+            const now = new Date()
+            const durationSeconds = call.answeredAt
+              ? Math.max(0, Math.round((now.getTime() - call.answeredAt.getTime()) / 1000))
+              : 0
+            const status = call.status === CallStatus.RINGING ? CallStatus.CANCELLED : CallStatus.COMPLETED
+            await prisma.call.update({
+              where: { callId },
+              data: { status, endedAt: now, durationSeconds },
+            }).catch(() => {})
+          }
+        } else if (msg.kind === "call-reject") {
+          await prisma.call.updateMany({
+            where: { callId },
+            data: { status: CallStatus.REJECTED, endedAt: new Date() },
+          }).catch(() => {})
+        }
+        sendToUser(to, payload)
+        return
+      }
+      // Group calls: a small WebRTC mesh relayed through the same socket. The
+      // starter rings every member; members who accept are added to the mesh.
+      if (msg.kind === "group-call-start") {
+        const groupId = msg.groupId
+        const callId = msg.callId
+        if (typeof groupId !== "string" || typeof callId !== "string" || callId.length > 80) return
+        if (groupCalls.has(callId)) return
+        const group = await prisma.groupChat.findUnique({
+          where: { id: groupId },
+          select: { id: true, name: true, members: { select: { userId: true } } },
+        })
+        if (!group || !group.members.some((m) => m.userId === userId)) {
+          return ws.send(JSON.stringify({ kind: "error", message: "You're not in that group" }))
+        }
+        const callType = msg.callType === "video" ? CallType.VIDEO : CallType.AUDIO
+        const call: ActiveGroupCall = { callId, groupId, hostId: userId, type: callType, participants: new Set([userId]), createdAt: Date.now() }
+        groupCalls.set(callId, call)
+        const fromUser = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, username: true, displayName: true, avatarUrl: true },
+        })
+        for (const member of group.members) {
+          if (member.userId === userId) continue
+          sendToUser(member.userId, groupCallPayload("group-call-incoming", call, {
+            group: { id: group.id, name: group.name },
+            from: userId,
+            fromUser,
+          }))
+        }
+        ws.send(JSON.stringify(groupCallPayload("group-call-started", call, { participants: [...call.participants] })))
+        return
+      }
+      if (msg.kind === "group-call-accept") {
+        const callId = msg.callId
+        if (typeof callId !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call) return ws.send(JSON.stringify({ kind: "group-call-ended", callId }))
+        const member = await prisma.groupMember.findUnique({
+          where: { groupId_userId: { groupId: call.groupId, userId } },
+          select: { id: true },
+        })
+        if (!member) return
+        const existing = [...call.participants]
+        call.participants.add(userId)
+        const fromUser = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, username: true, displayName: true, avatarUrl: true },
+        })
+        // Existing participants offer to the newcomer. The newcomer only
+        // receives the current roster and waits, which avoids offer glare when
+        // two people join at once.
+        for (const participant of existing) {
+          sendToUser(participant, groupCallPayload("group-call-joined", call, { userId, fromUser, participants: [...call.participants] }))
+        }
+        sendToUser(userId, groupCallPayload("group-call-welcome", call, { participants: [...call.participants] }))
+        return
+      }
+      if (msg.kind === "group-call-offer" || msg.kind === "group-call-answer" || msg.kind === "group-call-ice") {
+        const callId = msg.callId
+        const to = msg.to
+        if (typeof callId !== "string" || typeof to !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call || !call.participants.has(userId) || !call.participants.has(to)) return
+        sendToUser(to, { ...msg, from: userId })
+        return
+      }
+      if (msg.kind === "group-call-decline") {
+        const callId = msg.callId
+        if (typeof callId !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call) return
+        broadcastGroupCall(call, groupCallPayload("group-call-declined", call, { userId }), userId)
+        return
+      }
+      if (msg.kind === "group-call-leave" || msg.kind === "group-call-end") {
+        const callId = msg.callId
+        if (typeof callId !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call) return
+        if (msg.kind === "group-call-end" || call.hostId === userId) {
+          groupCalls.delete(callId)
+          broadcastGroupCall(call, groupCallPayload("group-call-ended", call, { by: userId }))
+          return
+        }
+        call.participants.delete(userId)
+        broadcastGroupCall(call, groupCallPayload("group-call-left", call, { userId }))
+        if (call.participants.size === 0) groupCalls.delete(callId)
+        return
+      }
+
+      if (msg.kind === "send") {
+        const to = msg.to
+        const tempId = msg.tempId
+        const content = typeof msg.content === "string" ? (msg.content as string).trim() : ""
+
+        if (typeof to !== "string" || to === userId) {
+          return ws.send(JSON.stringify({ kind: "error", tempId, message: "You can't message that person" }))
+        }
+        if (!content) {
+          return ws.send(JSON.stringify({ kind: "error", tempId, message: "Message can't be empty" }))
+        }
+        if (content.length > MAX_MESSAGE_LENGTH) {
+          return ws.send(JSON.stringify({ kind: "error", tempId, message: "Message is too long" }))
+        }
+        const target = await prisma.user.findUnique({ where: { id: to }, select: { id: true } })
+        if (!target) {
+          return ws.send(JSON.stringify({ kind: "error", tempId, message: "That person doesn't exist" }))
+        }
+        if (await isBlockedEitherWay(prisma, userId, to)) {
+          return ws.send(JSON.stringify({ kind: "error", tempId, message: "You can't message this person" }))
+        }
+
+        // Message requests: a recipient who does not follow the sender (and
+        // who has not already accepted a request) gets this in Requests, not
+        // the main inbox. The relay enforces the same rule for calls.
+        const [recipientFollowsSender, outgoingRequest, incomingRequest] = await Promise.all([
+          prisma.follow.findUnique({
+            where: { followerId_followedId: { followerId: to, followedId: userId } },
+            select: { id: true },
+          }),
+          prisma.messageRequest.findUnique({
+            where: { senderId_recipientId: { senderId: userId, recipientId: to } },
+          }),
+          prisma.messageRequest.findUnique({
+            where: { senderId_recipientId: { senderId: to, recipientId: userId } },
+          }),
+        ])
+        if (outgoingRequest?.status === "DECLINED") {
+          return ws.send(JSON.stringify({ kind: "error", tempId, message: "This person isn't accepting messages" }))
+        }
+        const allowed = !!recipientFollowsSender || outgoingRequest?.status === "ACCEPTED" || incomingRequest?.status === "ACCEPTED"
+        if (allowed && outgoingRequest?.status === "PENDING") {
+          await prisma.$transaction([
+            prisma.messageRequest.update({ where: { id: outgoingRequest.id }, data: { status: "ACCEPTED", respondedAt: new Date() } }),
+            prisma.message.updateMany({ where: { senderId: userId, recipientId: to, requested: true }, data: { requested: false } }),
+          ]).catch(() => {})
+        }
+        const requested = !allowed
+        let requestId: string | null = outgoingRequest?.id ?? null
+        if (requested) {
+          const request = await prisma.messageRequest.upsert({
+            where: { senderId_recipientId: { senderId: userId, recipientId: to } },
+            create: { senderId: userId, recipientId: to, status: "PENDING" },
+            update: {},
+          })
+          requestId = request.id
+        }
+
+        const message = await prisma.message.create({
+          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), requested },
+        })
+
+        const [sender, recipientUser] = await Promise.all([
+          prisma.user.findUnique({ where: { id: userId }, select: { username: true, displayName: true, avatarUrl: true } }),
+          prisma.user.findUnique({ where: { id: to }, select: { notificationPrefs: true } }),
+        ])
+        const prefs = (recipientUser?.notificationPrefs as Record<string, boolean> | null) ?? {}
+        if (requested) {
+          sendToUser(to, {
+            kind: "message-request",
+            request: {
+              id: requestId,
+              sender: { id: userId, username: sender?.username ?? "someone", displayName: sender?.displayName ?? null, avatarUrl: sender?.avatarUrl ?? null },
+              createdAt: message.createdAt,
+            },
+            message: serializeMessage(message, to),
+          })
+          if (prefs.messages !== false) {
+            void sendPushToUser(prisma, to, {
+              title: sender?.username ? `Message request from @${sender.username}` : "Message request",
+              body: content.slice(0, 160),
+              data: { kind: "dm", from: userId },
+            })
+          }
+        } else {
+          sendToUser(to, { kind: "dm", message: serializeMessage(message, userId) })
+          if (prefs.messages !== false) {
+            void sendPushToUser(prisma, to, {
+              title: sender?.username ? `@${sender.username}` : "New message",
+              body: content.slice(0, 160),
+              data: { kind: "dm", from: userId },
+            })
+          }
+        }
+        ws.send(JSON.stringify({ kind: "sent", tempId, message: serializeMessage(message, userId), requested }))
+        return
+      }
+    })
+
+    const leaveGroupCalls = () => {
+      for (const [callId, call] of groupCalls) {
+        if (!call.participants.has(userId)) continue
+        if (call.hostId === userId) {
+          groupCalls.delete(callId)
+          broadcastGroupCall(call, groupCallPayload("group-call-ended", call, { by: userId }))
+        } else {
+          call.participants.delete(userId)
+          broadcastGroupCall(call, groupCallPayload("group-call-left", call, { userId }))
+          if (call.participants.size === 0) groupCalls.delete(callId)
+        }
+      }
+    }
+    ws.on("close", () => {
+      removeSocket(userId, ws)
+      leaveGroupCalls()
+      if (!isUserOnline(userId)) void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+    })
+    ws.on("error", () => {
+      removeSocket(userId, ws)
+      leaveGroupCalls()
+      if (!isUserOnline(userId)) void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+    })
+  })
+
+  // Classic ws heartbeat: ping every 30s, terminate anything that didn't pong.
+  const interval = setInterval(() => {
+    for (const ws of wss.clients) {
+      const alive = (ws as WebSocket & { isAlive?: boolean }).isAlive
+      if (alive === false) {
+        ws.terminate()
+        continue
+      }
+      ;(ws as WebSocket & { isAlive?: boolean }).isAlive = false
+      ws.ping()
+    }
+  }, 30_000)
+  wss.on("close", () => clearInterval(interval))
+}
+
+// ---------------------------------------------------------------------------
+// HTTP surface (history + inbox). Sending and read-marking go over the
+// WebSocket — that's the real-time-half of the consistency decision; these
+// endpoints exist to load state, not to change it.
+// ---------------------------------------------------------------------------
+
+export function registerDmRoutes(
+  app: Express,
+  prisma: PrismaClient,
+  requireAuth: RequestHandler,
+  requireNotSuspended: RequestHandler
+) {
+  // GET /dm/unread — total unread message count across all threads, used for
+  // the inbox badge. Excludes senders blocked either way, matching what the
+  // conversation list actually shows.
+  app.get("/dm/unread", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const blocked = await blockedUserIds(prisma, me)
+    const total = await prisma.message.count({
+      where: {
+        recipientId: me,
+        readByRecipient: false,
+        senderId: blocked.size > 0 ? { notIn: [...blocked] } : undefined,
+      },
+    })
+    res.json({ total })
+  })
+
+  // GET /dm/conversations — one row per thread, newest-last-message first.
+  // A "conversation" only exists once there are actual messages, and any
+  // thread involving a blocked account is invisible entirely.
+  app.get("/dm/conversations", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const messages = await prisma.message.findMany({
+      where: { OR: [{ senderId: me }, { recipientId: me }] },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, createdAt: true },
+    })
+
+    const blocked = await blockedUserIds(prisma, me)
+    const threads = new Map<string, { lastAt: number; unread: number; last: SerializedMessage | null }>()
+    for (const m of messages) {
+      const partnerId = m.senderId === me ? m.recipientId : m.senderId
+      if (blocked.has(partnerId)) continue
+      const t = threads.get(partnerId) ?? { lastAt: 0, unread: 0, last: null }
+      if (m.createdAt.getTime() > t.lastAt) {
+        t.lastAt = m.createdAt.getTime()
+        t.last = serializeMessage(m, me)
+      }
+      if (!m.readByRecipient && m.recipientId === me) t.unread++
+      threads.set(partnerId, t)
+    }
+
+    // Threads with a pending incoming request belong in Requests, not Chats.
+    const pendingIncoming = await prisma.messageRequest.findMany({
+      where: { recipientId: me, status: "PENDING" },
+      select: { senderId: true },
+    })
+    const requestSenderIds = new Set(pendingIncoming.map((r) => r.senderId))
+
+    const partnerIds = [...threads.keys()].filter((id) => !requestSenderIds.has(id))
+    const partners = partnerIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: partnerIds } },
+          select: { id: true, username: true, displayName: true, avatarUrl: true, isPrivate: true, lastSeenAt: true },
+        })
+      : []
+    const partnerById = new Map(partners.map((p) => [p.id, { ...p, online: isUserOnline(p.id) }]))
+
+    const ordered = [...threads.entries()]
+      .filter(([partnerId]) => !requestSenderIds.has(partnerId))
+      .sort((a, b) => b[1].lastAt - a[1].lastAt)
+      .map(([, t]) => ({
+        partner: partnerById.get(t.last!.from === me ? t.last!.to : t.last!.from) ?? null,
+        unread: t.unread,
+        lastMessage: t.last ? { content: t.last.content, fromMe: t.last.fromMe, requested: t.last.requested, at: t.last.createdAt } : null,
+      }))
+      .filter((c) => c.partner !== null)
+    res.json(ordered)
+  })
+
+  // GET /dm/calls — recent call history across every thread, newest first.
+  // The Messages inbox shows this behind a Chats / Calls switch.
+  app.get("/dm/calls", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const calls = await prisma.call.findMany({
+      where: { OR: [{ callerId: me }, { calleeId: me }] },
+      orderBy: { startedAt: "desc" },
+      take: 100,
+    })
+    const blocked = await blockedUserIds(prisma, me)
+    const visible = calls.filter((c) => !blocked.has(c.callerId === me ? c.calleeId : c.callerId))
+    const partnerIds = [...new Set(visible.map((c) => (c.callerId === me ? c.calleeId : c.callerId)))]
+    const partners = partnerIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: partnerIds } },
+          select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true },
+        })
+      : []
+    const partnerById = new Map(partners.map((p) => [p.id, { ...p, online: isUserOnline(p.id) }]))
+    res.json(
+      visible
+        .map((c) => {
+          const outgoing = c.callerId === me
+          const partnerId = outgoing ? c.calleeId : c.callerId
+          return {
+            id: c.id,
+            callId: c.callId,
+            type: c.type,
+            status: c.status,
+            direction: outgoing ? "OUTGOING" : "INCOMING",
+            missed: c.status === CallStatus.MISSED && !outgoing,
+            startedAt: c.startedAt,
+            answeredAt: c.answeredAt,
+            endedAt: c.endedAt,
+            durationSeconds: c.durationSeconds,
+            partner: partnerById.get(partnerId) ?? null,
+          }
+        })
+        .filter((c) => c.partner !== null)
+    )
+  })
+
+  // GET /dm/requests — incoming stranger threads waiting for approval.
+  app.get("/dm/requests", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const rows = await prisma.messageRequest.findMany({
+      where: { recipientId: me, status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true } },
+      },
+    })
+    const senderIds = rows.map((r) => r.senderId)
+    const messages = senderIds.length
+      ? await prisma.message.findMany({
+          where: { recipientId: me, requested: true, senderId: { in: senderIds } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, createdAt: true },
+        })
+      : []
+    const latest = new Map<string, (typeof messages)[number]>()
+    const counts = new Map<string, number>()
+    for (const m of messages) {
+      if (!latest.has(m.senderId)) latest.set(m.senderId, m)
+      counts.set(m.senderId, (counts.get(m.senderId) ?? 0) + 1)
+    }
+    res.json(rows.map((r) => ({
+      id: r.id,
+      sender: { ...r.sender, online: isUserOnline(r.sender.id) },
+      createdAt: r.createdAt,
+      count: counts.get(r.senderId) ?? 0,
+      message: latest.get(r.senderId) ? serializeMessage(latest.get(r.senderId)!, me) : null,
+    })))
+  })
+
+  // POST /dm/requests/:id/accept — recipient approves the thread. The sender
+  // can now message and call normally, and the messages join the inbox.
+  app.post("/dm/requests/:id/accept", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const request = await prisma.messageRequest.findUnique({
+      where: { id: req.params.id },
+      include: { sender: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, lastSeenAt: true } } },
+    })
+    if (!request || request.recipientId !== me) return res.status(404).json({ error: "request not found" })
+    if (request.status !== "ACCEPTED") {
+      await prisma.$transaction([
+        prisma.messageRequest.update({ where: { id: request.id }, data: { status: "ACCEPTED", respondedAt: new Date() } }),
+        prisma.message.updateMany({ where: { senderId: request.senderId, recipientId: me, requested: true }, data: { requested: false } }),
+      ])
+    }
+    sendToUser(request.senderId, { kind: "message-request-accepted", requestId: request.id, by: me })
+    res.json({ ok: true, partner: { ...request.sender, online: isUserOnline(request.sender.id) } })
+  })
+
+  // POST /dm/requests/:id/decline — recipient says no. The sender is told, and
+  // further messages are blocked by the send handler.
+  app.post("/dm/requests/:id/decline", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const request = await prisma.messageRequest.findUnique({ where: { id: req.params.id }, select: { id: true, senderId: true, recipientId: true } })
+    if (!request || request.recipientId !== me) return res.status(404).json({ error: "request not found" })
+    await prisma.messageRequest.update({ where: { id: request.id }, data: { status: "DECLINED", respondedAt: new Date() } })
+    sendToUser(request.senderId, { kind: "message-request-declined", requestId: request.id })
+    res.json({ ok: true })
+  })
+
+  // GET /dm/thread/:userId — the full newest-first... oldest-first history
+  // with one specific person. 403 if blocked (either direction).
+  app.get("/dm/thread/:userId", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const partnerId = req.params.userId
+
+    if (partnerId === me) {
+      return res.status(400).json({ error: "You can't open a thread with yourself" })
+    }
+    const partner = await prisma.user.findUnique({
+      where: { id: partnerId },
+      select: { id: true, username: true, displayName: true, avatarUrl: true, isPrivate: true, lastSeenAt: true },
+    })
+    if (!partner) return res.status(404).json({ error: "User not found" })
+    if (await isBlockedEitherWay(prisma, me, partnerId)) {
+      return res.status(403).json({ error: "You can't open this conversation" })
+    }
+
+    const messages = await prisma.message.findMany({
+      where: {
+        OR: [
+          { senderId: me, recipientId: partnerId },
+          { senderId: partnerId, recipientId: me },
+        ],
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, createdAt: true },
+    })
+
+    const calls = await prisma.call.findMany({
+      where: {
+        OR: [
+          { callerId: me, calleeId: partnerId },
+          { callerId: partnerId, calleeId: me },
+        ],
+      },
+      orderBy: { startedAt: "asc" },
+      select: {
+        id: true, callId: true, callerId: true, calleeId: true,
+        type: true, status: true, startedAt: true, answeredAt: true,
+        endedAt: true, durationSeconds: true,
+      },
+    })
+
+    const request = await prisma.messageRequest.findUnique({
+      where: { senderId_recipientId: { senderId: me, recipientId: partnerId } },
+      select: { id: true, status: true, createdAt: true },
+    })
+    res.json({
+      partner: { ...partner, online: isUserOnline(partner.id) },
+      messages: messages.map((m) => serializeMessage(m, me)),
+      calls,
+      request: request ? { ...request, direction: "OUTGOING" } : null,
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // Group chats
+  // -------------------------------------------------------------------------
+  const GROUP_USER_SELECT = {
+    id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true,
+  } as const
+  const GROUP_INCLUDE = {
+    members: { include: { user: { select: GROUP_USER_SELECT } } },
+  } as const
+  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
+    id: m.id,
+    groupId: m.groupId,
+    senderId: m.senderId,
+    content: m.content,
+    createdAt: m.createdAt,
+    sender: m.sender,
+  })
+
+  app.post("/groups", requireAuth, async (req: Request, res: Response) => {
+    const { name, memberIds } = req.body ?? {}
+    if (typeof name !== "string" || name.trim() === "" || name.length > 60) {
+      return res.status(400).json({ error: "group name must be 1-60 characters" })
+    }
+    if (!Array.isArray(memberIds)) return res.status(400).json({ error: "memberIds must be an array" })
+    const requested = [...new Set(memberIds.filter((id: unknown): id is string => typeof id === "string"))]
+    if (requested.length === 0) return res.status(400).json({ error: "add at least one other person" })
+    const users = await prisma.user.findMany({
+      where: { id: { in: [...requested, req.user!.id] } },
+      select: { id: true },
+    })
+    const valid = new Set(users.map((u) => u.id))
+    const memberSet = [...new Set([req.user!.id, ...requested])].filter((id) => valid.has(id))
+    if (memberSet.length < 2) return res.status(400).json({ error: "add at least one other person" })
+
+    const group = await prisma.groupChat.create({
+      data: {
+        name: name.trim(),
+        ownerId: req.user!.id,
+        members: {
+          create: memberSet.map((userId) => ({
+            userId,
+            role: userId === req.user!.id ? "owner" : "member",
+          })),
+        },
+      },
+      include: GROUP_INCLUDE,
+    })
+    res.status(201).json(group)
+  })
+
+  app.get("/groups", requireAuth, async (req: Request, res: Response) => {
+    const groups = await prisma.groupChat.findMany({
+      where: { members: { some: { userId: req.user!.id } } },
+      include: {
+        ...GROUP_INCLUDE,
+        messages: {
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          include: { sender: { select: GROUP_USER_SELECT } },
+        },
+      },
+    })
+    const ordered = groups
+      .map((g) => ({ ...g, lastMessage: g.messages[0] ? serializeGroupMessage(g.messages[0]) : null, messages: undefined }))
+      .sort((a, b) => new Date(b.lastMessage?.createdAt ?? b.createdAt).getTime() - new Date(a.lastMessage?.createdAt ?? a.createdAt).getTime())
+    res.json({ groups: ordered })
+  })
+
+  app.get("/groups/:id", requireAuth, async (req: Request, res: Response) => {
+    const group = await prisma.groupChat.findFirst({
+      where: { id: req.params.id, members: { some: { userId: req.user!.id } } },
+      include: {
+        ...GROUP_INCLUDE,
+        messages: {
+          orderBy: { createdAt: "asc" },
+          take: 300,
+          include: { sender: { select: GROUP_USER_SELECT } },
+        },
+      },
+    })
+    if (!group) return res.status(404).json({ error: "group not found" })
+    res.json({ ...group, messages: group.messages.map(serializeGroupMessage) })
+  })
+
+  app.post("/groups/:id/messages", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+    const content = typeof req.body?.content === "string" ? req.body.content.trim() : ""
+    if (!content) return res.status(400).json({ error: "Message can't be empty" })
+    if (content.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: "Message is too long" })
+    const group = await prisma.groupChat.findFirst({
+      where: { id: req.params.id, members: { some: { userId: req.user!.id } } },
+      include: { members: { select: { userId: true } } },
+    })
+    if (!group) return res.status(404).json({ error: "group not found" })
+    const message = await prisma.groupMessage.create({
+      data: { groupId: group.id, senderId: req.user!.id, content },
+      include: { sender: { select: GROUP_USER_SELECT } },
+    })
+    const payload = { kind: "group-message", groupId: group.id, message: serializeGroupMessage(message) }
+    for (const member of group.members) {
+      if (member.userId !== req.user!.id) sendToUser(member.userId, payload)
+    }
+    res.status(201).json(serializeGroupMessage(message))
+  })
+
+  app.post("/groups/:id/leave", requireAuth, async (req: Request, res: Response) => {
+    const member = await prisma.groupMember.findUnique({
+      where: { groupId_userId: { groupId: req.params.id, userId: req.user!.id } },
+    })
+    if (!member) return res.status(404).json({ error: "group not found" })
+    if (member.role === "owner") {
+      const other = await prisma.groupMember.findFirst({
+        where: { groupId: req.params.id, userId: { not: req.user!.id } },
+        orderBy: { joinedAt: "asc" },
+      })
+      if (!other) {
+        await prisma.groupChat.delete({ where: { id: req.params.id } })
+        return res.status(204).end()
+      }
+      await prisma.$transaction([
+        prisma.groupMember.update({ where: { id: other.id }, data: { role: "owner" } }),
+        prisma.groupChat.update({ where: { id: req.params.id }, data: { ownerId: other.userId } }),
+        prisma.groupMember.delete({ where: { id: member.id } }),
+      ])
+      return res.status(204).end()
+    }
+    await prisma.groupMember.delete({ where: { id: member.id } })
+    res.status(204).end()
+  })
+
+  app.delete("/groups/:id", requireAuth, async (req: Request, res: Response) => {
+    const group = await prisma.groupChat.findUnique({ where: { id: req.params.id }, select: { ownerId: true } })
+    if (!group) return res.status(404).json({ error: "group not found" })
+    if (group.ownerId !== req.user!.id) return res.status(403).json({ error: "only the owner can delete this group" })
+    await prisma.groupChat.delete({ where: { id: req.params.id } })
+    res.status(204).end()
+  })
+}
