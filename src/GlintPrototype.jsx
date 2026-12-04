@@ -1279,7 +1279,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   };
 
   return (
-    <div id={`pulse-${item.id}`} className="relative h-full w-full flex-shrink-0 snap-start overflow-hidden" onClick={handleTap} onPointerDown={holdTo2} onPointerUp={holdRelease} onPointerCancel={holdRelease} onPointerLeave={holdRelease}>
+    <div id={`pulse-${item.id}`} className="feed-item relative h-full w-full flex-shrink-0 snap-start overflow-hidden" onClick={handleTap} onPointerDown={holdTo2} onPointerUp={holdRelease} onPointerCancel={holdRelease} onPointerLeave={holdRelease} onContextMenu={(e) => e.preventDefault()}>
       <div
         className="absolute inset-0"
         style={{
@@ -1842,7 +1842,7 @@ function StoryViewer({ users, startIndex, onClose, onPostSeen, currentUserId }) 
   };
 
   return (
-    <div className="absolute inset-0 z-30" style={{ background: `linear-gradient(160deg, ${user.gradient[0]}, ${user.gradient[1]})` }}>
+    <div className="story-viewer absolute inset-0 z-30" style={{ background: `linear-gradient(160deg, ${user.gradient[0]}, ${user.gradient[1]})` }} onContextMenu={(e) => e.preventDefault()}>
       {post?.mediaType === "PHOTO" ? (
         <PhotoCarousel
           photos={(post.photoUrls || []).filter(Boolean)}
@@ -10631,7 +10631,7 @@ function VideoViewer({ pulse, onClose, liked, bookmarked, onToggleLike, onToggle
   };
 
   return (
-    <div className="absolute inset-0 z-50" style={{ background: "#000" }}>
+    <div className="video-viewer absolute inset-0 z-50" style={{ background: "#000" }} onContextMenu={(e) => e.preventDefault()}>
       {isPhoto ? (
         <div className="absolute inset-0" onClick={handleTap}>
           <PhotoCarousel photos={pulse.photoUrls} alt={pulse.caption || "Photo post"} className="absolute inset-0" />

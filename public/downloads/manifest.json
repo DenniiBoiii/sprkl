@@ -4,13 +4,13 @@
   "android": {
     "file": "sprkl-android-v1.2.3.apk",
     "latest": "sprkl-android-latest.apk",
-    "size": 8932685,
+    "size": 8726864,
     "version": "1.2.3"
   },
   "ios": {
     "file": "sprkl-ios-v1.2.3.ipa",
     "latest": "sprkl-ios-latest.ipa",
-    "size": 3016984,
+    "size": 3020389,
     "version": "1.2.3"
   }
 }

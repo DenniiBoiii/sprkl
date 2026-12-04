@@ -1532,3 +1532,23 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
   gap: 7px;
   margin-top: 8px;
 }
+
+/* Long-press is the 2x gesture on the feed, not text selection. */
+.feed-item,
+.feed-item *,
+.video-viewer,
+.video-viewer *,
+.story-viewer,
+.story-viewer * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.feed-item img,
+.video-viewer img,
+.story-viewer img,
+.feed-item video,
+.video-viewer video,
+.story-viewer video {
+  -webkit-user-drag: none;
+}
