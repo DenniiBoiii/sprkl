@@ -4,6 +4,18 @@ Small moments, bright circles.
 
 sprkl is a media-first social network for the people you actually keep up with. It runs as a web app, an Android app, and an unsigned iOS build for Sideloadly, all against the same public server at [sprkl.site](https://sprkl.site).
 
+> Social media, done for people by people.
+
+## Why sprkl exists
+
+The playbook for short-form media, reach, and community has been gatekept by a handful of large platforms. The tools that decide what gets seen, how a circle is moderated, and how a feed is built are treated as private property, then rented back to the people who make the culture.
+
+We think that is backwards.
+
+sprkl is an attempt to hand those tools back. A real short-form video and photo feed. Circles for close friends. Messages, group chats, and calls. Moderation with receipts. Personalisation that is yours. A public server anyone can join, and a path to running your own node.
+
+No invented metrics. No rented reach. No black box.
+
 ## Live
 
 - **Website:** https://sprkl.site
@@ -32,6 +44,17 @@ The iOS build is not an App Store build. TestFlight needs a paid Apple Developer
 - **Moderation:** reports, appeals, roles, suspensions, reputation, AI-assisted content scanning, and an owner console.
 - **Personalisation:** themes, font pairs, avatar frames, banners, Spotify anthems, and haptics.
 - **Self-hosting:** a private node can run the same API, web app, Postgres, and Caddy stack.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/landing.png" alt="sprkl landing page" width="100%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/app-desktop.png" alt="sprkl desktop app showing messages" width="68%">
+  <img src="docs/screenshots/app-mobile.png" alt="sprkl mobile messages" width="28%">
+</p>
+<p align="center"><em>Demo data, captured from the running app.</em></p>
 
 ## Security
 
