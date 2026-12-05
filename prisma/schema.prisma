@@ -61,6 +61,10 @@ model User {
   bio          String?
   avatarUrl    String?
   dateOfBirth  DateTime
+  // Optional and only used in aggregate creator-analytics buckets. Never shown
+  // on the profile or to other users. Free text so people can describe their
+  // own identity; the analytics layer normalises it into broad buckets.
+  genderIdentity String?
   role         UserRole @default(USER)
   createdAt    DateTime @default(now())
   mutedTopics  Topic[]
@@ -163,6 +167,7 @@ model User {
   comments     Comment[]   @relation("WroteComment")
   commentLikes CommentLike[]
   storyViews StoryView[]
+  pulseViews PulseView[] @relation("ViewedPulses")
 
   sessions Session[]
 
@@ -309,7 +314,28 @@ model Pulse {
   comments Comment[] @relation("CommentedOn")
 
   storyViews   StoryView[]
+  pulseViews   PulseView[]
   Notification Notification[]
+}
+
+// One row per person per pulse. Deliberately first-party and small: country is
+// derived from the viewer's locale (never an IP lookup), the local hour powers
+// the "most active time" chart, and age/gender come from the viewer's optional
+// profile fields at read time. No IPs, device IDs, or per-person history are
+// stored, and the analytics endpoint suppresses small cohorts.
+model PulseView {
+  id        String   @id @default(uuid())
+  pulseId   String
+  pulse     Pulse    @relation(fields: [pulseId], references: [id], onDelete: Cascade)
+  viewerId  String
+  viewer    User     @relation("ViewedPulses", fields: [viewerId], references: [id], onDelete: Cascade)
+  country   String?  // ISO 3166-1 alpha-2, client-derived
+  localHour Int?     // 0-23 in the viewer's local time
+  viewedAt  DateTime @default(now())
+
+  @@unique([viewerId, pulseId])
+  @@index([pulseId, viewedAt])
+  @@index([viewerId])
 }
 
 // A shared "feedprint": a snapshot of how someone's feed is tuned — the topics

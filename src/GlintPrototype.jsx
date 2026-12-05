@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
 import { searchStickers, trendingStickers, isStickerSearchConfigured, giphyStickerUrl } from "./stickerSearch";
+import { COUNTRIES, detectCountryCode, detectViewCountry, getCountry, getResourceLines, saveCareCountry, countryName, FIND_A_HELPLINE_URL, TRANSPARENCY_URL, GUIDELINES_URL, APPEALS_URL } from "./careResources";
 import { dm, dmConnect, dmDisconnect } from "./dm";
 import { toast, subscribeToasts } from "./toast";
 import { saveDraft, listDrafts, deleteDraft } from "./drafts";
@@ -46,6 +47,10 @@ const STICKERS = [
 ];
 
 const STICKER_MAP = Object.fromEntries(STICKERS.map((s) => [s.id, s]));
+
+// One view row per pulse per app session. The server is idempotent too, but
+// this avoids a burst of POSTs as the feed snaps between cards.
+const recordedViewIds = new Set();
 
 // Matches the backend's Topic enum exactly (server/schema.prisma) — a
 // mismatch here would mean a topic the user picks in Settings can never
@@ -1113,6 +1118,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   const [burst, setBurst] = useState(false);
   const lastTapRef = useRef(0);
   const videoRef = useRef(null);
+  const cardRef = useRef(null);
   const [onScreen, setOnScreen] = useState(false);
   // True only while this card is the one being watched. Drives both playback
   // and sound, so the previous clip goes quiet the moment the next one snaps in.
@@ -1135,6 +1141,44 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
     observer.observe(el);
     return () => observer.disconnect();
   }, [item.videoUrl]);
+
+  // Count a view once the card has actually been on screen for a beat. This
+  // one sits on the card, not the video, so photo posts count too. The server
+  // is idempotent per viewer+pulse and ignores self-views.
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || !item.id) return undefined;
+    if (!currentUser || item.userId === currentUser.id) return undefined;
+    if (recordedViewIds.has(item.id)) return undefined;
+    let timer = null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          if (!timer) {
+            timer = setTimeout(() => {
+              timer = null;
+              if (recordedViewIds.has(item.id)) return;
+              recordedViewIds.add(item.id);
+              api.recordPulseView(item.id, {
+                country: detectViewCountry(),
+                localHour: new Date().getHours(),
+              }).catch(() => {});
+            }, 900);
+          }
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { threshold: [0, 0.6, 1] }
+    );
+    observer.observe(el);
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [item.id, item.userId, currentUser]);
 
   // The watched card plays with sound; sliding away mutes and pauses it.
   // `canPlay` is false while an overlay (viewer, comments, a panel) covers the
@@ -1292,7 +1336,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   };
 
   return (
-    <div id={`pulse-${item.id}`} className="feed-item relative h-full w-full flex-shrink-0 snap-start overflow-hidden" onClick={handleTap} onPointerDown={holdTo2} onPointerUp={holdRelease} onPointerCancel={holdRelease} onPointerLeave={holdRelease} onContextMenu={(e) => e.preventDefault()}>
+    <div id={`pulse-${item.id}`} ref={cardRef} className="feed-item relative h-full w-full flex-shrink-0 snap-start overflow-hidden" onClick={handleTap} onPointerDown={holdTo2} onPointerUp={holdRelease} onPointerCancel={holdRelease} onPointerLeave={holdRelease} onContextMenu={(e) => e.preventDefault()}>
       <div
         className="absolute inset-0"
         style={{
@@ -4914,7 +4958,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
 // pairs, feed mode, and hiding engagement counts.
 // ---------------------------------------------------------------------------
 
-function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModeration, onOpenTwoFactor, onOpenSessions, onOpenFollowRequests, onOpenBlocksMutes, onAccountDeleted, onOpenOwnerConsole, onOpenStampSubmit, applyFontPair, applyTheme, applyProfileStyle, uploadBanner, clearBanner, appConfig }) {
+function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModeration, onOpenCareCentre, onOpenTwoFactor, onOpenSessions, onOpenFollowRequests, onOpenBlocksMutes, onAccountDeleted, onOpenOwnerConsole, onOpenStampSubmit, applyFontPair, applyTheme, applyProfileStyle, uploadBanner, clearBanner, appConfig }) {
   const [muted, setMuted] = useState(() => new Set(currentUser.mutedTopics ?? []));
   const [feedMode, setFeedMode] = useState(currentUser.feedMode ?? "ALL");
   const [feedOrder, setFeedOrder] = useState(currentUser.feedOrder ?? "CHRONOLOGICAL");
@@ -4953,7 +4997,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
-  const [subPage, setSubPage] = useState(null); // null = main list, 'appearance', 'feed', 'privacy', 'security', 'data', 'reports'
+  const [subPage, setSubPage] = useState(null); // null = main list, 'appearance', 'feed', 'privacy', 'security', 'data', 'reports', 'analytics', 'about'
 
   useEffect(() => {
     api.getFollowRequests()
@@ -5216,6 +5260,10 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
         return renderDataSubPage({ downloading, dataGone, deleteOpen, setDeleteOpen, deletePassword, setDeletePassword, deleteConfirm, setDeleteConfirm, deleteError, setDeleteError, deleting, handleDownloadData, handleDelete, currentUser });
       case "reports":
         return renderReportsSubPage({ onOpenMyModeration });
+      case "analytics":
+        return <CreatorAnalytics />;
+      case "about":
+        return <AboutYouSettings currentUser={currentUser} onSettingsChange={onSettingsChange} />;
       default:
         return null;
     }
@@ -5294,9 +5342,27 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
               onClick={() => setSubPage("data")}
             />
             <SettingsCategory
+              icon={<BarChart3 size={14} style={{ color: "var(--text-muted)" }} />}
+              title="Creator analytics"
+              description="Views, audience locations, age, gender and active times"
+              onClick={() => setSubPage("analytics")}
+            />
+            <SettingsCategory
+              icon={<HeartHandshake size={14} style={{ color: "var(--text-muted)" }} />}
+              title="About you"
+              description="Optional, private details for inclusive analytics"
+              onClick={() => setSubPage("about")}
+            />
+            <SettingsCategory
+              icon={<LifeBuoy size={14} style={{ color: "var(--glint-1)" }} />}
+              title="Care Centre"
+              description="Your reports, support lines, appeals and transparency"
+              onClick={onOpenCareCentre}
+            />
+            <SettingsCategory
               icon={<ShieldAlert size={14} style={{ color: "var(--text-muted)" }} />}
               title="Reports & appeals"
-              description="View your reports and appeals"
+              description="Reports and appeals about your own content"
               onClick={() => setSubPage("reports")}
             />
           </div>
@@ -5679,7 +5745,7 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
                         setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, stampCode: code || null } : x)));
                       } catch (err) { setError(err.message || "Couldn't set that stamp"); }
                     }}
-                    className="bg-transparent outline-none font-body text-[12px] max-w-[120px]"
+                    className="bg-transparent outline-none font-body text-[12px] max-w-[160px]"
                     style={{ color: "var(--text-primary)" }}
                   >
                     <option value="">No stamp</option>
@@ -6377,6 +6443,265 @@ function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSav
   );
 }
 
+function formatHour(hour) {
+  const suffix = hour < 12 ? "am" : "pm";
+  const h = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h}${suffix}`;
+}
+
+function AnalyticsSection({ title, hint, children }) {
+  return (
+    <div className="rounded-2xl p-4 mb-3" style={{ background: "var(--surface)" }}>
+      <div className="flex items-baseline justify-between gap-3 mb-3">
+        <p className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>{title}</p>
+        {hint && <p className="font-body text-[10px]" style={{ color: "var(--text-muted)" }}>{hint}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function AnalyticsBar({ label, value, max }) {
+  return (
+    <div className="flex items-center gap-2.5 mb-2 last:mb-0">
+      <span className="font-body text-[11px] w-24 flex-shrink-0 truncate" style={{ color: "var(--text-muted)" }}>{label}</span>
+      <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.07)" }}>
+        <div className="h-full rounded-full" style={{ width: `${Math.max(4, (value / Math.max(1, max)) * 100)}%`, background: "linear-gradient(90deg,var(--glint-1),var(--glint-2))" }} />
+      </div>
+      <span className="font-body text-[11px] font-semibold w-8 text-right flex-shrink-0" style={{ color: "var(--text-primary)" }}>{formatCount(value)}</span>
+    </div>
+  );
+}
+
+// Creator analytics: first-party views, engagement, top pulses, viewer
+// countries, inclusive age/gender buckets, and the hours viewers are active.
+// Demographic charts are suppressed below a minimum cohort so a creator can't
+// infer one person's details.
+function CreatorAnalytics() {
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    api.getMyAnalytics(days)
+      .then((d) => { if (!cancelled) setData(d); })
+      .catch((e) => { if (!cancelled) setError(e.message || "Couldn’t load analytics"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [days]);
+
+  const windowChips = [7, 30, 90];
+  const maxSeries = data ? Math.max(1, ...data.series.map((p) => p.views)) : 1;
+  const maxHour = data ? Math.max(1, ...data.activeHours.map((h) => h.count)) : 1;
+  const maxLocation = data ? Math.max(1, ...data.locations.map((l) => l.count)) : 1;
+  const maxAge = data ? Math.max(1, ...data.age.map((a) => a.count)) : 1;
+  const maxGender = data ? Math.max(1, ...data.gender.map((g) => g.count)) : 1;
+  const peakHour = data ? data.activeHours.reduce((best, h) => (h.count > best.count ? h : best), data.activeHours[0]) : null;
+
+  return (
+    <div className="pb-4">
+      <div className="flex gap-2 mb-4">
+        {windowChips.map((d) => (
+          <button key={d} onClick={() => setDays(d)} className={`chip !py-1.5 !text-[12px] ${days === d ? "chip--solid" : ""}`}>{d} days</button>
+        ))}
+      </div>
+
+      {loading && !data && <p className="font-body text-xs py-8 text-center" style={{ color: "var(--text-muted)" }}>loading analytics…</p>}
+      {error && <p className="font-body text-xs py-6 text-center" style={{ color: "var(--danger)" }}>{error}</p>}
+
+      {data && (
+        <>
+          {data.totals.pulses === 0 && (
+            <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--surface)" }}>
+              <p className="font-body text-[13px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>Nothing in this window yet</p>
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Post a pulse and its views, viewers, and audience breakdown will appear here.</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 mb-4">
+            {[
+              ["Views", data.totals.views],
+              ["Viewers", data.totals.uniqueViewers],
+              ["Followers", data.totals.followers],
+              ["Likes", data.totals.likes],
+              ["Comments", data.totals.comments],
+              ["Shares", data.totals.shares],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl px-3 py-2.5" style={{ background: "var(--surface)" }}>
+                <p className="font-display text-[20px] font-bold" style={{ color: "var(--text-primary)" }}>{formatCount(value ?? 0)}</p>
+                <p className="font-body text-[10px] uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>{label}</p>
+              </div>
+            ))}
+          </div>
+
+          <AnalyticsSection title="Views over time" hint={`last ${data.days} days`}>
+            {data.totals.views === 0 && <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>No views yet. They appear once someone scrolls onto a pulse.</p>}
+            <div className="flex items-end gap-[3px] h-20">
+              {data.series.map((p) => (
+                <div
+                  key={p.date}
+                  className="flex-1 rounded-t"
+                  title={`${p.date}: ${p.views} view${p.views === 1 ? "" : "s"}`}
+                  style={{ minHeight: 2, height: `${Math.max(2, (p.views / maxSeries) * 100)}%`, background: "linear-gradient(180deg,var(--glint-1),var(--glint-2))", opacity: p.views ? 1 : 0.22 }}
+                />
+              ))}
+            </div>
+            <div className="flex justify-between font-body text-[9px] mt-1.5" style={{ color: "var(--text-muted)" }}>
+              <span>{data.series[0]?.date.slice(5)}</span>
+              <span>{data.series[data.series.length - 1]?.date.slice(5)}</span>
+            </div>
+          </AnalyticsSection>
+
+          <AnalyticsSection title="Most active viewers" hint={peakHour && peakHour.count > 0 ? `peak ${formatHour(peakHour.hour)}` : "no views yet"}>
+            {data.totals.views === 0 && <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>Activity appears after the first views land.</p>}
+            <div className="flex items-end gap-[2px] h-20">
+              {data.activeHours.map((h) => (
+                <div key={h.hour} className="flex-1 flex flex-col justify-end h-full" title={`${String(h.hour).padStart(2, "0")}:00 · ${h.count} view${h.count === 1 ? "" : "s"}`}>
+                  <div className="rounded-t" style={{ height: `${Math.max(2, (h.count / maxHour) * 100)}%`, background: "linear-gradient(180deg,var(--glint-1),var(--glint-2))", opacity: h.count ? 1 : 0.22 }} />
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between font-body text-[9px] mt-1.5" style={{ color: "var(--text-muted)" }}>
+              <span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>11p</span>
+            </div>
+            <p className="font-body text-[11px] mt-2" style={{ color: "var(--text-muted)" }}>
+              Times are each viewer’s local hour when they first saw the post.
+            </p>
+          </AnalyticsSection>
+
+          <AnalyticsSection title="Where your viewers are" hint="country">
+            {data.locations.length === 0 ? (
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>No viewer locations yet.</p>
+            ) : data.locations.map((l) => (
+              <AnalyticsBar key={l.country} label={countryName(l.country)} value={l.count} max={maxLocation} />
+            ))}
+          </AnalyticsSection>
+
+          <AnalyticsSection title="Age" hint="optional profile data">
+            {data.demographicsSuppressed ? (
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Hidden until at least {data.minCohort} people have viewed. Small cohorts stay private.</p>
+            ) : data.age.length === 0 ? (
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Not enough ages shared in this window.</p>
+            ) : data.age.map((a) => <AnalyticsBar key={a.bucket} label={a.bucket} value={a.count} max={maxAge} />)}
+          </AnalyticsSection>
+
+          <AnalyticsSection title="Gender" hint="self-described, inclusive">
+            {data.demographicsSuppressed ? (
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Hidden until at least {data.minCohort} people have viewed. Small cohorts stay private.</p>
+            ) : data.gender.length === 0 ? (
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Not enough people shared a gender identity in this window.</p>
+            ) : data.gender.map((g) => <AnalyticsBar key={g.bucket} label={g.bucket} value={g.count} max={maxGender} />)}
+          </AnalyticsSection>
+
+          <AnalyticsSection title="Top pulses" hint="by views">
+            {data.topPulses.filter((p) => p.views > 0).length === 0 ? (
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>No views recorded in this window.</p>
+            ) : data.topPulses.filter((p) => p.views > 0).map((p) => {
+              const thumb = api.mediaUrl(p.thumbnailKey);
+              return (
+                <div key={p.id} className="flex items-center gap-3 py-2 border-b last:border-0" style={{ borderColor: "var(--hairline)" }}>
+                  <div className="w-10 h-14 rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-2),var(--glint-1))" }}>
+                    {thumb && <img src={thumb} alt="" className="w-full h-full object-cover" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-body text-[12px] truncate" style={{ color: "var(--text-primary)" }}>{p.caption || "Untitled pulse"}</p>
+                    <p className="font-body text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                      {formatCount(p.views)} view{p.views === 1 ? "" : "s"} · {formatCount(p.likesCount)} likes · {formatCount(p.commentsCount)} comments
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </AnalyticsSection>
+
+          <p className="font-body text-[10px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+            Views are first-party: one per person per pulse, no IP addresses or device IDs. Age and gender come only from optional profile fields and are grouped; buckets under {data.minBucket} are hidden, and all demographics stay hidden below {data.minCohort} viewers.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+const GENDER_PRESETS = ["Woman", "Man", "Non-binary", "Genderqueer", "Agender", "Prefer not to say"];
+
+function AboutYouSettings({ currentUser, onSettingsChange }) {
+  const [value, setValue] = useState(currentUser?.genderIdentity ?? "");
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  const save = async (next) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api.updateSettings({ genderIdentity: next || null });
+      onSettingsChange({ genderIdentity: next || null });
+      setValue(next);
+      setMessage("Saved");
+    } catch (err) {
+      setMessage(err.message || "Couldn’t save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const isCustom = Boolean(value) && !GENDER_PRESETS.includes(value);
+
+  return (
+    <>
+      <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
+        <HeartHandshake size={14} style={{ color: "var(--text-muted)" }} />
+        <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Gender identity</p>
+      </div>
+      <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+        Optional and private. It is never shown on your profile. It only helps creators see inclusive, grouped audience demographics, and those charts stay hidden for small groups.
+      </p>
+      <div className="flex flex-wrap gap-2 mb-3">
+        {GENDER_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            onClick={() => { setDraft(""); save(preset); }}
+            disabled={busy}
+            aria-pressed={value === preset}
+            className={`chip !py-1.5 !text-[12px] ${value === preset ? "chip--solid" : ""}`}
+          >
+            {preset}
+          </button>
+        ))}
+        {isCustom && <span className="chip chip--solid !py-1.5 !text-[12px]">{value}</span>}
+      </div>
+      <label className="font-body text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: "var(--text-muted)" }}>Or describe it your way</label>
+      <div className="flex gap-2 mb-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          maxLength={40}
+          placeholder="e.g. they/them, two-spirit, genderfluid"
+          className="flex-1 min-w-0 rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none"
+          style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+        />
+        <button
+          onClick={() => { if (draft.trim()) { save(draft.trim()); setDraft(""); } }}
+          disabled={busy || !draft.trim()}
+          className="font-display text-[12px] font-bold px-4 rounded-xl flex-shrink-0"
+          style={{ background: draft.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: draft.trim() ? "var(--void)" : "var(--text-muted)" }}
+        >
+          Save
+        </button>
+      </div>
+      <button onClick={() => { setDraft(""); save(""); }} disabled={busy || !value} className="font-body text-[11px] mb-2" style={{ color: "var(--text-muted)" }}>
+        Clear my answer
+      </button>
+      {message && <p className="font-body text-[11px]" style={{ color: message === "Saved" ? "var(--glint-1)" : "var(--danger)" }}>{message}</p>}
+    </>
+  );
+}
+
 function renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions }) {
   return (
     <>
@@ -6511,6 +6836,8 @@ function getSubPageTitle(page) {
     case "security": return "Security";
     case "data": return "Your data";
     case "reports": return "Reports & appeals";
+    case "analytics": return "Creator analytics";
+    case "about": return "About you";
     default: return "Settings";
   }
 }
@@ -7036,6 +7363,54 @@ function PrivacyPanel({ onClose, onPrivacyChanged }) {
 // Reporting — bottom sheet, reused for both Pulses and Comments
 // ---------------------------------------------------------------------------
 
+function SupportResources({ reason, compact = false }) {
+  const [country, setCountry] = useState(() => detectCountryCode());
+  const active = getCountry(country);
+  const lines = getResourceLines(country, reason);
+
+  if (!reason || (compact && (reason === "SPAM" || reason === "MISINFORMATION"))) return null;
+
+  const changeCountry = (next) => { setCountry(next); saveCareCountry(next); };
+
+  return (
+    <div className="rounded-2xl p-3.5 mb-3" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+      <div className="flex items-center gap-2 mb-2">
+        <LifeBuoy size={15} style={{ color: "var(--glint-1)" }} />
+        <p className="font-body text-[12px] font-semibold flex-1 min-w-0" style={{ color: "var(--text-primary)" }}>Support in your area</p>
+        <select
+          value={country}
+          onChange={(e) => changeCountry(e.target.value)}
+          aria-label="Country for support resources"
+          className="font-body text-[11px] rounded-full px-2 py-1 outline-none max-w-[160px]"
+          style={{ background: "var(--surface)", color: "var(--text-muted)", border: "1px solid var(--hairline)" }}
+        >
+          {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+        </select>
+      </div>
+      {active.emergency && (
+        <a href={`tel:${active.emergency}`} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 mb-1.5" style={{ background: "var(--accent-soft)" }}>
+          <span className="font-body text-[12px] min-w-0" style={{ color: "var(--text-primary)" }}>Emergency · {active.emergencyLabel}</span>
+          <span className="font-display text-[14px] font-bold flex-shrink-0" style={{ color: "var(--glint-1)" }}>{active.emergency}</span>
+        </a>
+      )}
+      {lines.map((line) => (
+        <a key={`${line.label}-${line.number}`} href={`tel:${line.tel}`} className="flex items-center justify-between gap-3 px-1 py-1.5">
+          <span className="font-body text-[12px] min-w-0" style={{ color: "var(--text-muted)" }}>{line.label}</span>
+          <span className="font-body text-[12px] font-semibold flex-shrink-0" style={{ color: "var(--text-primary)" }}>{line.number}</span>
+        </a>
+      ))}
+      <a href={FIND_A_HELPLINE_URL} target="_blank" rel="noreferrer" className="flex items-center gap-1 mt-2 font-body text-[11px]" style={{ color: "var(--glint-1)" }}>
+        Find verified helplines in your country <ExternalLink size={11} />
+      </a>
+      {!compact && (
+        <p className="font-body text-[10px] leading-relaxed mt-2" style={{ color: "var(--text-muted)" }}>
+          If you are in immediate danger, call your local emergency number. Sprkl is not a crisis service.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ReportSheet({ resource, resourceId, onClose, onReported }) {
   const [reason, setReason] = useState(null);
   const [details, setDetails] = useState("");
@@ -7080,6 +7455,7 @@ function ReportSheet({ resource, resourceId, onClose, onReported }) {
             </button>
           ))}
         </div>
+        <SupportResources reason={reason} compact />
         <textarea
           value={details}
           onChange={(e) => setDetails(e.target.value)}
@@ -7210,6 +7586,198 @@ function MyModerationPanel({ onClose }) {
             )}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Care Centre — the standard-user safety hub. One place for the reports a
+// person has submitted, country-aware support lines, appeals guidance, and
+// links to the public transparency docs. Reports *about* someone's own
+// content stay in My Moderation; this is the reporter's side.
+// ---------------------------------------------------------------------------
+function CareCentrePanel({ onClose, onOpenMyModeration }) {
+  const [tab, setTab] = useState("support");
+  const [country, setCountry] = useState(() => detectCountryCode());
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getMyReports()
+      .then((rows) => { if (!cancelled) setReports(rows); })
+      .catch((err) => { if (!cancelled) setError(err.message || "Couldn’t load your reports"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const active = getCountry(country);
+  const tabs = [["support", "Support"], ["reports", "Your reports"], ["appeals", "Appeals"], ["transparency", "Transparency"]];
+  const changeCountry = (next) => { setCountry(next); saveCareCountry(next); };
+
+  const statusLabel = (r) => r.status === "PENDING" ? "in review" : r.status === "REMOVED" ? "action taken" : "no action";
+
+  return (
+    <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
+      <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
+        <button onClick={onClose} aria-label="Close" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+        <h2 className="font-display text-base font-bold" style={{ color: "var(--text-primary)" }}>Care Centre</h2>
+      </div>
+      <div className="flex gap-2 px-4 py-2.5 overflow-x-auto no-scrollbar border-b" style={{ borderColor: "var(--hairline)" }}>
+        {tabs.map(([id, label]) => (
+          <button key={id} onClick={() => setTab(id)} className={`chip !py-1.5 !text-[12px] flex-shrink-0 ${tab === id ? "chip--solid" : ""}`}>{label}</button>
+        ))}
+      </div>
+
+      <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-8" style={{ scrollbarWidth: "none" }}>
+        {tab === "support" && (
+          <>
+            <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+              Emergency numbers and support lines for your country. If you are in immediate danger, call your local emergency number first.
+            </p>
+            <label className="font-body text-[11px] font-semibold uppercase tracking-wide block mb-1.5" style={{ color: "var(--text-muted)" }}>Your country</label>
+            <select
+              value={country}
+              onChange={(e) => changeCountry(e.target.value)}
+              aria-label="Country for support resources"
+              className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-4"
+              style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline)" }}
+            >
+              {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+
+            {active.emergency && (
+              <a href={`tel:${active.emergency}`} className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 mb-3" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+                <span>
+                  <span className="font-body text-[11px] font-semibold uppercase tracking-wide block" style={{ opacity: 0.72 }}>Emergency</span>
+                  <span className="font-body text-[12px] block mt-0.5" style={{ opacity: 0.82 }}>{active.emergencyLabel}</span>
+                </span>
+                <span className="font-display text-[24px] font-bold flex-shrink-0">{active.emergency}</span>
+              </a>
+            )}
+
+            <div className="rounded-2xl overflow-hidden mb-3" style={{ background: "var(--surface)" }}>
+              {active.lines.length === 0 && (
+                <p className="font-body text-[12px] px-4 py-4" style={{ color: "var(--text-muted)" }}>
+                  We don’t keep a verified list for every country. Find A Helpline has one for yours.
+                </p>
+              )}
+              {active.lines.map((line, i) => (
+                <a key={`${line.label}-${line.number}`} href={`tel:${line.tel}`} className="flex items-center justify-between gap-3 px-4 py-3" style={{ borderTop: i === 0 ? "none" : "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[12px] min-w-0" style={{ color: "var(--text-muted)" }}>{line.label}</span>
+                  <span className="font-body text-[13px] font-semibold flex-shrink-0" style={{ color: "var(--text-primary)" }}>{line.number}</span>
+                </a>
+              ))}
+            </div>
+
+            <a href={FIND_A_HELPLINE_URL} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 mb-3" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+              <span className="flex items-center gap-2 font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                <Globe size={15} style={{ color: "var(--glint-1)" }} /> Find A Helpline
+              </span>
+              <span className="flex items-center gap-1 font-body text-[11px]" style={{ color: "var(--glint-1)" }}>175+ countries <ExternalLink size={11} /></span>
+            </a>
+            <p className="font-body text-[10px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              Country lists are reviewed periodically and are not exhaustive. Find A Helpline is maintained by ThroughLine and verifies local services directly. Sprkl is not a crisis service.
+            </p>
+          </>
+        )}
+
+        {tab === "reports" && (
+          <>
+            <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+              Everything you’ve reported, newest first. A person reviews each one; reports never auto-remove content on their own.
+            </p>
+            {loading && <p className="font-body text-xs py-6 text-center" style={{ color: "var(--text-muted)" }}>loading your reports…</p>}
+            {!loading && error && <p className="font-body text-xs py-6 text-center" style={{ color: "var(--danger)" }}>{error}</p>}
+            {!loading && !error && reports.length === 0 && (
+              <div className="rounded-2xl px-4 py-8 text-center" style={{ background: "var(--surface)" }}>
+                <ShieldCheck size={24} style={{ color: "var(--glint-1)", margin: "0 auto 8px" }} />
+                <p className="font-body text-[13px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No reports yet</p>
+                <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>When you flag a post or comment, it will show up here with its review status.</p>
+              </div>
+            )}
+            {reports.map((r) => (
+              <div key={r.id} className="rounded-2xl p-3.5 mb-3" style={{ background: "var(--surface)" }}>
+                <div className="flex items-center gap-2 mb-1.5">
+                  {r.status === "PENDING" ? <Clock size={14} style={{ color: "var(--text-muted)" }} /> : r.status === "REMOVED" ? <ShieldAlert size={14} style={{ color: "var(--glint-1)" }} /> : <ShieldCheck size={14} style={{ color: "var(--glint-1)" }} />}
+                  <span className="font-body text-[12px] font-semibold flex-1 min-w-0 truncate" style={{ color: "var(--text-primary)" }}>
+                    {r.resource} · {REPORT_REASONS.find((x) => x.id === r.reason)?.label ?? r.reason}
+                  </span>
+                  <span className="font-body text-[10px] font-semibold uppercase tracking-wide flex-shrink-0" style={{ color: r.status === "PENDING" ? "var(--text-muted)" : "var(--glint-1)" }}>{statusLabel(r)}</span>
+                </div>
+                {r.authorUsername && <p className="font-body text-[11px] mb-1" style={{ color: "var(--text-muted)" }}>@{r.authorUsername}</p>}
+                {r.preview && <p className="font-body text-[12px] mb-1.5 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{r.preview}”</p>}
+                <p className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {formatPostedAgo(r.createdAt)} · {r.status === "PENDING" ? "Waiting for a moderator." : r.status === "REMOVED" ? "Content was removed." : "No change was made."}
+                </p>
+              </div>
+            ))}
+          </>
+        )}
+
+        {tab === "appeals" && (
+          <>
+            <div className="rounded-2xl p-4 mb-3" style={{ background: "var(--surface)" }}>
+              <p className="font-display text-[15px] font-bold mb-2" style={{ color: "var(--text-primary)" }}>If your content was removed</p>
+              <ul className="flex flex-col gap-2">
+                {[
+                  "Open Reports & appeals on your content. Every removal shows the moderator’s written reason.",
+                  "You can appeal a removal once. Explain what you think was missed; new context helps.",
+                  "A different moderator reviews the appeal. If it’s granted, the content is restored.",
+                  "Appeals are never decided silently. The outcome and any note appear in the same screen.",
+                ].map((line) => (
+                  <li key={line} className="flex gap-2 font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
+                    <span style={{ color: "var(--glint-1)" }}>•</span><span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <button onClick={onOpenMyModeration} className="w-full rounded-full py-3 font-display text-[13px] font-bold press" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+              Open reports & appeals on your content
+            </button>
+            <a href={APPEALS_URL} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 mt-3 font-body text-[11px]" style={{ color: "var(--glint-1)" }}>
+              Read the full appeals policy <ExternalLink size={11} />
+            </a>
+          </>
+        )}
+
+        {tab === "transparency" && (
+          <>
+            <div className="rounded-2xl p-4 mb-3" style={{ background: "var(--surface)" }}>
+              <p className="font-display text-[15px] font-bold mb-2" style={{ color: "var(--text-primary)" }}>How moderation works here</p>
+              <ul className="flex flex-col gap-2">
+                {[
+                  "Reports go to a human queue. Report count does not decide an outcome.",
+                  "A moderator writes a reason for every removal, and the author always sees it.",
+                  "Removals can be appealed, and a different moderator reviews the appeal.",
+                  "The public server publishes the same rules for everyone. No secret demotions.",
+                ].map((line) => (
+                  <li key={line} className="flex gap-2 font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
+                    <span style={{ color: "var(--glint-1)" }}>•</span><span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {[
+              ["Transparency report and moderation policy", "Exactly what we take down, why, and how appeals work.", TRANSPARENCY_URL],
+              ["Community guidelines", "The short version of what belongs on Sprkl.", GUIDELINES_URL],
+              ["Why content gets removed", "The report reasons, the thresholds, and the human review step.", `${TRANSPARENCY_URL}#removal-reasons`],
+            ].map(([title, hint, href]) => (
+              <a key={title} href={href} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 mb-2" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                <span className="min-w-0">
+                  <span className="font-body text-[12px] font-semibold block" style={{ color: "var(--text-primary)" }}>{title}</span>
+                  <span className="font-body text-[11px] block mt-0.5" style={{ color: "var(--text-muted)" }}>{hint}</span>
+                </span>
+                <ExternalLink size={14} className="flex-shrink-0" style={{ color: "var(--glint-1)" }} />
+              </a>
+            ))}
+            <p className="font-body text-[10px] leading-relaxed mt-2" style={{ color: "var(--text-muted)" }}>
+              These documents live in the public repository so they can be read, diffed, and forked with the code. The public server follows them exactly.
+            </p>
+          </>
+        )}
       </div>
     </div>
   );
@@ -13971,7 +14539,7 @@ export default function GlintPrototype() {
   const [commentsInitialId, setCommentsInitialId] = useState(null); // comment to focus
   const [reportSheet, setReportSheet] = useState(null); // { resource, resourceId } | null
   const [moderationInitialTab, setModerationInitialTab] = useState("overview");
-  const [panelOpen, setPanelOpen] = useState(null); // 'messages' | 'notifications' | 'profile' | 'settings' | 'owner-console' | 'my-moderation' | 'moderation-queue' | 'two-factor' | 'active-sessions' | 'follow-requests' | 'block-mute' | null
+  const [panelOpen, setPanelOpen] = useState(null); // 'messages' | 'notifications' | 'profile' | 'settings' | 'owner-console' | 'my-moderation' | 'care-centre' | 'moderation-queue' | 'two-factor' | 'active-sessions' | 'follow-requests' | 'block-mute' | null
   const [stampSubmitOpen, setStampSubmitOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [captureMode, setCaptureMode] = useState("pulse"); // 'pulse' | 'circle'
@@ -14593,7 +15161,7 @@ export default function GlintPrototype() {
       if (searchOpen) return setSearchOpen(false);
       if (soundOpen) return setSoundOpen(null);
       if (panelOpen !== null) {
-        const subPages = ["two-factor", "active-sessions", "follow-requests", "block-mute", "my-moderation", "moderation-queue"];
+        const subPages = ["two-factor", "active-sessions", "follow-requests", "block-mute", "my-moderation", "moderation-queue", "care-centre"];
         return setPanelOpen(subPages.includes(panelOpen) ? "settings" : null);
       }
     };
@@ -14937,6 +15505,7 @@ export default function GlintPrototype() {
         "follow-requests": "settings",
         "block-mute": "settings",
         "my-moderation": "settings",
+        "care-centre": "settings",
         "moderation-queue": "profile",
       }[panelOpen];
       setPanelOpen(parent ?? null);
@@ -15220,6 +15789,7 @@ export default function GlintPrototype() {
                       onClose={() => setPanelOpen("profile")}
                       onSettingsChange={handleSettingsChange}
                       onOpenMyModeration={() => setPanelOpen("my-moderation")}
+                      onOpenCareCentre={() => setPanelOpen("care-centre")}
                       onOpenTwoFactor={() => setPanelOpen("two-factor")}
                       onOpenSessions={() => setPanelOpen("active-sessions")}
                       onOpenFollowRequests={() => setPanelOpen("follow-requests")}
@@ -15255,6 +15825,9 @@ export default function GlintPrototype() {
                     <PrivacyPanel onClose={() => setPanelOpen("settings")} onPrivacyChanged={() => loadAppData({ background: true })} />
                   )}
 {panelOpen === "my-moderation" && <MyModerationPanel onClose={() => setPanelOpen("settings")} />}
+                  {panelOpen === "care-centre" && (
+                    <CareCentrePanel onClose={() => setPanelOpen("settings")} onOpenMyModeration={() => setPanelOpen("my-moderation")} />
+                  )}
                    {createOpen && (
                      <CreateEventSheet onClose={() => setCreateOpen(false)} onCreated={handleCreateEvent} currentUser={currentUser} />
                    )}

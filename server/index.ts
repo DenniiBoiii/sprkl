@@ -103,6 +103,7 @@ const PUBLIC_USER_SELECT = {
   id: true, username: true, displayName: true, avatarUrl: true, bio: true,
   mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true,
   feedMode: true, hideEngagementCounts: true, isPrivate: true,
+  genderIdentity: true,
   fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, feedOrder: true,
   suspendedUntil: true, suspensionReason: true,
   verifiedAt: true, stampCode: true, verifiedBy: true,
@@ -1636,7 +1637,7 @@ const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/
 // the topic-mute Save button and the instant-apply theme picker can both
 // call this without stomping on fields the other one owns.
 app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
-  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, searchableFollowLists, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications } = req.body ?? {}
+  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, searchableFollowLists, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications, genderIdentity } = req.body ?? {}
   const data: Record<string, unknown> = {}
 
   if (mutedTopics !== undefined) {
@@ -1693,6 +1694,15 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: "emailNotifications must be a boolean" })
     }
     data.emailNotifications = emailNotifications
+  }
+
+  // Optional, private, and only used for aggregate creator analytics. Free
+  // text so people can describe themselves; never exposed on the profile.
+  if (genderIdentity !== undefined) {
+    if (genderIdentity !== null && (typeof genderIdentity !== "string" || genderIdentity.length > 40)) {
+      return res.status(400).json({ error: "genderIdentity must be a string of at most 40 characters (or null)" })
+    }
+    data.genderIdentity = typeof genderIdentity === "string" && genderIdentity.trim() !== "" ? genderIdentity.trim() : null
   }
 
   // Presence privacy. `showOnlineStatus` hides the live dot; last-seen can be
@@ -2756,6 +2766,35 @@ app.post("/pulses/:id/seen", requireAuth, async (req: Request, res: Response) =>
   res.json({ seen: true })
 })
 
+// POST /pulses/:id/view — first-party view row for creator analytics. Country
+// and local hour are sent by the client (derived from locale, not an IP
+// lookup), and a re-watch never inflates the count. Self-views are ignored.
+app.post("/pulses/:id/view", requireAuth, async (req: Request, res: Response) => {
+  const { id: pulseId } = req.params
+  const { country, localHour } = req.body ?? {}
+  const viewerId = req.user!.id
+
+  const pulse = await prisma.pulse.findUnique({
+    where: { id: pulseId },
+    select: { id: true, userId: true, status: true, expiresAt: true },
+  })
+  if (!pulse || pulse.status !== PulseStatus.ACTIVE || pulse.expiresAt) {
+    return res.status(404).json({ error: "pulse not found" })
+  }
+  if (pulse.userId === viewerId) return res.json({ recorded: false, self: true })
+
+  const normalizedCountry = typeof country === "string" && /^[A-Za-z]{2}$/.test(country)
+    ? country.toUpperCase()
+    : null
+  const hour = Number.isInteger(localHour) && localHour >= 0 && localHour <= 23 ? localHour : null
+
+  const created = await prisma.pulseView.createMany({
+    data: [{ viewerId, pulseId, country: normalizedCountry, localHour: hour }],
+    skipDuplicates: true,
+  })
+  res.json({ recorded: created.count > 0 })
+})
+
 // PATCH /pulses/:id/like — toggle like for the authenticated user, via the Like join table
 app.patch("/pulses/:id/like", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
@@ -3137,6 +3176,169 @@ app.get("/circles/:pulseId/analytics", requireAuth, async (req: Request, res: Re
     include: { user: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true } } },
   })
   res.json({ pulse, views, total: views.length })
+})
+
+// GET /me/analytics?days=30 — first-party creator analytics for the signed-in
+// user: views, engagement, top pulses, viewer countries, age/gender buckets,
+// and the most active viewer hours. Demographics are only returned when there
+// are enough distinct viewers, and small buckets are suppressed so a chart can
+// never point back at one person.
+app.get("/me/analytics", requireAuth, async (req: Request, res: Response) => {
+  const days = Math.min(90, Math.max(7, Number(req.query.days) || 30))
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+  const me = req.user!.id
+  const MIN_COHORT = 5
+  const MIN_BUCKET = 3
+
+  const [pulses, followers, views] = await Promise.all([
+    prisma.pulse.findMany({
+      where: { userId: me, status: { not: PulseStatus.REMOVED } },
+      select: {
+        id: true, caption: true, mediaType: true, thumbnailKey: true, photoKeys: true,
+        createdAt: true, likesCount: true, commentsCount: true, sharesCount: true,
+        repostsCount: true, status: true, expiresAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.follow.count({ where: { followedId: me } }),
+    prisma.pulseView.findMany({
+      where: { pulse: { userId: me }, viewerId: { not: me }, viewedAt: { gte: since } },
+      select: { pulseId: true, viewerId: true, country: true, localHour: true, viewedAt: true },
+      orderBy: { viewedAt: "asc" },
+    }),
+  ])
+
+  const inWindow = pulses.filter((p) => p.createdAt >= since)
+  const uniqueViewers = new Set(views.map((v) => v.viewerId)).size
+
+  const totals = {
+    views: views.length,
+    uniqueViewers,
+    likes: inWindow.reduce((n, p) => n + p.likesCount, 0),
+    comments: inWindow.reduce((n, p) => n + p.commentsCount, 0),
+    shares: inWindow.reduce((n, p) => n + p.sharesCount, 0),
+    reposts: inWindow.reduce((n, p) => n + p.repostsCount, 0),
+    followers,
+    pulses: inWindow.length,
+  }
+
+  // Dense day series so the sparkline has no gaps.
+  const viewsByDay = new Map<string, number>()
+  for (const v of views) {
+    const key = v.viewedAt.toISOString().slice(0, 10)
+    viewsByDay.set(key, (viewsByDay.get(key) ?? 0) + 1)
+  }
+  const series = Array.from({ length: days }, (_, i) => {
+    const date = new Date(Date.now() - (days - 1 - i) * 24 * 60 * 60 * 1000)
+    const key = date.toISOString().slice(0, 10)
+    return { date: key, views: viewsByDay.get(key) ?? 0 }
+  })
+
+  const viewsByPulse = new Map<string, number>()
+  for (const v of views) viewsByPulse.set(v.pulseId, (viewsByPulse.get(v.pulseId) ?? 0) + 1)
+  const topPulses = pulses
+    .map((p) => ({ ...p, views: viewsByPulse.get(p.id) ?? 0 }))
+    .sort((a, b) => b.views - a.views || b.likesCount - a.likesCount)
+    .slice(0, 5)
+
+  const byCountry = new Map<string, number>()
+  for (const v of views) {
+    const code = v.country ?? "UNKNOWN"
+    byCountry.set(code, (byCountry.get(code) ?? 0) + 1)
+  }
+  const locations = Array.from(byCountry, ([country, count]) => ({ country, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10)
+
+  const activeHours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }))
+  for (const v of views) {
+    if (v.localHour !== null && v.localHour >= 0 && v.localHour <= 23) activeHours[v.localHour].count += 1
+  }
+
+  const demographicsSuppressed = uniqueViewers < MIN_COHORT
+  let age: Array<{ bucket: string; count: number }> = []
+  let gender: Array<{ bucket: string; count: number }> = []
+
+  if (!demographicsSuppressed) {
+    const viewerIds = [...new Set(views.map((v) => v.viewerId))]
+    const viewers = await prisma.user.findMany({
+      where: { id: { in: viewerIds } },
+      select: { dateOfBirth: true, genderIdentity: true },
+    })
+
+    const ageBuckets = new Map<string, number>([
+      ["13-17", 0], ["18-24", 0], ["25-34", 0], ["35-44", 0], ["45-54", 0], ["55+", 0],
+    ])
+    const genderBuckets = new Map<string, number>([
+      ["Women", 0], ["Men", 0], ["Non-binary / other", 0], ["Not shared", 0],
+    ])
+
+    const now = new Date()
+    for (const viewer of viewers) {
+      const dob = viewer.dateOfBirth
+      let ageYears = now.getFullYear() - dob.getFullYear()
+      const beforeBirthday = now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())
+      if (beforeBirthday) ageYears -= 1
+      const bucket = ageYears < 18 ? "13-17" : ageYears < 25 ? "18-24" : ageYears < 35 ? "25-34" : ageYears < 45 ? "35-44" : ageYears < 55 ? "45-54" : "55+"
+      ageBuckets.set(bucket, (ageBuckets.get(bucket) ?? 0) + 1)
+
+      const identity = (viewer.genderIdentity ?? "").trim().toLowerCase()
+      let genderBucket = "Not shared"
+      if (identity) {
+        if (["woman", "female", "women", "girl", "cis woman", "trans woman"].includes(identity)) genderBucket = "Women"
+        else if (["man", "male", "men", "boy", "cis man", "trans man"].includes(identity)) genderBucket = "Men"
+        else if (["prefer not to say", "prefer not to answer", "private"].includes(identity)) genderBucket = "Not shared"
+        else genderBucket = "Non-binary / other"
+      }
+      genderBuckets.set(genderBucket, (genderBuckets.get(genderBucket) ?? 0) + 1)
+    }
+
+    age = Array.from(ageBuckets, ([bucket, count]) => ({ bucket, count })).filter((b) => b.count >= MIN_BUCKET)
+    gender = Array.from(genderBuckets, ([bucket, count]) => ({ bucket, count })).filter((b) => b.count >= MIN_BUCKET)
+  }
+
+  res.json({
+    days,
+    totals,
+    series,
+    topPulses,
+    locations,
+    activeHours,
+    age,
+    gender,
+    demographicsSuppressed,
+    minCohort: MIN_COHORT,
+    minBucket: MIN_BUCKET,
+  })
+})
+
+// GET /me/reports — the reports the signed-in user has submitted (not the
+// reports against their content; that is /me/moderation). Powers the Care
+// Centre's "Your reports" tab so people can follow up on what they flagged.
+app.get("/me/reports", requireAuth, async (req: Request, res: Response) => {
+  const flags = await prisma.flag.findMany({
+    where: { reporterId: req.user!.id },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  })
+  const items = await Promise.all(flags.map(async (f) => {
+    const target = await getResourcePreview(f.resource, f.resourceId)
+    return {
+      id: f.id,
+      resource: f.resource,
+      resourceId: f.resourceId,
+      reason: f.reason,
+      details: f.details,
+      createdAt: f.createdAt,
+      resolved: f.resolved,
+      resolution: f.resolution,
+      resolvedAt: f.resolvedAt,
+      preview: target?.preview ?? null,
+      authorUsername: target?.authorUsername ?? null,
+      status: f.resolved ? (f.resolution === FlagResolution.REMOVED ? "REMOVED" : "NO_ACTION") : "PENDING",
+    }
+  }))
+  res.json(items)
 })
 
 // ---------------------------------------------------------------------------

@@ -106,6 +106,19 @@ export function getCircleAnalytics(pulseId) {
   return request(`/circles/${pulseId}/analytics`);
 }
 
+// Creator analytics for the signed-in user. Country/local hour are derived on
+// the device; the server stores only aggregate-friendly fields.
+export function getMyAnalytics(days = 30) {
+  return request(`/me/analytics?days=${days}`);
+}
+
+export function recordPulseView(pulseId, { country, localHour } = {}) {
+  return request(`/pulses/${pulseId}/view`, {
+    method: "POST",
+    body: JSON.stringify({ country, localHour }),
+  });
+}
+
 export function getAudiences() {
   return request("/me/audiences");
 }
@@ -682,6 +695,10 @@ export function reportContent({ resource, resourceId, reason, details }) {
 
 export function getMyModeration() {
   return request("/me/moderation");
+}
+
+export function getMyReports() {
+  return request("/me/reports");
 }
 
 export function submitAppeal(flagId, message) {

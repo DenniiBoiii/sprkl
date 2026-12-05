@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.14",
+    date: "2026-12-05",
+    title: "Care Centre and creator analytics",
+    items: [
+      "New Care Centre in Settings for everyone: your submitted reports, country-aware emergency and support lines, appeals guidance, and public transparency links.",
+      "The report sheet now surfaces country-specific support lines when a safety reason is selected.",
+      "Creator analytics in Settings: views, viewers, top pulses, viewer countries, and the times your audience is most active.",
+      "Optional, private gender identity under Settings → About you powers inclusive, grouped audience demographics.",
+      "Views are first-party and counted once per person per pulse, with no IP addresses or device IDs. Small demographic groups stay hidden.",
+    ],
+  },
+  {
     version: "1.2.13",
     date: "2026-12-05",
     title: "Cleaner report flow and avatars",

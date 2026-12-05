@@ -5,6 +5,16 @@ context; the wiki explains how to use them.*
 
 ## Now / next
 
+### Care Centre and creator analytics
+**Status: shipped in v1.2.14.**
+
+- Care Centre for every account: submitted reports, country-aware support
+  lines, appeals guidance, and public transparency links.
+- Creator analytics: views, viewers, top pulses, viewer countries, age and
+  gender buckets, and most-active times.
+- First-party view rows (one per person per pulse, no IP or device IDs) with
+  small-cohort suppression on demographics.
+
 ### Live streaming
 **Status: planned, not built.**
 
