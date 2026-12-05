@@ -13772,6 +13772,18 @@ export default function GlintPrototype() {
       .catch(() => {});
   }, []);
 
+  // If someone leaves the app open across the 24-hour ignore window, re-render
+  // when it expires so the update notice comes back without a relaunch.
+  useEffect(() => {
+    if (!ignoredUpdate?.until) return undefined;
+    const remaining = ignoredUpdate.until - Date.now();
+    if (remaining <= 0) return undefined;
+    const timer = setTimeout(() => {
+      setIgnoredUpdate((current) => (current ? { ...current } : current));
+    }, remaining + 1000);
+    return () => clearTimeout(timer);
+  }, [ignoredUpdate]);
+
   // Register this device for native push once a session exists. Re-runs when
   // the account changes so the token is always assigned to the current user.
   useEffect(() => {
