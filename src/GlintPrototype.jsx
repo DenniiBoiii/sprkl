@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
+import jsQR from "jsqr";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
 import { searchStickers, trendingStickers, isStickerSearchConfigured, giphyStickerUrl } from "./stickerSearch";
 import { COUNTRIES, detectCountryCode, detectViewCountry, getCountry, getResourceLines, saveCareCountry, countryName, FIND_A_HELPLINE_URL, TRANSPARENCY_URL, GUIDELINES_URL, APPEALS_URL } from "./careResources";
@@ -3963,6 +3964,445 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // 1:1 audio/video calling over the DM WebSocket (WebRTC signalling only).
 // The server is a relay; media is peer-to-peer with a public STUN server.
 // For production-grade NAT traversal a TURN server is still needed.
+function LiveHub({ onClose, currentUser }) {
+  const [rooms, setRooms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [mode, setMode] = useState("list"); // list | host | watch
+  const [title, setTitle] = useState("");
+  const [room, setRoom] = useState(null);
+  const [status, setStatus] = useState("idle"); // idle | connecting | live | ended | error
+  const [chat, setChat] = useState([]);
+  const [chatDraft, setChatDraft] = useState("");
+  const [viewerCount, setViewerCount] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [cameraOn, setCameraOn] = useState(true);
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const pcsRef = useRef(new Map());
+  const pendingIceRef = useRef(new Map());
+  const liveIdRef = useRef(null);
+  const roleRef = useRef(null); // host | viewer
+  const chatEndRef = useRef(null);
+
+  const loadRooms = useCallback(() => {
+    setLoading(true);
+    api.getLiveRooms()
+      .then((rows) => setRooms(rows))
+      .catch((err) => setError(err.message || "Couldn’t load live rooms"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { loadRooms(); }, [loadRooms]);
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ block: "end" }); }, [chat]);
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+  }, [mode, status]);
+
+  const teardown = useCallback((notify = true) => {
+    const liveId = liveIdRef.current;
+    if (notify && liveId) {
+      dm.signal({ kind: roleRef.current === "host" ? "live-end" : "live-leave", liveId });
+    }
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+    for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
+    pcsRef.current.clear();
+    pendingIceRef.current.clear();
+    liveIdRef.current = null;
+  }, []);
+
+  useEffect(() => () => teardown(true), [teardown]);
+
+  // Signalling listeners. The server is a dumb relay; media is a host→viewer
+  // star, so only the host creates offers and only viewers answer.
+  useEffect(() => {
+    const owns = (m) => m && m.liveId === liveIdRef.current;
+
+    const createHostPeer = (viewerId) => {
+      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      pcsRef.current.set(viewerId, pc);
+      const stream = localStreamRef.current;
+      stream?.getTracks().forEach((track) => pc.addTrack(track, stream));
+      pc.onicecandidate = (e) => {
+        if (e.candidate) dm.signal({ kind: "live-ice", liveId: liveIdRef.current, to: viewerId, candidate: e.candidate });
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+          try { pc.close(); } catch { /* noop */ }
+          pcsRef.current.delete(viewerId);
+        }
+      };
+      return pc;
+    };
+
+    const createViewerPeer = (hostId) => {
+      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      pcsRef.current.set(hostId, pc);
+      pc.onicecandidate = (e) => {
+        if (e.candidate) dm.signal({ kind: "live-ice", liveId: liveIdRef.current, to: hostId, candidate: e.candidate });
+      };
+      pc.ontrack = (e) => {
+        const remote = e.streams[0];
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.srcObject = remote;
+          remoteVideoRef.current.play?.().catch(() => {});
+        }
+        setStatus("live");
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed") setError("Connection lost. Try joining again.");
+      };
+      return pc;
+    };
+
+    const onStarted = (m) => { if (owns(m)) setStatus("live"); };
+
+    const onWelcome = (m) => {
+      if (!owns(m)) return;
+      setChat(m.chat ?? []);
+      setViewerCount(m.viewerCount ?? 0);
+      setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
+    };
+
+    const onViewerJoined = async (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      setViewerCount(m.viewerCount ?? 0);
+      try {
+        const pc = createHostPeer(m.viewer.id);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        dm.signal({ kind: "live-offer", liveId: liveIdRef.current, to: m.viewer.id, sdp: pc.localDescription });
+      } catch {
+        setError("Couldn’t connect a viewer");
+      }
+    };
+
+    const onViewerLeft = (m) => { if (owns(m)) setViewerCount(m.viewerCount ?? 0); };
+    const onCount = (m) => { if (owns(m)) setViewerCount(m.viewerCount ?? 0); };
+
+    const onOffer = async (m) => {
+      if (!owns(m) || roleRef.current !== "viewer") return;
+      try {
+        const pc = createViewerPeer(m.from);
+        await pc.setRemoteDescription(m.sdp);
+        for (const candidate of pendingIceRef.current.get(m.from) ?? []) {
+          await pc.addIceCandidate(candidate).catch(() => {});
+        }
+        pendingIceRef.current.delete(m.from);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        dm.signal({ kind: "live-answer", liveId: liveIdRef.current, to: m.from, sdp: pc.localDescription });
+      } catch {
+        setError("Couldn’t connect to the live");
+      }
+    };
+
+    const onAnswer = async (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      const pc = pcsRef.current.get(m.from);
+      if (pc) await pc.setRemoteDescription(m.sdp).catch(() => {});
+    };
+
+    const onIce = async (m) => {
+      if (!owns(m)) return;
+      const pc = pcsRef.current.get(m.from);
+      if (pc?.remoteDescription) {
+        await pc.addIceCandidate(m.candidate).catch(() => {});
+      } else {
+        const list = pendingIceRef.current.get(m.from) ?? [];
+        list.push(m.candidate);
+        pendingIceRef.current.set(m.from, list);
+      }
+    };
+
+    const onChat = (m) => {
+      if (!owns(m) || !m.message) return;
+      setChat((prev) => [...prev, m.message].slice(-200));
+    };
+
+    const onEnded = (m) => {
+      if (!owns(m)) return;
+      setStatus("ended");
+      teardown(false);
+      loadRooms();
+    };
+
+    const onLiveError = (m) => {
+      if (m.liveId && !owns(m)) return;
+      setError(m.message || "Live error");
+      setStatus("error");
+    };
+
+    dm.on("live-started", onStarted);
+    dm.on("live-welcome", onWelcome);
+    dm.on("live-viewer-joined", onViewerJoined);
+    dm.on("live-viewer-left", onViewerLeft);
+    dm.on("live-count", onCount);
+    dm.on("live-offer", onOffer);
+    dm.on("live-answer", onAnswer);
+    dm.on("live-ice", onIce);
+    dm.on("live-chat", onChat);
+    dm.on("live-ended", onEnded);
+    dm.on("live-error", onLiveError);
+    return () => {
+      dm.off("live-started", onStarted);
+      dm.off("live-welcome", onWelcome);
+      dm.off("live-viewer-joined", onViewerJoined);
+      dm.off("live-viewer-left", onViewerLeft);
+      dm.off("live-count", onCount);
+      dm.off("live-offer", onOffer);
+      dm.off("live-answer", onAnswer);
+      dm.off("live-ice", onIce);
+      dm.off("live-chat", onChat);
+      dm.off("live-ended", onEnded);
+      dm.off("live-error", onLiveError);
+    };
+  }, [loadRooms, teardown]);
+
+  const resetTo = (next = "list") => {
+    setMode(next);
+    setStatus("idle");
+    setRoom(null);
+    setChat([]);
+    setChatDraft("");
+    setViewerCount(0);
+    setError(null);
+    loadRooms();
+  };
+
+  const endLive = () => { teardown(true); resetTo("list"); };
+  const leaveLive = () => { teardown(true); resetTo("list"); };
+
+  const startLive = async () => {
+    const clean = title.trim();
+    if (!clean) { setError("Give your live a title first"); return; }
+    setError(null);
+    setStatus("connecting");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user" } });
+      localStreamRef.current = stream;
+      setMuted(false);
+      setCameraOn(true);
+      const liveId = crypto.randomUUID ? crypto.randomUUID() : `live-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      liveIdRef.current = liveId;
+      roleRef.current = "host";
+      setRoom({ id: liveId, title: clean, host: currentUser });
+      setChat([]);
+      setViewerCount(0);
+      setMode("host");
+      dm.signal({ kind: "live-start", liveId, title: clean });
+    } catch (err) {
+      setError(err.message || "Couldn’t start your camera");
+      setStatus("error");
+      teardown(false);
+      setMode("list");
+    }
+  };
+
+  const joinLive = (r) => {
+    setError(null);
+    setStatus("connecting");
+    setRoom(r);
+    setChat([]);
+    setViewerCount(r.viewerCount ?? 0);
+    setMode("watch");
+    liveIdRef.current = r.id;
+    roleRef.current = "viewer";
+    dm.signal({ kind: "live-join", liveId: r.id });
+  };
+
+  const sendChat = () => {
+    const content = chatDraft.trim();
+    if (!content || !liveIdRef.current) return;
+    dm.signal({ kind: "live-chat", liveId: liveIdRef.current, content });
+    setChatDraft("");
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = !next; });
+  };
+
+  const toggleCamera = () => {
+    const next = !cameraOn;
+    setCameraOn(next);
+    localStreamRef.current?.getVideoTracks().forEach((t) => { t.enabled = next; });
+  };
+
+  const back = () => {
+    if (mode === "host") endLive();
+    else if (mode === "watch") leaveLive();
+    else onClose();
+  };
+
+  const header = (
+    <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
+      <button onClick={back} aria-label={mode === "list" ? "Close" : "Leave live"} className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+      <h2 className="font-display text-base font-bold flex-1 min-w-0 truncate" style={{ color: "var(--text-primary)" }}>
+        {mode === "list" ? "Live" : room?.title || "Live"}
+      </h2>
+      {mode !== "list" && (
+        <span className="font-body text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full flex items-center gap-1.5" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--glint-1)" }} /> live
+        </span>
+      )}
+      {mode !== "list" && (
+        <span className="flex items-center gap-1 font-body text-[11px] flex-shrink-0" style={{ color: "var(--text-muted)" }}>
+          <Eye size={13} /> {formatCount(viewerCount)}
+        </span>
+      )}
+    </div>
+  );
+
+  const chatBox = (
+    <div className="rounded-2xl flex flex-col min-h-0" style={{ background: "rgba(8,11,10,0.78)", border: "1px solid var(--hairline)" }}>
+      <div className="flex-1 min-h-0 max-h-[150px] overflow-y-scroll px-3 py-2" style={{ scrollbarWidth: "none" }}>
+        {chat.length === 0 ? (
+          <p className="font-body text-[11px] py-2" style={{ color: "var(--text-muted)" }}>No messages yet. Say hi.</p>
+        ) : chat.map((m, i) => (
+          <div key={`${m.at}-${m.id}-${i}`} className="flex items-start gap-2 py-1">
+            <div className="w-5 h-5 rounded-full overflow-hidden flex-shrink-0 mt-0.5" style={{ background: `linear-gradient(135deg, ${gradientFor(m.userId)[0]}, ${gradientFor(m.userId)[1]})` }}>
+              {avatarSrc(m.avatarUrl) && <img src={avatarSrc(m.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+            </div>
+            <p className="font-body text-[12px] leading-snug min-w-0" style={{ color: "var(--text-primary)" }}>
+              <span className="font-semibold" style={{ color: "var(--glint-1)" }}>@{m.username}</span> {m.content}
+            </p>
+          </div>
+        ))}
+        <div ref={chatEndRef} />
+      </div>
+      <div className="flex items-center gap-2 px-2.5 py-2 border-t" style={{ borderColor: "var(--hairline)" }}>
+        <input
+          value={chatDraft}
+          onChange={(e) => setChatDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
+          placeholder="Message the live"
+          maxLength={300}
+          className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px]"
+          style={{ color: "var(--text-primary)" }}
+        />
+        <button onClick={sendChat} disabled={!chatDraft.trim()} aria-label="Send live chat" className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 press" style={{ background: chatDraft.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: chatDraft.trim() ? "var(--void)" : "var(--text-muted)" }}>
+          <Send size={14} />
+        </button>
+      </div>
+    </div>
+  );
+
+  if (mode === "host" || mode === "watch") {
+    const isHost = mode === "host";
+    return (
+      <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "#050807" }}>
+        {header}
+        <div className="relative flex-1 min-h-0">
+          {isHost ? (
+            <video ref={localVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+          ) : (
+            <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+          )}
+          {(!isHost && status !== "live") && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center" style={{ background: "#050807" }}>
+              {status === "ended" ? (
+                <>
+                  <p className="font-display text-[20px] font-bold" style={{ color: "var(--text-primary)" }}>This live has ended</p>
+                  <button onClick={leaveLive} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold" style={{ background: "var(--gradient)", color: "var(--void)" }}>Back to live</button>
+                </>
+              ) : status === "error" ? (
+                <>
+                  <p className="font-display text-[20px] font-bold" style={{ color: "var(--text-primary)" }}>Couldn’t join</p>
+                  <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{error}</p>
+                  <button onClick={leaveLive} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold" style={{ background: "var(--gradient)", color: "var(--void)" }}>Back to live</button>
+                </>
+              ) : (
+                <>
+                  <Loader2 size={22} className="animate-spin" style={{ color: "var(--glint-1)" }} />
+                  <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Connecting to @{room?.host?.username || "the host"}…</p>
+                </>
+              )}
+            </div>
+          )}
+          {isHost && status === "connecting" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3" style={{ background: "rgba(5,8,7,0.72)" }}>
+              <Loader2 size={22} className="animate-spin" style={{ color: "var(--glint-1)" }} />
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Starting your live…</p>
+            </div>
+          )}
+          <div className="absolute left-3 right-3 bottom-3 flex flex-col gap-2">
+            {chatBox}
+            {isHost ? (
+              <div className="flex items-center justify-center gap-2.5">
+                <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                  {muted ? <MicOff size={18} /> : <Mic size={18} />}
+                </button>
+                <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                  {cameraOn ? <Video size={18} /> : <VideoOff size={18} />}
+                </button>
+                <button onClick={endLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>End live</button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center">
+                <button onClick={leaveLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "rgba(8,11,10,0.78)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>Leave live</button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "var(--void)" }}>
+      {header}
+      <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-8" style={{ scrollbarWidth: "none" }}>
+        <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--surface)" }}>
+          <p className="font-display text-[15px] font-bold mb-1" style={{ color: "var(--text-primary)" }}>Go live</p>
+          <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Camera and mic, straight to the people who follow you. Viewers can watch and chat.</p>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={80}
+            placeholder="What’s the live about?"
+            className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-2"
+            style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+          />
+          <button onClick={startLive} disabled={!title.trim()} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: title.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: title.trim() ? "var(--void)" : "var(--text-muted)" }}>
+            Start live
+          </button>
+        </div>
+
+        {error && <p className="font-body text-[12px] mb-3 text-center" style={{ color: "var(--danger)" }}>{error}</p>}
+        <p className="font-body text-[11px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--text-muted)" }}>Live now</p>
+        {loading ? (
+          <p className="font-body text-[12px] py-6 text-center" style={{ color: "var(--text-muted)" }}>loading live rooms…</p>
+        ) : rooms.length === 0 ? (
+          <div className="rounded-2xl px-4 py-8 text-center" style={{ background: "var(--surface)" }}>
+            <Video size={24} style={{ color: "var(--glint-1)", margin: "0 auto 8px" }} />
+            <p className="font-body text-[13px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No one you follow is live</p>
+            <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Start one, or come back when a friend goes live.</p>
+          </div>
+        ) : rooms.map((r) => (
+          <button key={r.id} onClick={() => joinLive(r)} className="w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 mb-2 text-left press" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+            <div className="w-11 h-11 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(r.host.id)[0]}, ${gradientFor(r.host.id)[1]})` }}>
+              {avatarSrc(r.host.avatarUrl) && <img src={avatarSrc(r.host.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{r.title}</p>
+              <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>@{r.host.username} · {formatCount(r.viewerCount)} watching</p>
+            </div>
+            <span className="font-body text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full flex-shrink-0" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>live</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CallSheet({ session, onClose }) {
   const { callId, partner, type, incoming, offer } = session;
   const [status, setStatus] = useState(incoming ? "ringing" : "calling");
@@ -4997,6 +5437,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+  const [qrScanOpen, setQrScanOpen] = useState(false);
   const [subPage, setSubPage] = useState(null); // null = main list, 'appearance', 'feed', 'privacy', 'security', 'data', 'reports', 'analytics', 'about'
 
   useEffect(() => {
@@ -5255,7 +5696,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
       case "audiences":
         return renderAudiencesSubPage({ audiences, following, audienceName, setAudienceName, selectedMembers, setSelectedMembers, audienceBusy, audienceError, createAudience, removeAudience, currentUser });
       case "security":
-        return renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions });
+        return renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions, onOpenQrScan: () => setQrScanOpen(true) });
       case "data":
         return renderDataSubPage({ downloading, dataGone, deleteOpen, setDeleteOpen, deletePassword, setDeletePassword, deleteConfirm, setDeleteConfirm, deleteError, setDeleteError, deleting, handleDownloadData, handleDelete, currentUser });
       case "reports":
@@ -5271,6 +5712,24 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
 
   return (
     <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
+      {qrScanOpen && (
+        <QrScanner
+          title="Scan a sign-in code"
+          hint="Point the camera at the QR on the signed-out device."
+          onClose={() => setQrScanOpen(false)}
+          onScan={async (raw) => {
+            const code = extractQrLoginCode(raw);
+            if (!code) { toast("That QR isn’t a Sprkl sign-in code", { tone: "error" }); return; }
+            try {
+              await api.approveQrLogin(code);
+              setQrScanOpen(false);
+              toast("Signed in on the other device");
+            } catch (err) {
+              toast(err.message || "Couldn’t approve that sign-in", { tone: "error" });
+            }
+          }}
+        />
+      )}
       {subPage ? (
         // Sub-page view
         <div className="flex-1 min-h-0 flex flex-col">
@@ -6702,7 +7161,7 @@ function AboutYouSettings({ currentUser, onSettingsChange }) {
   );
 }
 
-function renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions }) {
+function renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions, onOpenQrScan }) {
   return (
     <>
       <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
@@ -6725,7 +7184,7 @@ function renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions }) {
       </button>
       <button
         onClick={onOpenSessions}
-        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-4"
+        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-2"
         style={{ background: "var(--surface)" }}
       >
         <div className="flex items-center gap-2">
@@ -6734,6 +7193,20 @@ function renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions }) {
         </div>
         <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>view</span>
       </button>
+      <button
+        onClick={onOpenQrScan}
+        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-4"
+        style={{ background: "var(--surface)" }}
+      >
+        <div className="flex items-center gap-2">
+          <ScanLine size={14} style={{ color: "var(--glint-1)" }} />
+          <span className="font-body text-[12px]" style={{ color: "var(--text-primary)" }}>Scan a sign-in code</span>
+        </div>
+        <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>scan</span>
+      </button>
+      <p className="font-body text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        Signing in on a computer or another phone? Open the QR on that device, then scan it here. The code is single-use and expires in two minutes.
+      </p>
     </>
   );
 }
@@ -13168,6 +13641,8 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
   const [lookedUp, setLookedUp] = useState(activeFeedprint || null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState(null);
+  const [qrOpen, setQrOpen] = useState(null); // { code, label } | null
+  const [scanOpen, setScanOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -13216,13 +13691,13 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
     }
   };
 
-  const handleLookup = async (e) => {
-    e?.preventDefault?.();
-    const code = extractFeedprintCode(codeInput);
+  const lookupCode = async (raw) => {
+    const code = extractFeedprintCode(raw);
     if (!code || code.length < 4) {
       setLookupError("Enter an 8-character feedprint code or link");
       return;
     }
+    setCodeInput(code);
     setLookupBusy(true);
     setLookupError(null);
     try {
@@ -13234,6 +13709,11 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
     } finally {
       setLookupBusy(false);
     }
+  };
+
+  const handleLookup = async (e) => {
+    e?.preventDefault?.();
+    await lookupCode(codeInput);
   };
 
   const handleApply = async (fp) => {
@@ -13252,6 +13732,31 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
     <div className="absolute inset-0 z-40 flex flex-col justify-end">
       <div className="absolute inset-0 overlay-in" style={{ background: "var(--scrim)" }} onClick={onClose} />
       <div className="relative rounded-t-3xl px-5 pt-3 pb-6 sheet-in max-h-[86%] overflow-y-scroll" style={{ background: "var(--surface)", scrollbarWidth: "none" }}>
+        {qrOpen && (
+          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center px-6" style={{ background: "rgba(5,8,7,0.92)" }} onClick={() => setQrOpen(null)}>
+            <div className="flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
+              <FingerprintQr
+                value={`${window.location.origin}/app?feedprint=${qrOpen.code}`}
+                size={230}
+                caption={`${qrOpen.label ? `${qrOpen.label} · ` : ""}${qrOpen.code}`}
+              />
+              <button onClick={() => setQrOpen(null)} className="mt-4 rounded-full px-5 py-2.5 font-display text-[13px] font-bold" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }}>
+                Close
+              </button>
+              <p className="font-body text-[11px] mt-2 text-center" style={{ color: "var(--text-muted)" }}>
+                Point a phone camera at the code to open this feedprint.
+              </p>
+            </div>
+          </div>
+        )}
+        {scanOpen && (
+          <QrScanner
+            title="Scan a feedprint"
+            hint="Point the camera at a feedprint QR."
+            onClose={() => setScanOpen(false)}
+            onScan={(raw) => { setScanOpen(false); lookupCode(raw); }}
+          />
+        )}
         <div className="w-10 h-1 rounded-full mx-auto mb-3" style={{ background: "rgba(255,255,255,0.15)" }} />
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2">
@@ -13308,6 +13813,15 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
             >
               {lookupBusy ? "…" : "Inspect"}
             </button>
+            <button
+              type="button"
+              onClick={() => setScanOpen(true)}
+              aria-label="Scan a feedprint QR"
+              className="icon-button flex-shrink-0"
+              style={{ width: 40, height: 40 }}
+            >
+              <ScanLine size={17} style={{ color: "var(--glint-1)" }} />
+            </button>
           </div>
           {lookupError && <p className="font-body text-[12px] mt-1.5" style={{ color: "var(--danger)" }}>{lookupError}</p>}
         </form>
@@ -13319,13 +13833,23 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
               subtitle={`Code ${lookedUp.code} · ${lookedUp.views ?? 1} views · ${lookedUp.applies ?? 0} tries`}
               snapshot={lookedUp.snapshot}
             />
-            <button
-              onClick={() => handleApply(lookedUp)}
-              className="press w-full mt-2.5 py-3 rounded-full font-display text-[13px] font-bold"
-              style={{ background: "linear-gradient(135deg, var(--glint-1), var(--glint-2))", color: "var(--void)" }}
-            >
-              Browse @{lookedUp.owner?.username || "friend"}’s feed
-            </button>
+            <div className="flex items-center gap-2 mt-2.5">
+              <button
+                onClick={() => handleApply(lookedUp)}
+                className="press flex-1 py-3 rounded-full font-display text-[13px] font-bold"
+                style={{ background: "linear-gradient(135deg, var(--glint-1), var(--glint-2))", color: "var(--void)" }}
+              >
+                Browse @{lookedUp.owner?.username || "friend"}’s feed
+              </button>
+              <button
+                onClick={() => setQrOpen({ code: lookedUp.code, label: `@${lookedUp.owner?.username || "friend"}` })}
+                aria-label="Show feedprint QR"
+                className="icon-button flex-shrink-0"
+                style={{ width: 46, height: 46 }}
+              >
+                <QrCode size={18} style={{ color: "var(--glint-1)" }} />
+              </button>
+            </div>
           </div>
         )}
 
@@ -13371,6 +13895,9 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
+                      <button onClick={() => setQrOpen({ code: row.code, label: "Your feedprint" })} className="chip !py-1 !text-[11px]">
+                        <QrCode size={12} /> QR
+                      </button>
                       <button onClick={() => copyCode(row.code)} className="chip !py-1 !text-[11px]">
                         <Copy size={12} /> Copy
                       </button>
@@ -14109,6 +14636,199 @@ function BusinessApplyScreen({ onBack }) {
   );
 }
 
+// Fingerprint-styled QR. A standard high-error-correction QR is drawn on a
+// light "paper" tile, then a fingerprint mark is stamped in the centre. The
+// H correction level leaves plenty of room for the emblem, and the result
+// stays scannable by ordinary phone cameras.
+function FingerprintQr({ value, size = 210, caption }) {
+  const canvasRef = useRef(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const draw = async () => {
+      const canvas = canvasRef.current;
+      if (!canvas || !value) return;
+      try {
+        await QRCode.toCanvas(canvas, value, {
+          errorCorrectionLevel: "H",
+          margin: 1,
+          width: size,
+          color: { dark: "#0B0F0D", light: "#F3F7EE" },
+        });
+        if (cancelled) return;
+        const ctx = canvas.getContext("2d");
+        const c = size / 2;
+        const r = size * 0.115;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(c, c, r + size * 0.02, 0, Math.PI * 2);
+        ctx.fillStyle = "#F3F7EE";
+        ctx.fill();
+        const arcs = [
+          { radius: r * 0.8, color: "#3FAE88", width: size * 0.017, from: Math.PI * 0.12, to: Math.PI * 1.52 },
+          { radius: r * 0.53, color: "#0B0F0D", width: size * 0.017, from: Math.PI * 0.2, to: Math.PI * 1.6 },
+          { radius: r * 0.27, color: "#C2F277", width: size * 0.015, from: Math.PI * 0.25, to: Math.PI * 1.65 },
+        ];
+        for (const arc of arcs) {
+          ctx.beginPath();
+          ctx.arc(c, c, arc.radius, arc.from, arc.to);
+          ctx.strokeStyle = arc.color;
+          ctx.lineWidth = arc.width;
+          ctx.lineCap = "round";
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(c, c, size / 2 - 2, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(63,174,136,0.4)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+        setFailed(false);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    };
+    draw();
+    return () => { cancelled = true; };
+  }, [value, size]);
+
+  if (!value) return null;
+  return (
+    <div className="flex flex-col items-center">
+      <div className="rounded-2xl p-2" style={{ background: "#F3F7EE", border: "1px solid var(--hairline-strong)" }}>
+        <canvas ref={canvasRef} width={size} height={size} aria-label="QR code" style={{ width: size, height: size, display: failed ? "none" : "block" }} />
+      </div>
+      {failed && <p className="font-body text-[11px] mt-2" style={{ color: "var(--danger)" }}>Couldn’t draw the QR code.</p>}
+      {caption && <p className="font-body text-[11px] mt-2 text-center" style={{ color: "var(--text-muted)" }}>{caption}</p>}
+    </div>
+  );
+}
+
+function extractQrLoginCode(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  try {
+    const normalised = text.replace(/^sprkl:\/\//i, "https://sprkl.local/");
+    const url = new URL(normalised);
+    const code = url.searchParams.get("code") || url.searchParams.get("qr");
+    if (code) return code.trim().toUpperCase();
+  } catch {
+    // not a URL; fall through
+  }
+  const match = text.match(/[?&](?:code|qr)=([A-Za-z0-9]+)/);
+  if (match) return match[1].toUpperCase();
+  if (/^[A-Za-z0-9]{6,12}$/.test(text)) return text.toUpperCase();
+  return null;
+}
+
+// Shared camera scanner used by feedprint sharing and QR sign-in.
+function QrScanner({ onClose, onScan, title = "Scan a code", hint }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const onScanRef = useRef(onScan);
+  onScanRef.current = onScan;
+  const [error, setError] = useState(null);
+  const [manual, setManual] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    let raf = 0;
+    let canvas = null;
+    let ctx = null;
+    const stop = () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    };
+    const tick = () => {
+      if (cancelled) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        if (!canvas) {
+          canvas = document.createElement("canvas");
+          ctx = canvas.getContext("2d", { willReadFrequently: true });
+        }
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const found = jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" });
+        if (found?.data) {
+          cancelled = true;
+          stop();
+          onScanRef.current(found.data);
+          return;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t open a camera");
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play?.().catch(() => {});
+        }
+        raf = requestAnimationFrame(tick);
+      } catch (err) {
+        if (!cancelled) setError(err.message || "Couldn’t open the camera");
+      }
+    })();
+    return () => { cancelled = true; cancelAnimationFrame(raf); stop(); };
+  }, []);
+
+  const submitManual = () => {
+    const text = manual.trim();
+    if (text) onScanRef.current(text);
+  };
+
+  return (
+    <div className="absolute inset-0 z-[90] flex flex-col" style={{ background: "#050807" }}>
+      <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
+        <button onClick={onClose} aria-label="Close scanner" className="press p-1 -m-1"><X size={20} style={{ color: "var(--text-primary)" }} /></button>
+        <h2 className="font-display text-base font-bold flex-1" style={{ color: "var(--text-primary)" }}>{title}</h2>
+      </div>
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+        <div className="absolute inset-0" style={{ background: "radial-gradient(circle at 50% 45%, transparent 0, transparent 34%, rgba(5,8,7,0.62) 62%)" }} />
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56">
+          {[["top-0 left-0", "border-t-2 border-l-2"], ["top-0 right-0", "border-t-2 border-r-2"], ["bottom-0 left-0", "border-b-2 border-l-2"], ["bottom-0 right-0", "border-b-2 border-r-2"]].map(([pos, border]) => (
+            <span key={pos} className={`absolute ${pos} ${border} w-9 h-9 rounded-[10px]`} style={{ borderColor: "var(--glint-1)" }} />
+          ))}
+          <ScanLine size={26} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ color: "var(--glint-1)", opacity: 0.85 }} />
+        </div>
+        {error && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center" style={{ background: "rgba(5,8,7,0.82)" }}>
+            <AlertTriangle size={22} style={{ color: "var(--glint-1)" }} />
+            <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{error}</p>
+            <p className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>You can paste the code below instead.</p>
+          </div>
+        )}
+      </div>
+      <div className="px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+18px)]">
+        {hint && <p className="font-body text-[12px] text-center mb-2" style={{ color: "var(--text-muted)" }}>{hint}</p>}
+        <div className="flex items-center gap-2">
+          <input
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") submitManual(); }}
+            placeholder="Or paste a code"
+            aria-label="Paste a code"
+            className="flex-1 min-w-0 rounded-full px-3.5 py-2.5 font-body text-[13px] outline-none"
+            style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+          />
+          <button onClick={submitManual} disabled={!manual.trim()} className="rounded-full px-4 py-2.5 font-display text-[12px] font-bold flex-shrink-0" style={{ background: manual.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: manual.trim() ? "var(--void)" : "var(--text-muted)" }}>
+            Use
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AuthScreen({ onAuthenticated, onBack }) {
   const [mode, setMode] = useState("login"); // 'login' | 'signup'
   const [businessOpen, setBusinessOpen] = useState(false);
@@ -14123,6 +14843,13 @@ function AuthScreen({ onAuthenticated, onBack }) {
   // Second login step: entered when the account has 2FA enabled.
   const [awaiting2fa, setAwaiting2fa] = useState(false);
   const [code, setCode] = useState("");
+  // Device-to-device QR sign-in: this device shows a code, a signed-in phone
+  // approves it, and the session arrives on the poll below.
+  const [qrMode, setQrMode] = useState(false);
+  const [qr, setQr] = useState(null);
+  const [qrStatus, setQrStatus] = useState("idle");
+  const [qrError, setQrError] = useState(null);
+  const [qrSeconds, setQrSeconds] = useState(0);
 
   // Signup usernames are strict: lowercase letters, numbers, underscore and
   // period only. Login also accepts a recovery email, so the login field must
@@ -14137,6 +14864,50 @@ function AuthScreen({ onAuthenticated, onBack }) {
   };
 
   const loginIdentifier = () => username.trim().replace(/^@+/, "");
+
+  const startQr = async () => {
+    setError(null);
+    setQrError(null);
+    setQrMode(true);
+    setQrStatus("waiting");
+    try {
+      const data = await api.startQrLogin();
+      setQr(data);
+    } catch (err) {
+      setQrError(err.message || "Couldn’t start QR sign-in");
+      setQrStatus("error");
+    }
+  };
+
+  useEffect(() => {
+    if (!qrMode || !qr || qrStatus !== "waiting") return undefined;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const result = await api.getQrLoginStatus(qr.code, qr.verifier);
+        if (cancelled) return;
+        if (result.status === "CONSUMED") {
+          api.setToken(result.token);
+          onAuthenticated(result.user);
+          return;
+        }
+        if (result.status === "EXPIRED") setQrStatus("expired");
+      } catch (err) {
+        if (!cancelled) setQrError(err.message || "Couldn’t check the code");
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 2000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [qrMode, qr, qrStatus, onAuthenticated]);
+
+  useEffect(() => {
+    if (!qrMode || !qr?.expiresAt) return undefined;
+    const tick = () => setQrSeconds(Math.max(0, Math.round((new Date(qr.expiresAt).getTime() - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [qrMode, qr]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -14252,6 +15023,57 @@ function AuthScreen({ onAuthenticated, onBack }) {
     );
   }
 
+  if (qrMode) {
+    return (
+      <div className="relative h-full w-full flex flex-col justify-center px-6" style={{ background: "var(--void)" }}>
+        <button
+          onClick={() => { setQrMode(false); setQr(null); setQrStatus("idle"); setQrError(null); }}
+          aria-label="Back to login"
+          className="icon-button absolute top-3 left-3"
+          style={{ color: "var(--text-primary)" }}
+        >
+          <ArrowLeft size={20} />
+        </button>
+        <div className="flex flex-col items-center gap-2 mb-5">
+          <GlintMark size={54} />
+          <p className="font-display text-[24px] font-bold" style={{ color: "var(--text-primary)", letterSpacing: "-0.02em" }}>Scan to sign in</p>
+          <p className="font-body text-[12px] text-center max-w-[300px]" style={{ color: "var(--text-muted)" }}>
+            On a phone that’s already signed in, open Settings → Security → Scan a sign-in code.
+          </p>
+        </div>
+        {qr ? (
+          <>
+            <FingerprintQr value={`sprkl://qr?code=${qr.code}`} size={212} caption={`Code ${qr.code}`} />
+            <p className="font-body text-[12px] text-center mt-3" style={{ color: qrStatus === "expired" ? "var(--danger)" : "var(--text-muted)" }}>
+              {qrStatus === "expired" ? "This code expired." : `Expires in ${Math.floor(qrSeconds / 60)}:${String(qrSeconds % 60).padStart(2, "0")}`}
+            </p>
+            {qrStatus === "expired" && (
+              <button onClick={startQr} className="press mt-3 rounded-full px-5 py-2.5 font-display text-[13px] font-bold" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+                New code
+              </button>
+            )}
+            {qrError && <p className="font-body text-[12px] text-center mt-2" style={{ color: "var(--danger)" }}>{qrError}</p>}
+            <p className="font-body text-[11px] text-center mt-3 max-w-[300px]" style={{ color: "var(--text-muted)" }}>
+              The code is single-use and expires in two minutes. Nothing signs in until the phone approves it.
+            </p>
+          </>
+        ) : (
+          <div className="flex flex-col items-center gap-3 py-8">
+            <Loader2 size={22} className="animate-spin" style={{ color: "var(--glint-1)" }} />
+            <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{qrError || "Preparing your code…"}</p>
+          </div>
+        )}
+        <button
+          onClick={() => { setQrMode(false); setQr(null); setQrStatus("idle"); setQrError(null); }}
+          className="press mt-5 font-body text-xs text-center"
+          style={{ color: "var(--text-muted)" }}
+        >
+          Use a password instead
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="relative h-full w-full flex flex-col justify-center px-6" style={{ background: "var(--void)" }}>
       {onBack && (
@@ -14342,14 +15164,24 @@ function AuthScreen({ onAuthenticated, onBack }) {
       </form>
 
       {mode === "login" && (
-        <button
-          onClick={handleForgot}
-          disabled={submitting}
-          className="press mt-3 font-body text-xs text-center"
-          style={{ color: "var(--text-muted)" }}
-        >
-          Forgot password?
-        </button>
+        <>
+          <button
+            onClick={handleForgot}
+            disabled={submitting}
+            className="press mt-3 font-body text-xs text-center"
+            style={{ color: "var(--text-muted)" }}
+          >
+            Forgot password?
+          </button>
+          <button
+            onClick={startQr}
+            disabled={submitting}
+            className="press mt-3 flex items-center justify-center gap-1.5 font-body text-xs text-center"
+            style={{ color: "var(--glint-1)" }}
+          >
+            <QrCode size={14} /> Sign in with QR
+          </button>
+        </>
       )}
 
       <button
@@ -14540,6 +15372,8 @@ export default function GlintPrototype() {
   const [reportSheet, setReportSheet] = useState(null); // { resource, resourceId } | null
   const [moderationInitialTab, setModerationInitialTab] = useState("overview");
   const [panelOpen, setPanelOpen] = useState(null); // 'messages' | 'notifications' | 'profile' | 'settings' | 'owner-console' | 'my-moderation' | 'care-centre' | 'moderation-queue' | 'two-factor' | 'active-sessions' | 'follow-requests' | 'block-mute' | null
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveCount, setLiveCount] = useState(0);
   const [stampSubmitOpen, setStampSubmitOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [captureMode, setCaptureMode] = useState("pulse"); // 'pulse' | 'circle'
@@ -14567,6 +15401,20 @@ export default function GlintPrototype() {
 
   const [currentUser, setCurrentUser] = useState(null);
   const [appConfig, setAppConfig] = useState({ pollIntervalSeconds: 20 });
+
+  // Lightweight live discovery: the Live pill gets a dot when followed people
+  // are live. The list is refreshed again when the Live hub opens. Guarded on
+  // currentUser because the shell mounts before a session exists.
+  useEffect(() => {
+    if (!currentUser) return undefined;
+    let cancelled = false;
+    const load = () => api.getLiveRooms()
+      .then((rows) => { if (!cancelled) setLiveCount(rows.length); })
+      .catch(() => {});
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [currentUser?.id]);
   const [ignoredUpdate, setIgnoredUpdate] = useState(() => readIgnoredUpdate());
   const [pulses, setPulses] = useState([]);
   // Read the open video from feed state so likes/shares made in the viewer
@@ -15483,6 +16331,7 @@ export default function GlintPrototype() {
     }
     // Stacked overlays, top-most first (matches the JSX render order).
     if (backgroundUpload) return true;
+    if (liveOpen) { setLiveOpen(false); return true; }
     if (composerMode !== null) { closeComposer(); return true; }
     if (cameraOpen) { setCameraOpen(false); return true; }
     if (photoFiles) { setPhotoFiles(null); return true; }
@@ -15656,15 +16505,34 @@ export default function GlintPrototype() {
                       and Events have their own title rows, so drawing this one
                       there just overlapped them. */}
                   {tab === "pulse" && (
-                    <AppHeader
-                      tab={tab}
-                      feedMode={currentUser?.feedMode}
-                      onFeedModeChange={handleFeedModeChange}
-                      onOpenSearch={() => { setSearchQuery(""); setSearchInitialTab(null); setSearchOpen(true); }}
-                      onOpenFeedprint={() => setFeedprintOpen(true)}
-                      activeFeedprint={activeFeedprint}
-                      onClearFeedprint={clearFeedprintLens}
-                    />
+                    <>
+                      <AppHeader
+                        tab={tab}
+                        feedMode={currentUser?.feedMode}
+                        onFeedModeChange={handleFeedModeChange}
+                        onOpenSearch={() => { setSearchQuery(""); setSearchInitialTab(null); setSearchOpen(true); }}
+                        onOpenFeedprint={() => setFeedprintOpen(true)}
+                        activeFeedprint={activeFeedprint}
+                        onClearFeedprint={clearFeedprintLens}
+                      />
+                      <button
+                        onClick={() => { setLiveOpen(true); api.getLiveRooms().then((rows) => setLiveCount(rows.length)).catch(() => {}); }}
+                        aria-label="Live"
+                        className="press absolute flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+                        style={{
+                          top: "calc(env(safe-area-inset-top) + 62px)",
+                          right: 12,
+                          zIndex: 19,
+                          background: "rgba(13, 20, 16, 0.78)",
+                          border: liveCount > 0 ? "1px solid var(--glint-1)" : "1px solid var(--hairline)",
+                          backdropFilter: "blur(14px)",
+                          WebkitBackdropFilter: "blur(14px)",
+                        }}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ background: liveCount > 0 ? "var(--danger)" : "var(--text-muted)" }} />
+                        <span className="font-body text-[11px] font-bold uppercase" style={{ color: liveCount > 0 ? "var(--glint-1)" : "var(--text-muted)", letterSpacing: "0.08em" }}>Live</span>
+                      </button>
+                    </>
                   )}
 
                   {tab === "pulse" && (
@@ -15825,6 +16693,15 @@ export default function GlintPrototype() {
                     <PrivacyPanel onClose={() => setPanelOpen("settings")} onPrivacyChanged={() => loadAppData({ background: true })} />
                   )}
 {panelOpen === "my-moderation" && <MyModerationPanel onClose={() => setPanelOpen("settings")} />}
+                  {liveOpen && (
+                    <LiveHub
+                      currentUser={currentUser}
+                      onClose={() => {
+                        setLiveOpen(false);
+                        api.getLiveRooms().then((rows) => setLiveCount(rows.length)).catch(() => {});
+                      }}
+                    />
+                  )}
                   {panelOpen === "care-centre" && (
                     <CareCentrePanel onClose={() => setPanelOpen("settings")} onOpenMyModeration={() => setPanelOpen("my-moderation")} />
                   )}

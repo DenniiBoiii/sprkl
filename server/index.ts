@@ -3,11 +3,12 @@ import type { Request, Response } from "express"
 import cors from "cors"
 import fs from "node:fs"
 import fsp from "node:fs/promises"
+import crypto from "node:crypto"
 import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
 import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
-import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView } from "./dm"
+import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts } from "./dm"
 import { sendPushToUser } from "./push"
 import { startCircleExpiryJob } from "./expiry"
 import {
@@ -406,6 +407,108 @@ app.post("/auth/logout", requireAuth, async (req: Request, res: Response) => {
 
 app.get("/auth/me", requireAuth, async (req: Request, res: Response) => {
   res.json({ user: req.user })
+})
+
+// ---------------------------------------------------------------------------
+// Device-to-device QR sign-in
+//
+// A signed-out desktop asks for a short code and keeps a long random verifier
+// secret. Only the code goes into the QR; a logged-in phone approves it. The
+// desktop polls with code + verifier and receives a real session exactly once.
+// Codes expire after two minutes and are single-use.
+// ---------------------------------------------------------------------------
+const QR_LOGIN_TTL_MS = 2 * 60 * 1000
+const QR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+function newQrCode() {
+  const bytes = crypto.randomBytes(8)
+  let out = ""
+  for (const byte of bytes) out += QR_CODE_ALPHABET[byte % QR_CODE_ALPHABET.length]
+  return out
+}
+
+function hashQrVerifier(verifier: string) {
+  return crypto.createHash("sha256").update(verifier).digest("hex")
+}
+
+app.post("/auth/qr/start", async (req: Request, res: Response) => {
+  // Housekeeping: drop codes that expired more than ten minutes ago.
+  await prisma.qrLogin.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - 10 * 60 * 1000) } } }).catch(() => {})
+
+  let code = newQrCode()
+  for (let i = 0; i < 4; i += 1) {
+    const existing = await prisma.qrLogin.findUnique({ where: { code }, select: { id: true } })
+    if (!existing) break
+    code = newQrCode()
+  }
+  const verifier = crypto.randomBytes(24).toString("hex")
+  const expiresAt = new Date(Date.now() + QR_LOGIN_TTL_MS)
+  const ua = req.headers["user-agent"]
+  await prisma.qrLogin.create({
+    data: {
+      code,
+      verifierHash: hashQrVerifier(verifier),
+      expiresAt,
+      requester: typeof ua === "string" ? ua.slice(0, 160) : null,
+    },
+  })
+  res.status(201).json({ code, verifier, expiresAt })
+})
+
+// Called by the already-signed-in device that scanned the QR.
+app.post("/auth/qr/approve", requireAuth, async (req: Request, res: Response) => {
+  const code = String(req.body?.code ?? "").trim().toUpperCase()
+  if (!/^[A-Z2-9]{6,12}$/.test(code)) return res.status(400).json({ error: "invalid sign-in code" })
+
+  const row = await prisma.qrLogin.findUnique({ where: { code } })
+  if (!row || row.expiresAt.getTime() < Date.now()) {
+    return res.status(404).json({ error: "This sign-in code expired. Refresh the QR on the other device." })
+  }
+  if (row.status === "CONSUMED") return res.status(409).json({ error: "That sign-in code was already used" })
+  if (row.status === "APPROVED" && row.userId !== req.user!.id) {
+    return res.status(409).json({ error: "That sign-in code was already approved" })
+  }
+  const ua = req.headers["user-agent"]
+  await prisma.qrLogin.update({
+    where: { id: row.id },
+    data: {
+      status: "APPROVED",
+      userId: req.user!.id,
+      approvedAt: new Date(),
+      approver: typeof ua === "string" ? ua.slice(0, 160) : null,
+    },
+  })
+  res.json({ approved: true, username: req.user!.username })
+})
+
+// Polled by the signed-out desktop. The verifier proves this is the same
+// device that asked for the code, so a photo of the QR can't mint a session.
+app.get("/auth/qr/status", async (req: Request, res: Response) => {
+  const code = String(req.query.code ?? "").trim().toUpperCase()
+  const verifier = String(req.query.verifier ?? "")
+  if (!code || !verifier) return res.status(400).json({ error: "code and verifier are required" })
+
+  const row = await prisma.qrLogin.findUnique({ where: { code } })
+  if (!row || row.verifierHash !== hashQrVerifier(verifier)) return res.status(404).json({ error: "unknown sign-in code" })
+
+  if (row.expiresAt.getTime() < Date.now()) {
+    if (row.status === "PENDING" || row.status === "APPROVED") {
+      await prisma.qrLogin.update({ where: { id: row.id }, data: { status: "EXPIRED" } }).catch(() => {})
+    }
+    return res.json({ status: "EXPIRED" })
+  }
+  if (row.status === "PENDING") return res.json({ status: "PENDING" })
+  if (row.status !== "APPROVED" || !row.userId) return res.json({ status: row.status })
+
+  const user = await prisma.user.findUnique({ where: { id: row.userId }, select: SESSION_USER_SELECT })
+  if (!user) return res.json({ status: "EXPIRED" })
+
+  const session = await createSession(prisma, user.id, clientMetaFromRequest(req))
+  await prisma.qrLogin.update({
+    where: { id: row.id },
+    data: { status: "CONSUMED", consumedAt: new Date() },
+  }).catch(() => {})
+  res.json({ status: "CONSUMED", token: session.token, user })
 })
 
 // ---------------------------------------------------------------------------
@@ -3339,6 +3442,35 @@ app.get("/me/reports", requireAuth, async (req: Request, res: Response) => {
     }
   }))
   res.json(items)
+})
+
+// GET /live — active live rooms from people you follow plus your own. The
+// media path is peer-to-peer; this endpoint only advertises the room and the
+// in-memory viewer count.
+app.get("/live", requireAuth, async (req: Request, res: Response) => {
+  const me = req.user!.id
+  const follows = await prisma.follow.findMany({ where: { followerId: me }, select: { followedId: true } })
+  const hostIds = [me, ...follows.map((f) => f.followedId)]
+  const rows = await prisma.liveStream.findMany({
+    where: { status: "LIVE", hostId: { in: hostIds } },
+    orderBy: { startedAt: "desc" },
+    select: {
+      id: true, title: true, startedAt: true,
+      host: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true } },
+    },
+  })
+  const counts = getLiveViewerCounts()
+  res.json(rows.map((row) => ({ ...row, viewerCount: counts[row.id] ?? 0 })))
+})
+
+// GET /me/live — the signed-in user's live history.
+app.get("/me/live", requireAuth, async (req: Request, res: Response) => {
+  const rows = await prisma.liveStream.findMany({
+    where: { hostId: req.user!.id },
+    orderBy: { startedAt: "desc" },
+    take: 20,
+  })
+  res.json(rows)
 })
 
 // ---------------------------------------------------------------------------

@@ -1,16 +1,16 @@
 {
-  "version": "1.2.14",
+  "version": "1.2.15",
   "built": "2026-12-05",
   "android": {
-    "file": "sprkl-android-v1.2.14.apk",
+    "file": "sprkl-android-v1.2.15.apk",
     "latest": "sprkl-android-latest.apk",
-    "size": 9854118,
-    "version": "1.2.14"
+    "size": 10225319,
+    "version": "1.2.15"
   },
   "ios": {
-    "file": "sprkl-ios-v1.2.14.ipa",
+    "file": "sprkl-ios-v1.2.15.ipa",
     "latest": "sprkl-ios-latest.ipa",
-    "size": 3606879,
-    "version": "1.2.14"
+    "size": 3660210,
+    "version": "1.2.15"
   }
 }

@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.15",
+    date: "2026-12-05",
+    title: "Live rooms and QR sign-in",
+    items: [
+      "Live: go live to the people who follow you, watch from the Live hub, chat in real time, and see the viewer count.",
+      "Live rooms are host-only WebRTC and small by design. Camera and mic stay on the host; viewers are receive-only.",
+      "Sign in on a new device with a QR: the signed-out device shows a code, and a phone that’s already signed in approves it from Settings → Security.",
+      "Feedprint sharing now shows a fingerprint-styled QR code, and the feedprint sheet has a scanner for opening a friend’s code.",
+      "QR sign-in codes are single-use and expire after two minutes; the desktop keeps a separate verifier so a photo of the code can’t mint a session.",
+    ],
+  },
+  {
     version: "1.2.14",
     date: "2026-12-05",
     title: "Care Centre and creator analytics",

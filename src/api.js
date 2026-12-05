@@ -67,6 +67,23 @@ export async function verifyTwoFactor(code) {
   return result.user;
 }
 
+// --- Device-to-device QR sign-in ---
+
+export function startQrLogin() {
+  return request("/auth/qr/start", { method: "POST" });
+}
+
+export function getQrLoginStatus(code, verifier) {
+  return request(`/auth/qr/status?code=${encodeURIComponent(code)}&verifier=${encodeURIComponent(verifier)}`);
+}
+
+export function approveQrLogin(code) {
+  return request("/auth/qr/approve", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
 export async function logout() {
   try {
     await request("/auth/logout", { method: "POST" });
@@ -110,6 +127,16 @@ export function getCircleAnalytics(pulseId) {
 // the device; the server stores only aggregate-friendly fields.
 export function getMyAnalytics(days = 30) {
   return request(`/me/analytics?days=${days}`);
+}
+
+// Live rooms. Media is peer-to-peer over the DM socket's signalling relay;
+// these endpoints only advertise active rooms and history.
+export function getLiveRooms() {
+  return request("/live");
+}
+
+export function getMyLiveHistory() {
+  return request("/me/live");
 }
 
 export function recordPulseView(pulseId, { country, localHour } = {}) {

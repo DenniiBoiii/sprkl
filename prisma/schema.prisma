@@ -168,6 +168,8 @@ model User {
   commentLikes CommentLike[]
   storyViews StoryView[]
   pulseViews PulseView[] @relation("ViewedPulses")
+  liveStreams LiveStream[] @relation("HostedLives")
+  qrLogins QrLogin[] @relation("QrLogins")
 
   sessions Session[]
 
@@ -316,6 +318,40 @@ model Pulse {
   storyViews   StoryView[]
   pulseViews   PulseView[]
   Notification Notification[]
+}
+
+// Device-to-device QR sign-in. The desktop keeps the verifier secret and only
+// the short code travels in the QR. A logged-in phone approves the code; the
+// desktop polls with code + verifier and receives a real session exactly once.
+model QrLogin {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  verifierHash String
+  status       String   @default("PENDING") // PENDING | APPROVED | CONSUMED | EXPIRED
+  userId       String?
+  user         User?    @relation("QrLogins", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  approvedAt   DateTime?
+  consumedAt   DateTime?
+  requester    String?
+  approver     String?
+}
+
+// A host-only live room. The media path is a WebRTC star: the host publishes
+// one stream and sends a peer connection to each viewer; viewers never publish.
+// Rows are a lightweight history so a host can see their past lives and peak
+// audience. The live room itself is in-memory (see server/dm.ts).
+model LiveStream {
+  id          String   @id
+  hostId      String
+  host        User     @relation("HostedLives", fields: [hostId], references: [id], onDelete: Cascade)
+  title       String
+  status      String   @default("LIVE") // LIVE | ENDED
+  startedAt   DateTime @default(now())
+  endedAt     DateTime?
+  peakViewers Int      @default(0)
+  totalJoins  Int      @default(0)
 }
 
 // One row per person per pulse. Deliberately first-party and small: country is
