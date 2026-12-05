@@ -788,7 +788,7 @@ app.get("/users/:id", optionalAuth, async (req: Request, res: Response) => {
       frame: true, banner: true, bannerUrl: true,
       bannerFocus: true, bannerFocusX: true, bannerZoom: true,
       suspendedUntil: true, suspensionReason: true, verifiedAt: true, stampCode: true,
-      lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true,
+      lastSeenAt: true, showOnlineStatus: true, lastSeenVisibility: true, searchableFollowLists: true,
       anthemTrackId: true, anthemTitle: true, anthemArtist: true, anthemArtwork: true, anthemPreview: true, anthemAddedAt: true,
     },
   })
@@ -1636,7 +1636,7 @@ const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/
 // the topic-mute Save button and the instant-apply theme picker can both
 // call this without stomping on fields the other one owns.
 app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
-  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications } = req.body ?? {}
+  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, searchableFollowLists, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications } = req.body ?? {}
   const data: Record<string, unknown> = {}
 
   if (mutedTopics !== undefined) {
@@ -1708,6 +1708,13 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: "lastSeenVisibility must be NOW, RECENT, or HIDDEN" })
     }
     data.lastSeenVisibility = lastSeenVisibility
+  }
+
+  if (searchableFollowLists !== undefined) {
+    if (typeof searchableFollowLists !== "boolean") {
+      return res.status(400).json({ error: "searchableFollowLists must be a boolean" })
+    }
+    data.searchableFollowLists = searchableFollowLists
   }
 
   // Push notification preferences. Only the known kinds are accepted; the
@@ -1805,7 +1812,7 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
   const updated = await prisma.user.update({
     where: { id: req.user!.id },
     data,
-    select: { mutedTopics: true, themeGlint1: true, themeGlint2: true, feedMode: true, feedOrder: true, hideEngagementCounts: true, isPrivate: true, showOnlineStatus: true, lastSeenVisibility: true, notificationPrefs: true, pollIntervalSeconds: true, fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, bannerFocus: true, bannerFocusX: true, bannerZoom: true, emailNotifications: true },
+    select: { mutedTopics: true, themeGlint1: true, themeGlint2: true, feedMode: true, feedOrder: true, hideEngagementCounts: true, isPrivate: true, showOnlineStatus: true, lastSeenVisibility: true, searchableFollowLists: true, notificationPrefs: true, pollIntervalSeconds: true, fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, bannerFocus: true, bannerFocusX: true, bannerZoom: true, emailNotifications: true },
   })
 
   res.json(updated)

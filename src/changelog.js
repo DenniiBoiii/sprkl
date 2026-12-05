@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.6",
+    date: "2026-12-05",
+    title: "Searchable follower lists and reliable avatars",
+    items: [
+      "Followers and following lists can be searched by name or username when the profile owner allows it.",
+      "New Privacy setting: searchable follower lists. Owners can always search their own lists.",
+      "Fixed missing and broken profile photos across the app. A failed image now falls back to the gradient and person icon instead of an empty box.",
+      "Follower and following lists now show real profile photos, with the same fallback.",
+    ],
+  },
+  {
     version: "1.2.5",
     date: "2026-12-05",
     title: "Password recovery that works without an email",

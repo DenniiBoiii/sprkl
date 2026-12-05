@@ -46,7 +46,7 @@ export const SESSION_USER_SELECT = {
   email: true, emailVerifiedAt: true, emailNotifications: true,
   mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true,
   feedMode: true, hideEngagementCounts: true, isPrivate: true,
-  showOnlineStatus: true, lastSeenVisibility: true,
+  showOnlineStatus: true, lastSeenVisibility: true, searchableFollowLists: true,
   notificationPrefs: true, pollIntervalSeconds: true,
   fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, feedOrder: true,
   suspendedUntil: true, suspensionReason: true,
@@ -75,6 +75,7 @@ type SessionUser = {
   isPrivate: boolean
   showOnlineStatus: boolean
   lastSeenVisibility: string
+  searchableFollowLists: boolean
   notificationPrefs: unknown
   pollIntervalSeconds: number | null
   fontDisplay: string | null

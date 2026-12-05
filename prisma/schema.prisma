@@ -115,6 +115,9 @@ model User {
   lastSeenAt        DateTime?
   showOnlineStatus  Boolean @default(true)
   lastSeenVisibility String @default("RECENT")
+  // Whether other people can filter this profile's follower/following lists
+  // with the search box. Owners can always search their own lists.
+  searchableFollowLists Boolean @default(true)
 
   // Verification — the lil checkmark. Granted/revoked by an ADMIN from the
   // owner console; verifiedBy records which admin granted it (accountability).

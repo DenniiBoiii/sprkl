@@ -1979,7 +1979,7 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
             <span className={`story-ring ${u.watched ? "story-ring--watched" : "story-ring--live"}`}>
               <span className="story-ring__gap">
                 <span className="block w-full h-full rounded-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${u.gradient[0]}, ${u.gradient[1]})` }}>
-                  {u.avatarUrl && <img src={avatarSrc(u.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                  {avatarSrc(u.avatarUrl) && <img src={avatarSrc(u.avatarUrl)} alt="" className="w-full h-full object-cover" />}
                 </span>
               </span>
             </span>
@@ -4587,7 +4587,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
   const renderComment = (c, isReply = false) => (
     <div key={c.id} id={`comment-${c.id}`} data-comment-id={c.id} className={`flex items-start gap-3 py-2.5 ${isReply ? "ml-10" : ""}`}>
       <div className={`${isReply ? "w-7 h-7" : "w-9 h-9"} rounded-full flex-shrink-0 overflow-hidden`} style={{ background: `linear-gradient(135deg, ${gradientFor(c.user.id)[0]}, ${gradientFor(c.user.id)[1]})` }}>
-        {c.user.avatarUrl && <img src={avatarSrc(c.user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+        {avatarSrc(c.user.avatarUrl) && <img src={avatarSrc(c.user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
@@ -4730,6 +4730,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   const [isPrivate, setIsPrivate] = useState(currentUser.isPrivate ?? false);
   const [showOnlineStatus, setShowOnlineStatus] = useState(currentUser.showOnlineStatus !== false);
   const [lastSeenVisibility, setLastSeenVisibility] = useState(currentUser.lastSeenVisibility ?? "RECENT");
+  const [searchableFollowLists, setSearchableFollowLists] = useState(currentUser.searchableFollowLists !== false);
   const [notificationPrefs, setNotificationPrefs] = useState(() => ({
     follows: true,
     likes: true,
@@ -4875,6 +4876,18 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
     }
   };
 
+  const toggleSearchableFollowLists = async () => {
+    const next = !searchableFollowLists;
+    setSearchableFollowLists(next);
+    try {
+      await api.updateSettings({ searchableFollowLists: next });
+      onSettingsChange({ searchableFollowLists: next });
+    } catch (err) {
+      console.error("Failed to save follower list search setting:", err);
+      setSearchableFollowLists(!next);
+    }
+  };
+
   const savePollInterval = async (value) => {
     const next = value === "" || value === null ? null : Math.max(5, Math.min(120, Number(value)));
     setPollIntervalSeconds(next ?? "");
@@ -4995,7 +5008,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
       case "feed":
         return renderFeedSubPage({ feedMode, feedOrder, hideEngagementCounts, muted, setFeedMode, setFeedOrder, setHideEngagementCounts, setSaved, toggle });
       case "privacy":
-        return renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes, showOnlineStatus, toggleOnlineStatus, lastSeenVisibility, chooseLastSeen });
+        return renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes, showOnlineStatus, toggleOnlineStatus, lastSeenVisibility, chooseLastSeen, searchableFollowLists, toggleSearchableFollowLists });
       case "notifications":
         return renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref, pollIntervalSeconds, globalPollInterval: appConfig?.pollIntervalSeconds ?? 20, savePollInterval, hapticsOn, emailDraft, setEmailDraft, emailBusy, emailMessage, emailError, saveEmail, resendEmail, clearEmail, emailNotifications, toggleEmailNotifications, emailVerified: Boolean(currentUser.emailVerifiedAt), savedEmail: currentUser.email ?? null, mailConfigured: appConfig?.mailConfigured !== false, onToggleHaptics: () => {
           const next = !hapticsOn;
@@ -6068,7 +6081,7 @@ function renderNotificationsSubPage({ notificationPrefs, toggleNotificationPref,
   );
 }
 
-function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes, showOnlineStatus, toggleOnlineStatus, lastSeenVisibility, chooseLastSeen }) {
+function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSaved, onOpenFollowRequests, onOpenBlocksMutes, showOnlineStatus, toggleOnlineStatus, lastSeenVisibility, chooseLastSeen, searchableFollowLists, toggleSearchableFollowLists }) {
   return (
     <>
       <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
@@ -6146,6 +6159,28 @@ function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSav
           </button>
         ))}
       </div>
+
+      <div className="flex items-center gap-2 mb-1 pt-4 border-t" style={{ borderColor: "var(--hairline)" }}>
+        <Search size={14} style={{ color: "var(--text-muted)" }} />
+        <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Follower lists</p>
+      </div>
+      <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
+        Let people search your followers and following lists by name or username. You can always search your own lists.
+      </p>
+      <button
+        onClick={toggleSearchableFollowLists}
+        aria-pressed={searchableFollowLists}
+        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-4"
+        style={{ background: "var(--surface)" }}
+      >
+        <span className="flex-1 min-w-0">
+          <span className="font-body text-[12px] font-semibold block" style={{ color: "var(--text-primary)" }}>Searchable follower lists</span>
+          <span className="font-body text-[12px] block mt-0.5" style={{ color: "var(--text-muted)" }}>{searchableFollowLists ? "Search is available on your lists" : "Search is hidden on your lists"}</span>
+        </span>
+        <div className="w-9 h-5 rounded-full flex items-center px-0.5 flex-shrink-0 ml-3" style={{ background: searchableFollowLists ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "rgba(255,255,255,0.12)", justifyContent: searchableFollowLists ? "flex-end" : "flex-start" }}>
+          <div className="w-4 h-4 rounded-full" style={{ background: "var(--void)" }} />
+        </div>
+      </button>
     </>
   );
 }
@@ -12123,6 +12158,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
           type={listSheet.type}
           userId={currentUser.id}
           currentUserId={currentUser.id}
+          searchable
           onClose={() => setListSheet(null)}
           onFollowChange={() => api.getUserProfile(currentUser.id).then(setStats).catch(() => {})}
           onOpenProfile={onOpenUser}
@@ -12601,9 +12637,16 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
 
 // A bottom-sheet list of a profile's followers or following, with follow
 // buttons, opened from the profile's follower/following counts.
-function UserListSheet({ title, type, userId, currentUserId, onClose, onFollowChange, onOpenProfile }) {
+function UserListSheet({ title, type, userId, currentUserId, searchable = true, onClose, onFollowChange, onOpenProfile }) {
   const [users, setUsers] = useState(null);
   const [pending, setPending] = useState({});
+  const [query, setQuery] = useState("");
+  const canSearch = searchable || userId === currentUserId;
+  const filteredUsers = (users ?? []).filter((u) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return u.username.toLowerCase().includes(q) || (u.displayName ?? "").toLowerCase().includes(q);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -12644,6 +12687,23 @@ function UserListSheet({ title, type, userId, currentUserId, onClose, onFollowCh
           <button onClick={onClose} aria-label="Close" className="icon-button" style={{ width: 40, height: 40 }}><X size={20} style={{ color: "var(--text-primary)" }} /></button>
         </div>
 
+        {canSearch && (
+          <div className="px-4 pb-2">
+            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-full" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+              <Search size={15} style={{ color: "var(--text-muted)" }} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Search ${type}`}
+                aria-label={`Search ${type}`}
+                className="flex-1 min-w-0 bg-transparent outline-none font-body text-[13px]"
+                style={{ color: "var(--text-primary)" }}
+              />
+              {query && <button onClick={() => setQuery("")} aria-label="Clear search" className="press"><X size={14} style={{ color: "var(--text-muted)" }} /></button>}
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 min-h-0 overflow-y-auto sheet-scroll px-2 pb-6">
           {users === null && <p className="font-body text-xs px-4 py-6" style={{ color: "var(--text-muted)" }}>Loading…</p>}
           {users !== null && users.length === 0 && (
@@ -12651,14 +12711,29 @@ function UserListSheet({ title, type, userId, currentUserId, onClose, onFollowCh
               {type === "followers" ? "No followers yet." : "Not following anyone yet."}
             </p>
           )}
-          {users !== null && users.map((u) => (
+          {users !== null && users.length > 0 && filteredUsers.length === 0 && (
+            <p className="font-body text-xs px-4 py-6" style={{ color: "var(--text-muted)" }}>
+              No matches for “{query.trim()}”.
+            </p>
+          )}
+          {filteredUsers.map((u) => (
             <div key={u.id} className="list-row">
               <button
                 onClick={() => onOpenProfile?.(u.id)}
                 className="flex items-center gap-3 flex-1 min-w-0 text-left"
                 aria-label={`View @${u.username}'s profile`}
               >
-                <span className="w-11 h-11 rounded-full flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(u.id)[0]}, ${gradientFor(u.id)[1]})` }} />
+                <span className="relative w-11 h-11 rounded-full flex-shrink-0 overflow-hidden flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${gradientFor(u.id)[0]}, ${gradientFor(u.id)[1]})` }}>
+                  <User size={18} style={{ color: "var(--void)" }} />
+                  {avatarSrc(u.avatarUrl) && (
+                    <img
+                      src={avatarSrc(u.avatarUrl)}
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-cover"
+                      onError={(e) => { e.currentTarget.style.display = "none"; }}
+                    />
+                  )}
+                </span>
                 <span className="min-w-0">
                   <span className="font-body text-[13px] font-semibold truncate block" style={{ color: "var(--text-primary)" }}>@{u.username}{u.verifiedAt && <VerifiedBadge size={12} />}</span>
                   <span className="font-body text-[12px] truncate block" style={{ color: "var(--text-muted)" }}>{u.displayName || ""}</span>
@@ -13009,6 +13084,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
           type={listSheet.type}
           userId={profile.id}
           currentUserId={currentUserId}
+          searchable={profile.searchableFollowLists !== false}
           onClose={() => setListSheet(null)}
           onFollowChange={onFollowChange}
           onOpenProfile={(id) => { setListSheet(null); onOpenProfile?.(id); }}
@@ -13770,6 +13846,18 @@ export default function GlintPrototype() {
     api.getConfig()
       .then((config) => setAppConfig({ ...config, pollIntervalSeconds: config?.pollIntervalSeconds ?? 20 }))
       .catch(() => {});
+  }, []);
+
+  // A broken avatar or media URL should reveal the gradient/icon fallback
+  // behind it, never a browser broken-image glyph. This catches every image in
+  // the app, including lists added later.
+  useEffect(() => {
+    const hideBrokenImage = (event) => {
+      const target = event.target;
+      if (target?.tagName === "IMG") target.style.visibility = "hidden";
+    };
+    window.addEventListener("error", hideBrokenImage, true);
+    return () => window.removeEventListener("error", hideBrokenImage, true);
   }, []);
 
   // If someone leaves the app open across the 24-hour ignore window, re-render
