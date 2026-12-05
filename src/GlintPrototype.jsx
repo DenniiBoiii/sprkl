@@ -16840,9 +16840,15 @@ export default function GlintPrototype() {
                         activeFeedprint={activeFeedprint}
                         onClearFeedprint={clearFeedprintLens}
                       />
-                      {activePulse && currentUser && activePulse.userId !== currentUser.id && (
+                      {activePulse && currentUser && (
                         <button
-                          onClick={() => setReportSheet({ resource: "Pulse", resourceId: activePulse.id })}
+                          onClick={() => {
+                            if (activePulse.userId === currentUser.id) {
+                              toast("You can’t report your own post");
+                              return;
+                            }
+                            setReportSheet({ resource: "Pulse", resourceId: activePulse.id });
+                          }}
                           aria-label="Report"
                           className="press absolute right-3 z-20"
                           style={{ top: activeFeedprint ? "calc(env(safe-area-inset-top) + 118px)" : "72px" }}

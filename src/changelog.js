@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.18",
+    date: "2026-12-05",
+    title: "The report flag stays put",
+    items: [
+      "The report flag now stays in the same top-right spot on every post, including after a swipe.",
+      "On your own post it explains that you can’t report yourself instead of silently disappearing.",
+    ],
+  },
+  {
     version: "1.2.17",
     date: "2026-12-05",
     title: "A shorter Settings, a fuller Care Centre",
