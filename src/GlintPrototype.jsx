@@ -3989,6 +3989,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
   const [viewerCount, setViewerCount] = useState(0);
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(true);
+  const [facing, setFacing] = useState("user");
+  const [dual, setDual] = useState(false);
+  const dualRef = useRef(null);
+  const [mediaEpoch, setMediaEpoch] = useState(0);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -3997,6 +4001,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
   const liveIdRef = useRef(null);
   const roleRef = useRef(null); // host | viewer
   const autoStartedRef = useRef(false);
+  const hostOfferRef = useRef(null);
+  const hiddenAtRef = useRef(0);
   const chatEndRef = useRef(null);
 
   const loadRooms = useCallback(() => {
@@ -4026,7 +4032,20 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
     }
   }, [mode, status]);
 
+  const awaitlessStopDual = (sources) => {
+    try { cancelAnimationFrame(sources.raf); } catch { /* noop */ }
+    sources.primary?.getTracks().forEach((track) => track.stop());
+    sources.secondary?.getTracks().forEach((track) => track.stop());
+    sources.composed?.getVideoTracks().forEach((track) => track.stop());
+  };
+
   const teardown = useCallback((notify = true) => {
+    const dualSources = dualRef.current;
+    if (dualSources) {
+      awaitlessStopDual(dualSources);
+      dualRef.current = null;
+      setDual(false);
+    }
     const liveId = liveIdRef.current;
     if (notify && liveId) {
       dm.signal({ kind: roleRef.current === "host" ? "live-end" : "live-leave", liveId });
@@ -4092,14 +4111,19 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
       setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
     };
 
+    const offerHostToViewer = async (viewerId) => {
+      const pc = createHostPeer(viewerId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      dm.signal({ kind: "live-offer", liveId: liveIdRef.current, to: viewerId, sdp: pc.localDescription });
+    };
+    hostOfferRef.current = offerHostToViewer;
+
     const onViewerJoined = async (m) => {
       if (!owns(m) || roleRef.current !== "host") return;
       setViewerCount(m.viewerCount ?? 0);
       try {
-        const pc = createHostPeer(m.viewer.id);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        dm.signal({ kind: "live-offer", liveId: liveIdRef.current, to: m.viewer.id, sdp: pc.localDescription });
+        await offerHostToViewer(m.viewer.id);
       } catch {
         setError("Couldn’t connect a viewer");
       }
@@ -4111,6 +4135,11 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
     const onOffer = async (m) => {
       if (!owns(m) || roleRef.current !== "viewer") return;
       try {
+        const existing = pcsRef.current.get(m.from);
+        if (existing) {
+          try { existing.close(); } catch { /* noop */ }
+          pcsRef.current.delete(m.from);
+        }
         const pc = createViewerPeer(m.from);
         await pc.setRemoteDescription(m.sdp);
         for (const candidate of pendingIceRef.current.get(m.from) ?? []) {
@@ -4208,8 +4237,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
     setStatus("connecting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: "user" } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: facing } });
       localStreamRef.current = stream;
+      setMediaEpoch((n) => n + 1);
       setMuted(false);
       setCameraOn(true);
       const liveId = crypto.randomUUID ? crypto.randomUUID() : `live-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -4227,6 +4257,225 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
       setMode("list");
     }
   };
+
+  // Reacquire the host camera after a call, lock screen, or app switch. The
+  // OS can mute or end the camera track without ending the live socket; a new
+  // track is pushed into every existing viewer peer with replaceTrack, so the
+  // room keeps its audience instead of going black.
+  const resumeHostMedia = useCallback(async () => {
+    if (roleRef.current !== "host" || !liveIdRef.current) return;
+    if (dualRef.current) {
+      awaitlessStopDual(dualRef.current);
+      dualRef.current = null;
+      setDual(false);
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: facing } });
+      const old = localStreamRef.current;
+      localStreamRef.current = stream;
+      setMediaEpoch((n) => n + 1);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      const videoTrack = stream.getVideoTracks()[0];
+      const audioTrack = stream.getAudioTracks()[0];
+      for (const [viewerId, pc] of [...pcsRef.current.entries()]) {
+        if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
+          try { pc.close(); } catch { /* noop */ }
+          pcsRef.current.delete(viewerId);
+          try { await hostOfferRef.current?.(viewerId); } catch { /* viewer may have left */ }
+          continue;
+        }
+        for (const sender of pc.getSenders()) {
+          if (sender.track?.kind === "video") await sender.replaceTrack(videoTrack).catch(() => {});
+          else if (sender.track?.kind === "audio") await sender.replaceTrack(audioTrack).catch(() => {});
+        }
+      }
+      old?.getTracks().forEach((track) => track.stop());
+      setStatus("live");
+      setError(null);
+    } catch {
+      setError("Camera paused. Tap Resume live to reconnect.");
+      setStatus("reconnecting");
+    }
+  }, [facing]);
+
+  const stopDualCamera = useCallback(() => {
+    const sources = dualRef.current;
+    if (!sources) return;
+    dualRef.current = null;
+    setDual(false);
+    awaitlessStopDual(sources);
+  }, []);
+
+  const toggleDualCamera = async () => {
+    if (roleRef.current !== "host" || !liveIdRef.current) return;
+    if (dualRef.current) {
+      stopDualCamera();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: facing } });
+        const old = localStreamRef.current;
+        localStreamRef.current = stream;
+        setMediaEpoch((n) => n + 1);
+        if (localVideoRef.current) { localVideoRef.current.srcObject = stream; localVideoRef.current.play?.().catch(() => {}); }
+        for (const pc of pcsRef.current.values()) {
+          for (const sender of pc.getSenders()) {
+            if (sender.track?.kind === "video") await sender.replaceTrack(stream.getVideoTracks()[0]).catch(() => {});
+            else if (sender.track?.kind === "audio") await sender.replaceTrack(stream.getAudioTracks()[0]).catch(() => {});
+          }
+        }
+        old?.getTracks().forEach((track) => track.stop());
+      } catch {
+        toast("Couldn’t restore the camera", { tone: "error" });
+      }
+      return;
+    }
+    try {
+      const firstFacing = facing;
+      const secondFacing = facing === "user" ? "environment" : "user";
+      const primary = await navigator.mediaDevices.getUserMedia({ video: { facingMode: firstFacing }, audio: false });
+      const secondary = await navigator.mediaDevices.getUserMedia({ video: { facingMode: secondFacing }, audio: false });
+      const canvas = document.createElement("canvas");
+      canvas.width = 720;
+      canvas.height = 1280;
+      const ctx = canvas.getContext("2d");
+      const v1 = document.createElement("video");
+      v1.srcObject = primary; v1.muted = true; v1.playsInline = true;
+      const v2 = document.createElement("video");
+      v2.srcObject = secondary; v2.muted = true; v2.playsInline = true;
+      await v1.play().catch(() => {});
+      await v2.play().catch(() => {});
+      const composed = canvas.captureStream(24);
+      localStreamRef.current?.getAudioTracks().forEach((track) => composed.addTrack(track));
+      let raf = 0;
+      const draw = () => {
+        ctx.fillStyle = "#050807";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (v1.videoWidth) ctx.drawImage(v1, 0, 0, canvas.width, canvas.height);
+        const pw = Math.round(canvas.width * 0.28);
+        const ph = Math.round(pw * 1.25);
+        const px = canvas.width - pw - 18;
+        const py = canvas.height - ph - 18;
+        ctx.save();
+        ctx.fillStyle = "#050807";
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(px, py, pw, ph);
+        ctx.beginPath();
+        ctx.rect(px, py, pw, ph);
+        ctx.clip();
+        if (v2.videoWidth) ctx.drawImage(v2, px, py, pw, ph);
+        ctx.restore();
+        raf = requestAnimationFrame(draw);
+      };
+      draw();
+      const newTrack = composed.getVideoTracks()[0];
+      for (const pc of pcsRef.current.values()) {
+        const sender = pc.getSenders().find((item) => item.track?.kind === "video");
+        if (sender) await sender.replaceTrack(newTrack).catch(() => {});
+      }
+      localStreamRef.current = composed;
+      setMediaEpoch((n) => n + 1);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = composed;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      dualRef.current = { primary, secondary, composed, raf, v1, v2 };
+      setDual(true);
+    } catch {
+      toast("This device can’t use both cameras at once", { tone: "error" });
+    }
+  };
+
+  const flipLiveCamera = async () => {
+    if (dualRef.current) stopDualCamera();
+    const next = facing === "user" ? "environment" : "user";
+    if (roleRef.current !== "host" || !liveIdRef.current) { setFacing(next); return; }
+    try {
+      const videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
+      const newTrack = videoStream.getVideoTracks()[0];
+      const old = localStreamRef.current;
+      const combined = new MediaStream([newTrack, ...(old?.getAudioTracks() ?? [])]);
+      localStreamRef.current = combined;
+      setMediaEpoch((n) => n + 1);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = combined;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      for (const pc of pcsRef.current.values()) {
+        const sender = pc.getSenders().find((item) => item.track?.kind === "video");
+        if (sender) await sender.replaceTrack(newTrack).catch(() => {});
+      }
+      old?.getVideoTracks().forEach((track) => track.stop());
+      setFacing(next);
+      setCameraOn(true);
+    } catch {
+      toast("Couldn’t switch cameras", { tone: "error" });
+    }
+  };
+
+  // Foreground/call recovery. A short hide still reacquires so a call that
+  // grabbed the camera doesn't leave a frozen frame behind.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      if (roleRef.current !== "host" || !liveIdRef.current) return;
+      const hiddenFor = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
+      hiddenAtRef.current = 0;
+      const track = localStreamRef.current?.getVideoTracks()[0];
+      if (hiddenFor > 1200 || !track || track.readyState === "ended" || track.muted) {
+        resumeHostMedia();
+      }
+    };
+    const onActive = (isActive) => {
+      if (isActive) onVisibility();
+      else hiddenAtRef.current = Date.now();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    window.addEventListener("pageshow", onVisibility);
+    let removeAppListener = null;
+    if (Capacitor.isNativePlatform()) {
+      NativeApp.addListener("appStateChange", ({ isActive }) => onActive(isActive))
+        .then((handle) => { removeAppListener = () => handle.remove(); })
+        .catch(() => {});
+    }
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+      window.removeEventListener("pageshow", onVisibility);
+      removeAppListener?.();
+    };
+  }, [resumeHostMedia]);
+
+  // If another app (a phone call, the in-app call sheet, the camera app) takes
+  // the camera, the track mutes or ends without the page going hidden. Watch
+  // the active host track and try to take it back once the other user is gone.
+  useEffect(() => {
+    if (roleRef.current !== "host" || !liveIdRef.current) return undefined;
+    const track = localStreamRef.current?.getVideoTracks?.()[0];
+    if (!track) return undefined;
+    let timer = null;
+    const onInterrupted = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        resumeHostMedia();
+      }, 900);
+    };
+    track.addEventListener("mute", onInterrupted);
+    track.addEventListener("ended", onInterrupted);
+    return () => {
+      if (timer) clearTimeout(timer);
+      track.removeEventListener("mute", onInterrupted);
+      track.removeEventListener("ended", onInterrupted);
+    };
+  }, [mediaEpoch, resumeHostMedia]);
 
   // The camera's Live tab hands off an already-titled setup, so the hub goes
   // straight into the host view instead of asking for the title again.
@@ -4344,6 +4593,25 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
       <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "#050807" }}>
         {header}
         <div className="relative flex-1 min-h-0">
+          {isHost && status === "reconnecting" && (
+            <button
+              onClick={resumeHostMedia}
+              className="absolute left-1/2 top-3 -translate-x-1/2 z-10 flex items-center gap-2 px-3.5 py-2 rounded-full press"
+              style={{ background: "rgba(5,8,7,0.82)", border: "1px solid var(--danger)" }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--danger)" }} />
+              <span className="font-body text-[12px] font-semibold" style={{ color: "#fff" }}>Camera paused — tap to resume</span>
+            </button>
+          )}
+          {isHost && status === "ended" && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-8 text-center" style={{ background: "rgba(5,8,7,0.88)" }}>
+              <p className="font-display text-[20px] font-bold" style={{ color: "#fff" }}>Your live ended</p>
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>The connection dropped while the app was in the background. Start a new live when you’re ready.</p>
+              <button onClick={() => resetTo("list")} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold" style={{ background: "var(--gradient)", color: "var(--void)" }}>
+                Back to Live centre
+              </button>
+            </div>
+          )}
           {isHost ? (
             <video ref={localVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
           ) : (
@@ -4382,6 +4650,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
               <div className="flex items-center justify-center gap-2.5">
                 <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
                   {muted ? <MicOff size={18} /> : <Mic size={18} />}
+                </button>
+                <button onClick={flipLiveCamera} aria-label="Flip camera" className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                  <SwitchCamera size={18} />
+                </button>
+                <button onClick={toggleDualCamera} aria-label={dual ? "Use one camera" : "Use both cameras"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: dual ? "var(--accent-soft)" : "rgba(8,11,10,0.72)", border: dual ? "1px solid var(--glint-1)" : "1px solid var(--hairline)", color: dual ? "var(--glint-1)" : "var(--text-primary)" }}>
+                  <Camera size={18} />
                 </button>
                 <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
                   {cameraOn ? <Video size={18} /> : <VideoOff size={18} />}
@@ -9753,6 +10027,13 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
             </div>
 
             <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => (shootKind === "photo" ? photoRef.current?.click() : fileRef.current?.click())}
+                aria-label="Open photo library"
+                className="cam-action"
+              >
+                <Images size={19} />
+              </button>
               {torchAvailable && (
                 <button
                   onClick={toggleTorch}
@@ -9782,6 +10063,26 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
       {softNotice && (
         <div className="relative mx-auto mb-3 px-4 py-2 rounded-full w-fit" style={{ background: "rgba(13,20,16,0.85)", border: "1px solid var(--hairline-strong)" }}>
           <p className="font-body text-[12px]" style={{ color: "var(--text-primary)" }}>{softNotice}</p>
+        </div>
+      )}
+
+      {status === "starting" && !problem && mode !== "live" && (
+        <div className="relative mx-6 mb-8 rounded-2xl p-4 text-center" style={{ background: "rgba(0,0,0,0.72)" }}>
+          <p className="font-display text-sm font-bold mb-1" style={{ color: "#fff" }}>Starting camera…</p>
+          <p className="font-body text-[12px] mb-3" style={{ color: "rgba(255,255,255,0.7)" }}>
+            If the camera doesn’t start, you can still upload from your library.
+          </p>
+          <div className="flex items-center justify-center gap-2">
+            <button onClick={() => fileRef.current?.click()} className="press font-body text-[12px] font-semibold px-4 py-2 rounded-full" style={{ color: "#fff", background: "rgba(255,255,255,0.16)" }}>
+              Upload video
+            </button>
+            <button onClick={() => photoRef.current?.click()} className="press font-body text-[12px] font-semibold px-4 py-2 rounded-full" style={{ color: "var(--void)", background: "#fff" }}>
+              Upload photo
+            </button>
+          </div>
+          <button onClick={() => setAttempt((a) => a + 1)} className="press mt-2 font-body text-[11px] font-semibold" style={{ color: "rgba(255,255,255,0.7)" }}>
+            Try the camera again
+          </button>
         </div>
       )}
 

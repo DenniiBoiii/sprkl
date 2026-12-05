@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.19",
+    date: "2026-12-06",
+    title: "Camera recovery and a camera you can flip",
+    items: [
+      "If the camera is slow or stuck starting, the recorder now shows Upload video and Upload photo immediately instead of hiding the controls.",
+      "Added a library button to the camera top bar and a Try the camera again action.",
+      "Live hosts can flip between the front and back camera during a live.",
+      "Live hosts can try both cameras at once as a picture-in-picture composite. Phones that don’t expose both cameras get a clear message.",
+      "A call or a trip out of the app no longer leaves a black live stream: the camera is reacquired, the new track is pushed to every viewer, and a Resume live control appears if it can’t reconnect.",
+      "If the live ends while the app is away, the host gets a clear ended screen instead of a frozen preview.",
+    ],
+  },
+  {
     version: "1.2.18",
     date: "2026-12-05",
     title: "The report flag stays put",
