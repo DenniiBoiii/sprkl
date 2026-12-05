@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.16",
+    date: "2026-12-05",
+    title: "True fingerprint QR codes",
+    items: [
+      "Feedprint and QR sign-in codes now use a real fingerprint treatment: overlapping ridge dashes, circular finder rings, and a four-module quiet zone.",
+      "The in-app scanner now uses ZXing, which reads the ridge design reliably where the previous decoder could not.",
+      "Codes are generated locally, so feedprint links and two-minute sign-in codes stay private and work offline.",
+    ],
+  },
+  {
     version: "1.2.15",
     date: "2026-12-05",
     title: "Live rooms and QR sign-in",

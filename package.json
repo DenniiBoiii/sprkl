@@ -1,7 +1,7 @@
 {
   "name": "sprkl",
   "private": true,
-  "version": "1.2.15",
+  "version": "1.2.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,10 +28,10 @@
     "@prisma/client": "^5.19.0",
     "@tensorflow/tfjs-node": "^4.22.0",
     "@types/nodemailer": "^6.4.24",
+    "@zxing/library": "^0.21.3",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "express": "^4.19.2",
-    "jsqr": "^1.4.0",
     "nodemailer": "^6.10.1",
     "nsfwjs": "^4.3.0",
     "qrcode": "^1.5.4",

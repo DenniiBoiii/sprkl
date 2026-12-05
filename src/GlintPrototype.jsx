@@ -4,7 +4,7 @@ import { App as NativeApp } from "@capacitor/app";
 import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
-import jsQR from "jsqr";
+import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
 import { searchStickers, trendingStickers, isStickerSearchConfigured, giphyStickerUrl } from "./stickerSearch";
 import { COUNTRIES, detectCountryCode, detectViewCountry, getCountry, getResourceLines, saveCareCountry, countryName, FIND_A_HELPLINE_URL, TRANSPARENCY_URL, GUIDELINES_URL, APPEALS_URL } from "./careResources";
@@ -14645,59 +14645,104 @@ function FingerprintQr({ value, size = 210, caption }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    const draw = async () => {
-      const canvas = canvasRef.current;
-      if (!canvas || !value) return;
-      try {
-        await QRCode.toCanvas(canvas, value, {
-          errorCorrectionLevel: "H",
-          margin: 1,
-          width: size,
-          color: { dark: "#0B0F0D", light: "#F3F7EE" },
-        });
-        if (cancelled) return;
-        const ctx = canvas.getContext("2d");
-        const c = size / 2;
-        const r = size * 0.115;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(c, c, r + size * 0.02, 0, Math.PI * 2);
-        ctx.fillStyle = "#F3F7EE";
-        ctx.fill();
-        const arcs = [
-          { radius: r * 0.8, color: "#3FAE88", width: size * 0.017, from: Math.PI * 0.12, to: Math.PI * 1.52 },
-          { radius: r * 0.53, color: "#0B0F0D", width: size * 0.017, from: Math.PI * 0.2, to: Math.PI * 1.6 },
-          { radius: r * 0.27, color: "#C2F277", width: size * 0.015, from: Math.PI * 0.25, to: Math.PI * 1.65 },
-        ];
-        for (const arc of arcs) {
+    const canvas = canvasRef.current;
+    if (!canvas || !value) return;
+    try {
+      // Fingerprint QR, modelled on the ridge treatment used by AriaQR's
+      // fingerprint design (the geometry was measured from a generated SVG,
+      // not copied): a 4-module quiet zone, rounded dashes 1.2 modules wide
+      // that overlap into ridges, a slight twist so the ridges flow rather
+      // than sit on a grid, and circular finder patterns. Error correction is
+      // H, so the stylised finders keep plenty of recovery budget.
+      const qr = QRCode.create(value, { errorCorrectionLevel: "H" });
+      const count = qr.modules.size;
+      const modules = qr.modules.data;
+      const marginModules = 4;
+      const scale = size / (count + marginModules * 2);
+      const margin = marginModules * scale;
+      const centre = size / 2;
+      const dpr = 2;
+
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+      canvas.style.width = `${size}px`;
+      canvas.style.height = `${size}px`;
+
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillRect(0, 0, size, size);
+
+      const finders = [
+        { row: 0, col: 0 },
+        { row: 0, col: count - 7 },
+        { row: count - 7, col: 0 },
+      ];
+      const inFinder = (row, col) => finders.some(
+        (f) => row >= f.row && row < f.row + 7 && col >= f.col && col < f.col + 7
+      );
+
+      const ink = "#1E293B";
+      for (let row = 0; row < count; row += 1) {
+        for (let col = 0; col < count; col += 1) {
+          if (!modules[row * count + col] || inFinder(row, col)) continue;
+          const x = margin + (col + 0.5) * scale;
+          const y = margin + (row + 0.5) * scale;
+          const dx = x - centre;
+          const dy = y - centre;
+          const theta = Math.atan2(dy, dx);
+          const radius = Math.hypot(dx, dy) / scale;
+          const angle = theta + Math.PI / 2 + 0.05 * Math.sin(radius * 0.5 + theta * 0.4);
+          const thickness = scale * (0.62 + 0.045 * Math.sin(radius * 0.9 + theta * 0.7));
+          const width = scale * 1.2;
+          const halfW = width / 2;
+          const halfH = thickness / 2;
+          const corner = halfH;
+
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(angle);
           ctx.beginPath();
-          ctx.arc(c, c, arc.radius, arc.from, arc.to);
-          ctx.strokeStyle = arc.color;
-          ctx.lineWidth = arc.width;
-          ctx.lineCap = "round";
-          ctx.stroke();
+          ctx.moveTo(-halfW + corner, -halfH);
+          ctx.arcTo(halfW, -halfH, halfW, halfH, corner);
+          ctx.arcTo(halfW, halfH, -halfW, halfH, corner);
+          ctx.arcTo(-halfW, halfH, -halfW, -halfH, corner);
+          ctx.arcTo(-halfW, -halfH, halfW, -halfH, corner);
+          ctx.closePath();
+          ctx.fillStyle = ink;
+          ctx.fill();
+          ctx.restore();
         }
-        ctx.beginPath();
-        ctx.arc(c, c, size / 2 - 2, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(63,174,136,0.4)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-        setFailed(false);
-      } catch {
-        if (!cancelled) setFailed(true);
       }
-    };
-    draw();
-    return () => { cancelled = true; };
+
+      // Circular finder patterns: outer ring radius 3 modules with a 1-module
+      // stroke, and a 3-module centre circle. The horizontal cross-section is
+      // the exact 1:1:3:1:1 ratio a decoder scans for.
+      for (const finder of finders) {
+        const cx = margin + (finder.col + 3.5) * scale;
+        const cy = margin + (finder.row + 3.5) * scale;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3 * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = scale;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.5 * scale, 0, Math.PI * 2);
+        ctx.fillStyle = ink;
+        ctx.fill();
+      }
+
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
   }, [value, size]);
 
   if (!value) return null;
   return (
     <div className="flex flex-col items-center">
-      <div className="rounded-2xl p-2" style={{ background: "#F3F7EE", border: "1px solid var(--hairline-strong)" }}>
-        <canvas ref={canvasRef} width={size} height={size} aria-label="QR code" style={{ width: size, height: size, display: failed ? "none" : "block" }} />
+      <div className="rounded-2xl p-2 overflow-hidden" style={{ background: "#F8FAFC", border: "1px solid var(--hairline-strong)" }}>
+        <canvas ref={canvasRef} width={size * 2} height={size * 2} aria-label="QR code" style={{ width: size, height: size, display: failed ? "none" : "block" }} />
       </div>
       {failed && <p className="font-body text-[11px] mt-2" style={{ color: "var(--danger)" }}>Couldn’t draw the QR code.</p>}
       {caption && <p className="font-body text-[11px] mt-2 text-center" style={{ color: "var(--text-muted)" }}>{caption}</p>}
@@ -14736,6 +14781,11 @@ function QrScanner({ onClose, onScan, title = "Scan a code", hint }) {
     let raf = 0;
     let canvas = null;
     let ctx = null;
+    let gray = null;
+    const reader = new MultiFormatReader();
+    const hints = new Map();
+    hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.QR_CODE]);
+    hints.set(DecodeHintType.TRY_HARDER, true);
     const stop = () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -14748,16 +14798,34 @@ function QrScanner({ onClose, onScan, title = "Scan a code", hint }) {
           canvas = document.createElement("canvas");
           ctx = canvas.getContext("2d", { willReadFrequently: true });
         }
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        ctx.drawImage(video, 0, 0);
-        const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const found = jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" });
-        if (found?.data) {
-          cancelled = true;
-          stop();
-          onScanRef.current(found.data);
-          return;
+        // Downscale before decoding; a 640-800px frame is plenty for a QR and
+        // keeps the per-frame grayscale conversion cheap on phones.
+        const ratio = Math.min(1, 800 / video.videoWidth);
+        const width = Math.max(1, Math.round(video.videoWidth * ratio));
+        const height = Math.max(1, Math.round(video.videoHeight * ratio));
+        canvas.width = width;
+        canvas.height = height;
+        ctx.drawImage(video, 0, 0, width, height);
+        const frame = ctx.getImageData(0, 0, width, height);
+        if (!gray || gray.length !== width * height) gray = new Uint8ClampedArray(width * height);
+        for (let i = 0, j = 0; i < frame.data.length; i += 4, j += 1) {
+          gray[j] = (frame.data[i] * 299 + frame.data[i + 1] * 587 + frame.data[i + 2] * 114) / 1000;
+        }
+        try {
+          // ZXing, not jsQR: the fingerprint design's overlapping ridges and
+          // circular finders are valid but jsQR is too strict to read them.
+          const source = new RGBLuminanceSource(gray, width, height);
+          const bitmap = new BinaryBitmap(new HybridBinarizer(source));
+          const result = reader.decode(bitmap, hints);
+          const text = result?.getText?.();
+          if (text) {
+            cancelled = true;
+            stop();
+            onScanRef.current(text);
+            return;
+          }
+        } catch {
+          // NotFoundException on most frames; keep looking.
         }
       }
       raf = requestAnimationFrame(tick);
