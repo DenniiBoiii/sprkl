@@ -13663,11 +13663,11 @@ function UpdateNotice({ currentVersion, latestVersion, updateUrl, onIgnore }) {
           </span>
           <div>
             <p className="font-body text-[10px] font-bold uppercase" style={{ color: "var(--glint-1)", letterSpacing: "0.14em" }}>Active beta</p>
-            <h2 id="update-title" className="font-display text-[19px] font-bold" style={{ color: "var(--text-primary)" }}>New update available</h2>
+            <h2 id="update-title" className="font-display text-[19px] font-bold" style={{ color: "var(--text-primary)" }}>New update is available!</h2>
           </div>
         </div>
         <p className="font-body text-[13px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          This application is in active beta. Version <strong style={{ color: "var(--text-primary)" }}>v{latestVersion}</strong> is ready with the latest features and bug fixes. You are on v{currentVersion}.
+          This application is in active beta. Version <strong style={{ color: "var(--text-primary)" }}>v{latestVersion}</strong> is ready. Please update your application for the latest features and bug fixes. You are on v{currentVersion}.
         </p>
         <div className="flex flex-col gap-2 mt-4">
           {native ? (
@@ -13678,7 +13678,7 @@ function UpdateNotice({ currentVersion, latestVersion, updateUrl, onIgnore }) {
           <button className="chip justify-center" onClick={onIgnore}>Ignore for 24 hours</button>
         </div>
         <p className="font-body text-[11px] mt-3" style={{ color: "var(--text-muted)" }}>
-          Ignoring hides this notice for 24 hours. A newer version will show it again.
+          Tap Update now, or press Ignore to silence this notice for 24 hours. A newer version will show it again.
         </p>
       </div>
     </div>
