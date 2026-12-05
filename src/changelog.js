@@ -4,6 +4,14 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.7",
+    date: "2026-12-05",
+    title: "The new iOS app icon",
+    items: [
+      "The iPhone and iPad app icon now uses the new graphite, glow, and spark mark.",
+    ],
+  },
+  {
     version: "1.2.6",
     date: "2026-12-05",
     title: "Searchable follower lists and reliable avatars",
