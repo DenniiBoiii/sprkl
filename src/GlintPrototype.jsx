@@ -12,6 +12,7 @@ import { activeServer, markConnected, saveCustomServer, isConnected, clearConnec
 import { initPush } from "./push";
 import { isNativeApp, isMobileDevice } from "./device";
 import { APP_VERSION, compareVersions, ignoreUpdate, isUpdateSuppressed, readIgnoredUpdate } from "./version";
+import { playCallEndSound, primeCallSounds, startConnectingSound, startRingtoneSound, stopAllCallSounds, stopCallLoops, stopConnectingSound, stopRingtoneSound } from "./callSounds";
 import { hapticTap, hapticSelect, hapticSend, hapticSuccess, hapticWarning, hapticTick, isHapticsEnabled, setHapticsEnabled } from "./haptics";
 import glintLogo from "./assets/glint-logo.png";
 import "./liquid-glass"; // attaches window.liquidGlass (Chromium refraction + frosted fallback)
@@ -3535,6 +3536,26 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const pcsRef = useRef(new Map());
   const pendingIceRef = useRef(new Map());
   const endedRef = useRef(false);
+  const endSoundPlayedRef = useRef(false);
+
+  useEffect(() => {
+    stopAllCallSounds();
+    endSoundPlayedRef.current = false;
+    return () => { stopCallLoops(); };
+  }, []);
+
+  useEffect(() => {
+    if (incoming && status === "ringing") startRingtoneSound();
+    else stopRingtoneSound();
+    if (!incoming && (status === "connecting" || status === "calling")) startConnectingSound();
+    else stopConnectingSound();
+  }, [incoming, status]);
+
+  useEffect(() => {
+    if (status !== "error" || endSoundPlayedRef.current) return;
+    endSoundPlayedRef.current = true;
+    playCallEndSound();
+  }, [status]);
 
   useEffect(() => {
     if (!group?.id) return undefined;
@@ -3567,6 +3588,10 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const cleanup = useCallback((notify = true) => {
     if (endedRef.current) return;
     endedRef.current = true;
+    if (!endSoundPlayedRef.current) {
+      endSoundPlayedRef.current = true;
+      playCallEndSound();
+    }
     if (notify) dm.signal({ kind: host ? "group-call-end" : "group-call-leave", callId });
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
@@ -3701,6 +3726,10 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     const onEnded = (msg) => {
       if (msg.callId !== callId) return;
       endedRef.current = true;
+      if (!endSoundPlayedRef.current) {
+        endSoundPlayedRef.current = true;
+        playCallEndSound();
+      }
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
       for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
@@ -3870,6 +3899,13 @@ function CallSheet({ session, onClose }) {
   const pendingIceRef = useRef([]);
   const endedRef = useRef(false);
   const connectedHapticRef = useRef(false);
+  const endSoundPlayedRef = useRef(false);
+
+  useEffect(() => {
+    stopAllCallSounds();
+    endSoundPlayedRef.current = false;
+    return () => { stopCallLoops(); };
+  }, []);
 
   useEffect(() => {
     if (status === "active" && !connectedHapticRef.current) {
@@ -3878,9 +3914,26 @@ function CallSheet({ session, onClose }) {
     }
   }, [status]);
 
+  useEffect(() => {
+    if (incoming && status === "ringing" && !silenced) startRingtoneSound();
+    else stopRingtoneSound();
+    if (!incoming && (status === "calling" || status === "connecting")) startConnectingSound();
+    else stopConnectingSound();
+  }, [incoming, status, silenced]);
+
+  useEffect(() => {
+    if (!["ended", "declined", "error"].includes(status) || endSoundPlayedRef.current) return;
+    endSoundPlayedRef.current = true;
+    playCallEndSound();
+  }, [status]);
+
   const cleanup = useCallback((notify = false) => {
     if (endedRef.current) return;
     endedRef.current = true;
+    if (!endSoundPlayedRef.current) {
+      endSoundPlayedRef.current = true;
+      playCallEndSound();
+    }
     if (notify) dm.signal({ kind: "call-end", to: partner.id, callId });
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
@@ -4046,45 +4099,16 @@ function CallSheet({ session, onClose }) {
     if (a?.srcObject) a.play?.().catch(() => {});
   }, [status]);
 
-  // Ringing is a visual full-screen overlay first; the beep/vibration is
-  // best-effort because iOS may block audio created without a gesture.
+  // The default ringtone is handled by callSounds. Vibration stays separate
+  // and best-effort because some browsers ignore it.
   useEffect(() => {
     if (!incoming || status !== "ringing" || silenced) return undefined;
-    let ctx = null;
-    let beepTimer = null;
-    let vibTimer = null;
-    try {
-      const Ctor = window.AudioContext || window.webkitAudioContext;
-      if (Ctor) ctx = new Ctor();
-    } catch { /* no audio context */ }
     const vibrate = () => navigator.vibrate?.([400, 200, 400, 200, 400]);
-    const beep = () => {
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.frequency.value = 660;
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.07, now + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.5);
-      } catch { /* ignore */ }
-    };
-    if (ctx) {
-      ctx.resume?.().catch(() => {});
-      beep();
-      beepTimer = setInterval(beep, 1600);
-    }
     vibrate();
-    vibTimer = setInterval(vibrate, 2600);
+    const vibTimer = setInterval(vibrate, 2600);
     return () => {
-      if (beepTimer) clearInterval(beepTimer);
-      if (vibTimer) clearInterval(vibTimer);
+      clearInterval(vibTimer);
       navigator.vibrate?.(0);
-      try { ctx?.close(); } catch { /* ignore */ }
     };
   }, [incoming, status, silenced]);
 
@@ -13858,6 +13882,17 @@ export default function GlintPrototype() {
     };
     window.addEventListener("error", hideBrokenImage, true);
     return () => window.removeEventListener("error", hideBrokenImage, true);
+  }, []);
+
+  // Give mobile browsers a user gesture to unlock the shared call audio before
+  // an incoming call needs to play the ringtone.
+  useEffect(() => {
+    const prime = () => {
+      primeCallSounds();
+      window.removeEventListener("pointerdown", prime);
+    };
+    window.addEventListener("pointerdown", prime, { once: true });
+    return () => window.removeEventListener("pointerdown", prime);
   }, []);
 
   // If someone leaves the app open across the 24-hour ignore window, re-render

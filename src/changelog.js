@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.8",
+    date: "2026-12-05",
+    title: "Call sounds",
+    items: [
+      "The caller hears a looping connecting tone until the call is answered or hung up.",
+      "Incoming calls play a default ringtone until answered, declined, or ended.",
+      "Every call, incoming or outgoing, plays a short end tone when it finishes.",
+      "The tones cover one-to-one and group calls.",
+    ],
+  },
+  {
     version: "1.2.7",
     date: "2026-12-05",
     title: "The new iOS app icon",
