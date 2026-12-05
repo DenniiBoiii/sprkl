@@ -4,6 +4,7 @@ import cors from "cors"
 import fs from "node:fs"
 import fsp from "node:fs/promises"
 import crypto from "node:crypto"
+import archiver from "archiver"
 import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
 import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
@@ -1281,6 +1282,114 @@ app.get("/me/export", requireAuth, async (req: Request, res: Response) => {
     mutesCreated: mutes,
     storyPostsWatched: storyViews,
   })
+})
+
+// POST /me/export/media — mint a short-lived, single-use token for a ZIP of
+// the user's videos and photos. The token keeps the 30-day session out of a
+// download URL while still letting the browser stream a large archive.
+const mediaExportTokens = new Map<string, { userId: string; expiresAt: number }>()
+
+app.post("/me/export/media", requireAuth, async (req: Request, res: Response) => {
+  const now = Date.now()
+  for (const [key, value] of mediaExportTokens) {
+    if (value.expiresAt < now) mediaExportTokens.delete(key)
+  }
+  const token = crypto.randomBytes(24).toString("hex")
+  const expiresAt = now + 5 * 60 * 1000
+  mediaExportTokens.set(token, { userId: req.user!.id, expiresAt })
+  res.status(201).json({ token, expiresAt: new Date(expiresAt).toISOString() })
+})
+
+app.get("/me/export/media", async (req: Request, res: Response) => {
+  const token = String(req.query.token ?? "")
+  const entry = mediaExportTokens.get(token)
+  if (!entry || entry.expiresAt < Date.now()) {
+    return res.status(401).json({ error: "This media export link expired. Request a new one from Settings." })
+  }
+  // Single use: consuming it here means a leaked URL can't be replayed.
+  mediaExportTokens.delete(token)
+
+  const user = await prisma.user.findUnique({
+    where: { id: entry.userId },
+    select: { username: true, avatarUrl: true, bannerUrl: true },
+  })
+  if (!user) return res.status(404).json({ error: "user not found" })
+
+  const pulses = await prisma.pulse.findMany({
+    where: { userId: entry.userId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true, caption: true, mediaType: true, createdAt: true, status: true,
+      videoKey: true, photoKeys: true, thumbnailKey: true,
+    },
+  })
+
+  res.setHeader("Content-Type", "application/zip")
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="sprkl-media-${user.username}-${new Date().toISOString().slice(0, 10)}.zip"`,
+  )
+
+  const archive = archiver("zip", { zlib: { level: 9 } })
+  archive.on("warning", (err: Error) => console.warn("media export warning:", err))
+  archive.on("error", (err: Error) => {
+    console.error("media export failed:", err)
+    if (!res.headersSent) res.status(500).end()
+    else res.destroy(err)
+  })
+  archive.pipe(res)
+
+  const manifest: { exportedAt: string; username: string; profile: Record<string, string>; posts: Array<Record<string, unknown>> } = {
+    exportedAt: new Date().toISOString(),
+    username: user.username,
+    profile: {},
+    posts: [],
+  }
+
+  const addKey = (key: string | null | undefined, name: string): boolean => {
+    if (!key || !isValidKey(key)) return false
+    const filePath = keyPath(key)
+    if (!fs.existsSync(filePath)) return false
+    archive.file(filePath, { name })
+    return true
+  }
+
+  const extOf = (key: string) => key.split(".").pop() ?? "bin"
+
+  if (user.avatarUrl && addKey(user.avatarUrl, `profile/avatar.${extOf(user.avatarUrl)}`)) {
+    manifest.profile.avatar = `profile/avatar.${extOf(user.avatarUrl)}`
+  }
+  if (user.bannerUrl && addKey(user.bannerUrl, `profile/banner.${extOf(user.bannerUrl)}`)) {
+    manifest.profile.banner = `profile/banner.${extOf(user.bannerUrl)}`
+  }
+
+  for (const pulse of pulses) {
+    const folder = `posts/${pulse.createdAt.toISOString().slice(0, 10)}-${pulse.id}`
+    const files: Record<string, string> = {}
+    if (pulse.videoKey) {
+      const name = `${folder}/video.${extOf(pulse.videoKey)}`
+      if (addKey(pulse.videoKey, name)) files.video = name
+    }
+    (pulse.photoKeys ?? []).forEach((key, index) => {
+      const name = `${folder}/photo-${String(index + 1).padStart(2, "0")}.${extOf(key)}`
+      if (addKey(key, name)) files[`photo${index + 1}`] = name
+    })
+    if (pulse.thumbnailKey) {
+      const name = `${folder}/thumbnail.${extOf(pulse.thumbnailKey)}`
+      if (addKey(pulse.thumbnailKey, name)) files.thumbnail = name
+    }
+    manifest.posts.push({
+      id: pulse.id,
+      caption: pulse.caption,
+      mediaType: pulse.mediaType,
+      status: pulse.status,
+      createdAt: pulse.createdAt,
+      files,
+    })
+  }
+
+  archive.append(JSON.stringify(manifest, null, 2), { name: "manifest.json" })
+  void archive.finalize()
 })
 
 // DELETE /me — permanent account deletion. Requires the account password so a

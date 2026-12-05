@@ -4,6 +4,21 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.17",
+    date: "2026-12-05",
+    title: "A shorter Settings, a fuller Care Centre",
+    items: [
+      "Settings is reordered: Creator analytics and Care Centre at the top, About you below, and Submit a stamp design at the bottom.",
+      "Security, privacy, feed & algorithm, and your data moved into Care Centre → Controls so the main list stays short.",
+      "Your data now downloads every video and photo as a ZIP, including thumbnails, avatar, banner and a post manifest.",
+      "Care Centre has a danger zone for account deletion and advanced security.",
+      "The floating Live pill is gone. A creator’s live status now appears above their username on their post.",
+      "Live centre has Live now and Your past lives, with a camera-first Go live flow in the Pulse/Circles/Live recorder.",
+      "The report flag moved to the top-right, and a feedprint banner pushes it down so the feedprint stays readable.",
+      "Centered the QR sign-in explanation text.",
+    ],
+  },
+  {
     version: "1.2.16",
     date: "2026-12-05",
     title: "True fingerprint QR codes",

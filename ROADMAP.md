@@ -5,6 +5,18 @@ context; the wiki explains how to use them.*
 
 ## Now / next
 
+### Settings, data and live centre
+**Status: shipped in v1.2.17.**
+
+- Settings reordered: creator analytics and Care Centre on top, stamp design
+  at the bottom.
+- Security, privacy, feed & algorithm, data, and the danger zone now live in
+  Care Centre → Controls.
+- Your data exports every video and photo as a ZIP with a post manifest.
+- Live status sits above the creator's username; the floating Live pill is
+  gone. Live centre has Live now / past lives, and the recorder has a
+  Pulse/Circles/Live setup step before going live.
+
 ### Care Centre and creator analytics
 **Status: shipped in v1.2.14.**
 

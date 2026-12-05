@@ -621,6 +621,16 @@ export function exportMyData() {
   return request("/me/export");
 }
 
+// Media export: mint a short-lived single-use token, then let the browser
+// stream the ZIP directly from the API.
+export function createMediaExportToken() {
+  return request("/me/export/media", { method: "POST" });
+}
+
+export function mediaExportUrl(token) {
+  return `${API_BASE}/me/export/media?token=${encodeURIComponent(token)}`;
+}
+
 export function deleteAccount(password) {
   return request("/me", {
     method: "DELETE",

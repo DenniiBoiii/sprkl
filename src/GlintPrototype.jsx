@@ -1115,7 +1115,7 @@ function SearchScreen({ pulses, currentUser, onClose, onOpenPulse, onOpenProfile
 // Pulse — algorithmic infinite loop feed
 // ---------------------------------------------------------------------------
 
-function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookmark, onOpenComments, onOpenReport, onOpenProfile, onOpenShare, reposted, onOpenRepost, onOpenHashtag, onOpenAudio, onOpenAudioLibrary, currentUser, showHint, canPlay = true }) {
+function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookmark, onOpenComments, onOpenReport, onOpenProfile, onOpenShare, reposted, onOpenRepost, onOpenHashtag, onOpenAudio, onOpenAudioLibrary, currentUser, showHint, canPlay = true, liveRoom, onOpenLiveRoom }) {
   const [burst, setBurst] = useState(false);
   const lastTapRef = useRef(0);
   const videoRef = useRef(null);
@@ -1455,18 +1455,6 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
         </button>
       </div>
 
-      {/* Report floats on its own under the brand mark, out of the action rail. */}
-      {currentUser && item.userId !== currentUser.id && (
-        <button
-          onClick={(e) => { e.stopPropagation(); hapticTap(); onOpenReport(item.id); }}
-          aria-label="Report"
-          className="absolute left-3 z-10 press"
-          style={{ top: "72px" }}
-        >
-          <span className="media-control"><Flag size={18} strokeWidth={2} /></span>
-        </button>
-      )}
-
       {/* caption block */}
       <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 92px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
@@ -1474,6 +1462,19 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
             <span className="font-body text-[12px] font-medium" style={{ color: "var(--glint-1)" }}>Pending review. Hidden from other feeds until cleared</span>
           </div>
+        )}
+        {liveRoom && (
+          <button
+            onClick={(e) => { e.stopPropagation(); hapticTap(); onOpenLiveRoom?.(liveRoom); }}
+            className="flex items-center gap-1.5 mb-2 px-2.5 py-1 rounded-full w-fit press"
+            style={{ background: "rgba(255, 45, 85, 0.18)", border: "1px solid rgba(255, 45, 85, 0.45)" }}
+          >
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--danger)" }} />
+            <span className="font-body text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--danger)" }}>
+              {liveRoom.host?.id === currentUser?.id ? "You are live" : `${item.user} is live`}
+            </span>
+            <span className="font-body text-[10px] font-medium" style={{ color: "rgba(255,255,255,0.74)" }}>{formatCount(liveRoom.viewerCount)} watching</span>
+          </button>
         )}
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
@@ -1528,7 +1529,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   );
 }
 
-function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark, onOpenComments, onOpenReport, onOpenProfile, onOpenShare, reposted, onOpenRepost, onOpenHashtag, onOpenAudio, onOpenAudioLibrary, currentUser, active = true, onRefresh }) {
+function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark, onOpenComments, onOpenReport, onOpenProfile, onOpenShare, reposted, onOpenRepost, onOpenHashtag, onOpenAudio, onOpenAudioLibrary, currentUser, active = true, onRefresh, liveRoomByHost, onOpenLiveRoom, onActiveChange }) {
   const [showHint, setShowHint] = useState(true);
   const [pull, setPull] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -1540,6 +1541,11 @@ function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark
   const suppressClickRef = useRef(false);
   useEffect(() => () => dragCleanupRef.current?.(), []);
   const followingOnly = currentUser?.feedMode === "FOLLOWING_ONLY";
+
+  useEffect(() => {
+    onActiveChange?.(pulses[0] ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pulses[0]?.id]);
 
   // Mouse drag-to-scroll, so "swipe for more" works on desktop too. Touch and
   // trackpads already scroll natively; this only handles mouse-button drags.
@@ -1645,6 +1651,7 @@ function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark
     if (index !== snapIndexRef.current) {
       if (snapIndexRef.current !== -1) hapticTick();
       snapIndexRef.current = index;
+      onActiveChange?.(pulses[index] ?? null);
     }
   };
 
@@ -1699,6 +1706,8 @@ function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark
           currentUser={currentUser}
           showHint={showHint}
           canPlay={active}
+          liveRoom={liveRoomByHost?.[item.userId]}
+          onOpenLiveRoom={onOpenLiveRoom}
         />
       ))}
     </div>
@@ -3964,12 +3973,15 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // 1:1 audio/video calling over the DM WebSocket (WebRTC signalling only).
 // The server is a relay; media is peer-to-peer with a public STUN server.
 // For production-grade NAT traversal a TURN server is still needed.
-function LiveHub({ onClose, currentUser }) {
+function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [tab, setTab] = useState("now");
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [mode, setMode] = useState("list"); // list | host | watch
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle ?? "");
   const [room, setRoom] = useState(null);
   const [status, setStatus] = useState("idle"); // idle | connecting | live | ended | error
   const [chat, setChat] = useState([]);
@@ -3984,6 +3996,7 @@ function LiveHub({ onClose, currentUser }) {
   const pendingIceRef = useRef(new Map());
   const liveIdRef = useRef(null);
   const roleRef = useRef(null); // host | viewer
+  const autoStartedRef = useRef(false);
   const chatEndRef = useRef(null);
 
   const loadRooms = useCallback(() => {
@@ -3995,6 +4008,16 @@ function LiveHub({ onClose, currentUser }) {
   }, []);
 
   useEffect(() => { loadRooms(); }, [loadRooms]);
+  useEffect(() => {
+    if (tab !== "past") return undefined;
+    let cancelled = false;
+    setHistoryLoading(true);
+    api.getMyLiveHistory()
+      .then((rows) => { if (!cancelled) setHistory(rows); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [tab]);
   useEffect(() => { chatEndRef.current?.scrollIntoView({ block: "end" }); }, [chat]);
   useEffect(() => {
     if (localVideoRef.current && localStreamRef.current) {
@@ -4178,8 +4201,8 @@ function LiveHub({ onClose, currentUser }) {
   const endLive = () => { teardown(true); resetTo("list"); };
   const leaveLive = () => { teardown(true); resetTo("list"); };
 
-  const startLive = async () => {
-    const clean = title.trim();
+  const startLive = async (overrideTitle) => {
+    const clean = String(overrideTitle ?? title).trim();
     if (!clean) { setError("Give your live a title first"); return; }
     setError(null);
     setStatus("connecting");
@@ -4205,6 +4228,15 @@ function LiveHub({ onClose, currentUser }) {
     }
   };
 
+  // The camera's Live tab hands off an already-titled setup, so the hub goes
+  // straight into the host view instead of asking for the title again.
+  useEffect(() => {
+    if (!initialTitle || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    startLive(initialTitle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTitle]);
+
   const joinLive = (r) => {
     setError(null);
     setStatus("connecting");
@@ -4216,6 +4248,17 @@ function LiveHub({ onClose, currentUser }) {
     roleRef.current = "viewer";
     dm.signal({ kind: "live-join", liveId: r.id });
   };
+
+  // A live chip on a feed post opens the hub already pointed at that room.
+  useEffect(() => {
+    if (!initialRoom) return;
+    if (initialRoom.host?.id === currentUser?.id) {
+      toast("You’re hosting this live on another device");
+      return;
+    }
+    joinLive(initialRoom);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRoom]);
 
   const sendChat = () => {
     const content = chatDraft.trim();
@@ -4246,7 +4289,7 @@ function LiveHub({ onClose, currentUser }) {
     <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
       <button onClick={back} aria-label={mode === "list" ? "Close" : "Leave live"} className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
       <h2 className="font-display text-base font-bold flex-1 min-w-0 truncate" style={{ color: "var(--text-primary)" }}>
-        {mode === "list" ? "Live" : room?.title || "Live"}
+        {mode === "list" ? "Live centre" : room?.title || "Live"}
       </h2>
       {mode !== "list" && (
         <span className="font-body text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full flex items-center gap-1.5" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
@@ -4360,44 +4403,102 @@ function LiveHub({ onClose, currentUser }) {
     <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "var(--void)" }}>
       {header}
       <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-8" style={{ scrollbarWidth: "none" }}>
-        <div className="rounded-2xl p-4 mb-4" style={{ background: "var(--surface)" }}>
-          <p className="font-display text-[15px] font-bold mb-1" style={{ color: "var(--text-primary)" }}>Go live</p>
-          <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Camera and mic, straight to the people who follow you. Viewers can watch and chat.</p>
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={80}
-            placeholder="What’s the live about?"
-            className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-2"
-            style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
-          />
-          <button onClick={startLive} disabled={!title.trim()} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: title.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: title.trim() ? "var(--void)" : "var(--text-muted)" }}>
-            Start live
-          </button>
+        <div className="flex gap-2 mb-4">
+          {[["now", "Live now"], ["past", "Your past lives"]].map(([id, label]) => (
+            <button key={id} onClick={() => setTab(id)} className={`chip !py-1.5 !text-[12px] ${tab === id ? "chip--solid" : ""}`}>{label}</button>
+          ))}
         </div>
 
-        {error && <p className="font-body text-[12px] mb-3 text-center" style={{ color: "var(--danger)" }}>{error}</p>}
-        <p className="font-body text-[11px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--text-muted)" }}>Live now</p>
-        {loading ? (
-          <p className="font-body text-[12px] py-6 text-center" style={{ color: "var(--text-muted)" }}>loading live rooms…</p>
-        ) : rooms.length === 0 ? (
-          <div className="rounded-2xl px-4 py-8 text-center" style={{ background: "var(--surface)" }}>
-            <Video size={24} style={{ color: "var(--glint-1)", margin: "0 auto 8px" }} />
-            <p className="font-body text-[13px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No one you follow is live</p>
-            <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Start one, or come back when a friend goes live.</p>
-          </div>
-        ) : rooms.map((r) => (
-          <button key={r.id} onClick={() => joinLive(r)} className="w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 mb-2 text-left press" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
-            <div className="w-11 h-11 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(r.host.id)[0]}, ${gradientFor(r.host.id)[1]})` }}>
-              {avatarSrc(r.host.avatarUrl) && <img src={avatarSrc(r.host.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+        {tab === "now" && (
+          <>
+            <div className="rounded-2xl p-4 mb-4" style={{ background: "linear-gradient(135deg, rgba(194,242,119,0.16), rgba(63,174,136,0.1))", border: "1px solid var(--hairline)" }}>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
+                <p className="font-display text-[15px] font-bold" style={{ color: "var(--text-primary)" }}>Go live</p>
+              </div>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Camera and mic, straight to the people who follow you. Viewers can watch and chat.</p>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={80}
+                placeholder="What’s the live about?"
+                aria-label="Live title"
+                className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-2"
+                style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+              />
+              <button onClick={() => startLive()} disabled={!title.trim() || status === "connecting"} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: title.trim() && status !== "connecting" ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: title.trim() && status !== "connecting" ? "var(--void)" : "var(--text-muted)" }}>
+                Start live
+              </button>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{r.title}</p>
-              <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>@{r.host.username} · {formatCount(r.viewerCount)} watching</p>
+
+            {error && <p className="font-body text-[12px] mb-3 text-center" style={{ color: "var(--danger)" }}>{error}</p>}
+            <div className="flex items-center justify-between mb-2">
+              <p className="font-body text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Following · live now</p>
+              <button onClick={loadRooms} className="font-body text-[11px]" style={{ color: "var(--glint-1)" }}>Refresh</button>
             </div>
-            <span className="font-body text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full flex-shrink-0" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>live</span>
-          </button>
-        ))}
+            {loading ? (
+              <p className="font-body text-[12px] py-6 text-center" style={{ color: "var(--text-muted)" }}>loading live rooms…</p>
+            ) : rooms.length === 0 ? (
+              <div className="rounded-2xl px-4 py-8 text-center" style={{ background: "var(--surface)" }}>
+                <Video size={24} style={{ color: "var(--glint-1)", margin: "0 auto 8px" }} />
+                <p className="font-body text-[13px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No one you follow is live</p>
+                <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Start one, or come back when a friend goes live.</p>
+              </div>
+            ) : rooms.map((r) => (
+              <button
+                key={r.id}
+                onClick={() => joinLive(r)}
+                className="relative w-full rounded-2xl overflow-hidden mb-3 text-left press"
+                style={{
+                  aspectRatio: "16 / 10",
+                  background: `linear-gradient(135deg, ${gradientFor(r.host.id)[0]}, ${gradientFor(r.host.id)[1]})`,
+                  border: "1px solid var(--hairline)",
+                }}
+              >
+                <div className="absolute inset-0" style={{ background: "linear-gradient(0deg, rgba(5,8,7,0.84), rgba(5,8,7,0.04) 68%)" }} />
+                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full overflow-hidden opacity-90" style={{ background: "rgba(5,8,7,0.2)", border: "1px solid rgba(255,255,255,0.2)" }}>
+                  {avatarSrc(r.host.avatarUrl) && <img src={avatarSrc(r.host.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                </div>
+                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2 py-1 rounded-full" style={{ background: "rgba(5,8,7,0.58)", border: "1px solid rgba(255,255,255,0.14)" }}>
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--danger)" }} />
+                  <span className="font-body text-[10px] font-bold uppercase tracking-wider text-white">live</span>
+                  <span className="flex items-center gap-1 font-body text-[10px] text-white/80"><Eye size={10} /> {formatCount(r.viewerCount)}</span>
+                </div>
+                <div className="absolute left-3 right-3 bottom-3 flex items-end gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-[15px] font-bold truncate text-white">{r.title}</p>
+                    <p className="font-body text-[11px] truncate text-white/70">@{r.host.username}</p>
+                  </div>
+                  <span className="rounded-full px-3 py-1.5 font-display text-[11px] font-bold flex-shrink-0" style={{ background: "var(--glint-1)", color: "var(--void)" }}>Watch</span>
+                </div>
+              </button>
+            ))}
+          </>
+        )}
+
+        {tab === "past" && (
+          <>
+            {historyLoading ? (
+              <p className="font-body text-[12px] py-6 text-center" style={{ color: "var(--text-muted)" }}>loading your lives…</p>
+            ) : history.length === 0 ? (
+              <div className="rounded-2xl px-4 py-8 text-center" style={{ background: "var(--surface)" }}>
+                <Video size={24} style={{ color: "var(--glint-1)", margin: "0 auto 8px" }} />
+                <p className="font-body text-[13px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No past lives yet</p>
+                <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>When you finish a live, it will show up here with its peak audience.</p>
+              </div>
+            ) : history.map((h) => (
+              <div key={h.id} className="rounded-2xl px-4 py-3 mb-2" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                <div className="flex items-center gap-2 mb-1">
+                  <p className="font-body text-[13px] font-semibold flex-1 min-w-0 truncate" style={{ color: "var(--text-primary)" }}>{h.title}</p>
+                  <span className="font-body text-[10px] font-semibold uppercase tracking-wide flex-shrink-0" style={{ color: h.status === "LIVE" ? "var(--glint-1)" : "var(--text-muted)" }}>{h.status === "LIVE" ? "live" : "ended"}</span>
+                </div>
+                <p className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {formatPostedAgo(h.startedAt)} · {formatCount(h.peakViewers)} peak viewers · {formatCount(h.totalJoins)} joins
+                </p>
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </div>
   );
@@ -5398,7 +5499,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
 // pairs, feed mode, and hiding engagement counts.
 // ---------------------------------------------------------------------------
 
-function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModeration, onOpenCareCentre, onOpenTwoFactor, onOpenSessions, onOpenFollowRequests, onOpenBlocksMutes, onAccountDeleted, onOpenOwnerConsole, onOpenStampSubmit, applyFontPair, applyTheme, applyProfileStyle, uploadBanner, clearBanner, appConfig }) {
+function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModeration, onOpenTwoFactor, onOpenSessions, onOpenFollowRequests, onOpenBlocksMutes, onAccountDeleted, onOpenOwnerConsole, onOpenStampSubmit, onOpenLiveCentre, applyFontPair, applyTheme, applyProfileStyle, uploadBanner, clearBanner, appConfig }) {
   const [muted, setMuted] = useState(() => new Set(currentUser.mutedTopics ?? []));
   const [feedMode, setFeedMode] = useState(currentUser.feedMode ?? "ALL");
   const [feedOrder, setFeedOrder] = useState(currentUser.feedOrder ?? "CHRONOLOGICAL");
@@ -5431,6 +5532,9 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [mediaDownloading, setMediaDownloading] = useState(false);
+  const [mediaGone, setMediaGone] = useState(false);
+  const [mediaError, setMediaError] = useState(null);
   const [dataGone, setDataGone] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -5438,7 +5542,8 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
   const [qrScanOpen, setQrScanOpen] = useState(false);
-  const [subPage, setSubPage] = useState(null); // null = main list, 'appearance', 'feed', 'privacy', 'security', 'data', 'reports', 'analytics', 'about'
+  const [subPage, setSubPage] = useState(null); // null = main list, 'appearance', 'feed', 'privacy', 'security', 'data', 'reports', 'analytics', 'about', 'care-centre'
+  const [returnTo, setReturnTo] = useState(null); // when a Care Centre control opens a subpage
 
   useEffect(() => {
     api.getFollowRequests()
@@ -5661,6 +5766,22 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
     }
   };
 
+  // Media export is a short-lived token + browser download so a large ZIP
+  // never has to sit in a JavaScript Blob. The token is single-use.
+  const handleDownloadMedia = async () => {
+    setMediaDownloading(true);
+    setMediaError(null);
+    try {
+      const { token } = await api.createMediaExportToken();
+      window.location.href = api.mediaExportUrl(token);
+      setMediaGone(true);
+    } catch (err) {
+      setMediaError(err.message ?? "Couldn’t prepare your media export");
+    } finally {
+      setTimeout(() => setMediaDownloading(false), 2500);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deletePassword) {
       setDeleteError("Enter your password to continue.");
@@ -5698,13 +5819,21 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
       case "security":
         return renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions, onOpenQrScan: () => setQrScanOpen(true) });
       case "data":
-        return renderDataSubPage({ downloading, dataGone, deleteOpen, setDeleteOpen, deletePassword, setDeletePassword, deleteConfirm, setDeleteConfirm, deleteError, setDeleteError, deleting, handleDownloadData, handleDelete, currentUser });
+        return renderDataSubPage({ downloading, dataGone, mediaDownloading, mediaGone, mediaError, deleteOpen, setDeleteOpen, deletePassword, setDeletePassword, deleteConfirm, setDeleteConfirm, deleteError, setDeleteError, deleting, handleDownloadData, handleDownloadMedia, handleDelete, currentUser });
       case "reports":
         return renderReportsSubPage({ onOpenMyModeration });
       case "analytics":
         return <CreatorAnalytics />;
       case "about":
         return <AboutYouSettings currentUser={currentUser} onSettingsChange={onSettingsChange} />;
+      case "care-centre":
+        return (
+          <CareCentreBody
+            embedded
+            onOpenMyModeration={onOpenMyModeration}
+            onNavigate={(page) => { setReturnTo("care-centre"); setSubPage(page); }}
+          />
+        );
       default:
         return null;
     }
@@ -5734,7 +5863,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
         // Sub-page view
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
-            <button onClick={() => setSubPage(null)} aria-label="Back" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+            <button onClick={() => { if (returnTo) { setSubPage(returnTo); setReturnTo(null); } else { setSubPage(null); } }} aria-label="Back" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
             <h2 className="font-display text-base font-bold" style={{ color: "var(--text-primary)" }}>{getSubPageTitle(subPage)}</h2>
           </div>
           <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-6 no-scrollbar">
@@ -5751,24 +5880,28 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
 
           <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-6 no-scrollbar">
             <SettingsCategory
-              icon={<Bookmark size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Submit a stamp design"
-              description="Send artwork to be added to the passport collection"
-              onClick={onOpenStampSubmit}
+              icon={<BarChart3 size={14} style={{ color: "var(--glint-1)" }} />}
+              title="Creator analytics"
+              description="Views, audience locations, age, gender and active times"
+              onClick={() => setSubPage("analytics")}
             />
-            {currentUser?.role === "ADMIN" && (
-              <SettingsCategory
-                icon={<Crown size={14} style={{ color: "var(--glint-1)" }} />}
-                title="Owner console"
-                description="Verification checkmarks, roles, user management"
-                onClick={onOpenOwnerConsole}
-              />
-            )}
             <SettingsCategory
-              icon={<Clock size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Feed & algorithm"
-              description="Chronological order, recommendations, muted topics, hide counts"
-              onClick={() => setSubPage("feed")}
+              icon={<LifeBuoy size={14} style={{ color: "var(--glint-1)" }} />}
+              title="Care Centre"
+              description="Reports, support lines, security, privacy, data and appeals"
+              onClick={() => setSubPage("care-centre")}
+            />
+            <SettingsCategory
+              icon={<HeartHandshake size={14} style={{ color: "var(--text-muted)" }} />}
+              title="About you"
+              description="Optional, private details for inclusive analytics"
+              onClick={() => setSubPage("about")}
+            />
+            <SettingsCategory
+              icon={<Video size={14} style={{ color: "var(--glint-1)" }} />}
+              title="Live centre"
+              description="Go live, watch followed creators, and see your past streams"
+              onClick={onOpenLiveCentre}
             />
             <SettingsCategory
               icon={<Bell size={14} style={{ color: "var(--text-muted)" }} />}
@@ -5783,46 +5916,24 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
               onClick={() => setSubPage("audiences")}
             />
             <SettingsCategory
-              icon={<Lock size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Privacy"
-              description="Private account, follow requests, blocked & muted"
-              onClick={() => setSubPage("privacy")}
-            />
-            <SettingsCategory
-              icon={<KeyRound size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Security"
-              description="Two-factor auth, active sessions"
-              onClick={() => setSubPage("security")}
-            />
-            <SettingsCategory
-              icon={<Download size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Your data"
-              description="Download data, delete account"
-              onClick={() => setSubPage("data")}
-            />
-            <SettingsCategory
-              icon={<BarChart3 size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Creator analytics"
-              description="Views, audience locations, age, gender and active times"
-              onClick={() => setSubPage("analytics")}
-            />
-            <SettingsCategory
-              icon={<HeartHandshake size={14} style={{ color: "var(--text-muted)" }} />}
-              title="About you"
-              description="Optional, private details for inclusive analytics"
-              onClick={() => setSubPage("about")}
-            />
-            <SettingsCategory
-              icon={<LifeBuoy size={14} style={{ color: "var(--glint-1)" }} />}
-              title="Care Centre"
-              description="Your reports, support lines, appeals and transparency"
-              onClick={onOpenCareCentre}
-            />
-            <SettingsCategory
               icon={<ShieldAlert size={14} style={{ color: "var(--text-muted)" }} />}
               title="Reports & appeals"
               description="Reports and appeals about your own content"
               onClick={() => setSubPage("reports")}
+            />
+            {currentUser?.role === "ADMIN" && (
+              <SettingsCategory
+                icon={<Crown size={14} style={{ color: "var(--glint-1)" }} />}
+                title="Owner console"
+                description="Verification checkmarks, roles, user management"
+                onClick={onOpenOwnerConsole}
+              />
+            )}
+            <SettingsCategory
+              icon={<Bookmark size={14} style={{ color: "var(--text-muted)" }} />}
+              title="Submit a stamp design"
+              description="Send artwork to be added to the passport collection"
+              onClick={onOpenStampSubmit}
             />
           </div>
         </div>
@@ -7211,66 +7322,94 @@ function renderSecuritySubPage({ onOpenTwoFactor, onOpenSessions, onOpenQrScan }
   );
 }
 
-function renderDataSubPage({ downloading, dataGone, deleteOpen, setDeleteOpen, deletePassword, setDeletePassword, deleteConfirm, setDeleteConfirm, deleteError, setDeleteError, deleting, handleDownloadData, handleDelete, currentUser }) {
+function renderDataSubPage({ downloading, dataGone, mediaDownloading, mediaGone, mediaError, deleteOpen, setDeleteOpen, deletePassword, setDeletePassword, deleteConfirm, setDeleteConfirm, deleteError, setDeleteError, deleting, handleDownloadData, handleDownloadMedia, handleDelete, currentUser }) {
   return (
     <>
       <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
         <Download size={14} style={{ color: "var(--text-muted)" }} />
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Your data</p>
       </div>
-      <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
-        Download everything Sprkl stores about you, or permanently delete your account. Deletion cannot be undone.
+      <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+        Take a copy of what you’ve made. Media downloads are a ZIP with every video, photo, thumbnail, avatar and banner you’ve uploaded, plus a manifest that maps files back to posts.
       </p>
+
+      <button
+        onClick={handleDownloadMedia}
+        disabled={mediaDownloading}
+        className="flex items-center justify-between gap-3 w-full px-3.5 py-3 rounded-xl mb-2"
+        style={{ background: "var(--surface)", opacity: mediaDownloading ? 0.6 : 1 }}
+      >
+        <span className="min-w-0 text-left">
+          <span className="font-body text-[13px] font-semibold block" style={{ color: "var(--text-primary)" }}>Download all videos and photos</span>
+          <span className="font-body text-[11px] block mt-0.5" style={{ color: "var(--text-muted)" }}>ZIP · includes profile media and a manifest</span>
+        </span>
+        <span className="font-body text-[12px] flex-shrink-0" style={{ color: mediaGone ? "var(--glint-1)" : "var(--glint-1)" }}>
+          {mediaDownloading ? "Preparing…" : mediaGone ? "started" : "ZIP"}
+        </span>
+      </button>
+
       <button
         onClick={handleDownloadData}
         disabled={downloading}
-        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-2"
+        className="flex items-center justify-between gap-3 w-full px-3.5 py-3 rounded-xl mb-2"
         style={{ background: "var(--surface)", opacity: downloading ? 0.6 : 1 }}
       >
-        <span className="font-body text-[12px]" style={{ color: "var(--text-primary)" }}>Download your data</span>
-        <span className="font-body text-[12px]" style={{ color: dataGone ? "var(--glint-1)" : "var(--text-muted)" }}>
+        <span className="min-w-0 text-left">
+          <span className="font-body text-[13px] font-semibold block" style={{ color: "var(--text-primary)" }}>Download account data</span>
+          <span className="font-body text-[11px] block mt-0.5" style={{ color: "var(--text-muted)" }}>JSON · profile, posts, comments, likes, follows, settings</span>
+        </span>
+        <span className="font-body text-[12px] flex-shrink-0" style={{ color: dataGone ? "var(--glint-1)" : "var(--text-muted)" }}>
           {downloading ? "…" : dataGone ? "downloaded" : "JSON"}
         </span>
       </button>
-      <button
-        onClick={() => setDeleteOpen((v) => !v)}
-        className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-4"
-        style={{ background: "color-mix(in srgb, var(--danger) 8%, transparent)" }}
-      >
-        <span className="font-body text-[12px]" style={{ color: "var(--danger)" }}>Delete account</span>
-        <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{deleteOpen ? "close" : "permanent"}</span>
-      </button>
-      {deleteOpen && (
-        <div className="mb-4 rounded-xl p-3.5" style={{ background: "var(--surface)", border: "1px solid color-mix(in srgb, var(--danger) 25%, transparent)" }}>
-          <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
-            Deletes your account and all of your uploads, comments, likes, follows, and settings. This cannot be undone.
-          </p>
-          <input
-            type="password"
-            placeholder="Password"
-            value={deletePassword}
-            onChange={(e) => { setDeleteError(null); setDeletePassword(e.target.value); }}
-            className="w-full mb-2 rounded-lg px-3 py-2 font-body text-[12px] outline-none"
-            style={{ background: "rgba(0,0,0,0.3)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
-          />
-          <input
-            placeholder={`Type ${currentUser.username} to confirm`}
-            value={deleteConfirm}
-            onChange={(e) => { setDeleteError(null); setDeleteConfirm(e.target.value); }}
-            className="w-full mb-2 rounded-lg px-3 py-2 font-body text-[12px] outline-none"
-            style={{ background: "rgba(0,0,0,0.3)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
-          />
-          {deleteError && <p className="font-body text-[12px] mb-2" style={{ color: "var(--danger)" }}>{deleteError}</p>}
-          <button
-            onClick={handleDelete}
-            disabled={deleting || deleteConfirm !== currentUser.username || !deletePassword}
-            className="w-full rounded-full py-2.5 font-display text-xs font-bold"
-            style={{ background: "linear-gradient(135deg,var(--danger-2),var(--danger))", color: "var(--void)", opacity: deleting || deleteConfirm !== currentUser.username || !deletePassword ? 0.45 : 1 }}
-          >
-            {deleting ? "Deleting…" : "Permanently delete account"}
-          </button>
-        </div>
-      )}
+
+      {mediaError && <p className="font-body text-[11px] mb-2" style={{ color: "var(--danger)" }}>{mediaError}</p>}
+
+      <div className="mt-6 pt-4 border-t" style={{ borderColor: "color-mix(in srgb, var(--danger) 30%, transparent)" }}>
+        <p className="font-display text-[14px] font-bold mb-1" style={{ color: "var(--danger)" }}>Danger zone</p>
+        <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+          Deleting your account removes your uploads, comments, likes, follows, and settings. This cannot be undone.
+        </p>
+        <button
+          onClick={() => setDeleteOpen((v) => !v)}
+          className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-4"
+          style={{ background: "color-mix(in srgb, var(--danger) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--danger) 22%, transparent)" }}
+        >
+          <span className="font-body text-[12px] font-semibold" style={{ color: "var(--danger)" }}>Delete account</span>
+          <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{deleteOpen ? "close" : "permanent"}</span>
+        </button>
+        {deleteOpen && (
+          <div className="mb-4 rounded-xl p-3.5" style={{ background: "var(--surface)", border: "1px solid color-mix(in srgb, var(--danger) 25%, transparent)" }}>
+            <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
+              Type your password and username to confirm. There is no recovery.
+            </p>
+            <input
+              type="password"
+              placeholder="Password"
+              value={deletePassword}
+              onChange={(e) => { setDeleteError(null); setDeletePassword(e.target.value); }}
+              className="w-full mb-2 rounded-lg px-3 py-2 font-body text-[12px] outline-none"
+              style={{ background: "rgba(0,0,0,0.3)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+            />
+            <input
+              placeholder={`Type ${currentUser.username} to confirm`}
+              value={deleteConfirm}
+              onChange={(e) => { setDeleteError(null); setDeleteConfirm(e.target.value); }}
+              className="w-full mb-2 rounded-lg px-3 py-2 font-body text-[12px] outline-none"
+              style={{ background: "rgba(0,0,0,0.3)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+            />
+            {deleteError && <p className="font-body text-[12px] mb-2" style={{ color: "var(--danger)" }}>{deleteError}</p>}
+            <button
+              onClick={handleDelete}
+              disabled={deleting || deleteConfirm !== currentUser.username || !deletePassword}
+              className="w-full rounded-full py-2.5 font-display text-xs font-bold"
+              style={{ background: "linear-gradient(135deg,var(--danger-2),var(--danger))", color: "var(--void)", opacity: deleting || deleteConfirm !== currentUser.username || !deletePassword ? 0.45 : 1 }}
+            >
+              {deleting ? "Deleting…" : "Permanently delete account"}
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -7311,6 +7450,7 @@ function getSubPageTitle(page) {
     case "reports": return "Reports & appeals";
     case "analytics": return "Creator analytics";
     case "about": return "About you";
+    case "care-centre": return "Care Centre";
     default: return "Settings";
   }
 }
@@ -8070,7 +8210,7 @@ function MyModerationPanel({ onClose }) {
 // links to the public transparency docs. Reports *about* someone's own
 // content stay in My Moderation; this is the reporter's side.
 // ---------------------------------------------------------------------------
-function CareCentrePanel({ onClose, onOpenMyModeration }) {
+function CareCentreBody({ onOpenMyModeration, onNavigate, embedded = false }) {
   const [tab, setTab] = useState("support");
   const [country, setCountry] = useState(() => detectCountryCode());
   const [reports, setReports] = useState([]);
@@ -8087,24 +8227,26 @@ function CareCentrePanel({ onClose, onOpenMyModeration }) {
   }, []);
 
   const active = getCountry(country);
-  const tabs = [["support", "Support"], ["reports", "Your reports"], ["appeals", "Appeals"], ["transparency", "Transparency"]];
+  const tabs = [["support", "Support"], ["reports", "Your reports"], ["appeals", "Appeals"], ["transparency", "Transparency"], ["controls", "Controls"]];
   const changeCountry = (next) => { setCountry(next); saveCareCountry(next); };
 
   const statusLabel = (r) => r.status === "PENDING" ? "in review" : r.status === "REMOVED" ? "action taken" : "no action";
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
-      <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
-        <button onClick={onClose} aria-label="Close" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
-        <h2 className="font-display text-base font-bold" style={{ color: "var(--text-primary)" }}>Care Centre</h2>
-      </div>
-      <div className="flex gap-2 px-4 py-2.5 overflow-x-auto no-scrollbar border-b" style={{ borderColor: "var(--hairline)" }}>
+    <div className={embedded ? "" : "absolute inset-0 z-30 flex flex-col"} style={embedded ? undefined : { background: "var(--void)" }}>
+      {!embedded && (
+        <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
+          <button onClick={onClose} aria-label="Close" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+          <h2 className="font-display text-base font-bold" style={{ color: "var(--text-primary)" }}>Care Centre</h2>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 px-4 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
         {tabs.map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)} className={`chip !py-1.5 !text-[12px] flex-shrink-0 ${tab === id ? "chip--solid" : ""}`}>{label}</button>
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-8" style={{ scrollbarWidth: "none" }}>
+      <div className={embedded ? "px-0 pt-4 pb-8" : "flex-1 overflow-y-scroll px-4 pt-4 pb-8"} style={{ scrollbarWidth: "none" }}>
         {tab === "support" && (
           <>
             <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
@@ -8213,6 +8355,59 @@ function CareCentrePanel({ onClose, onOpenMyModeration }) {
             <a href={APPEALS_URL} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1 mt-3 font-body text-[11px]" style={{ color: "var(--glint-1)" }}>
               Read the full appeals policy <ExternalLink size={11} />
             </a>
+          </>
+        )}
+
+        {tab === "controls" && (
+          <>
+            <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+              Security, privacy, feed controls, and your data live here so the main Settings list stays short. Nothing was removed; it moved.
+            </p>
+            {[
+              ["security", KeyRound, "Security", "Two-factor auth, active sessions, QR sign-in"],
+              ["privacy", Lock, "Privacy", "Private account, presence, blocked & muted, follower-list search"],
+              ["feed", Clock, "Feed & algorithm", "Chronological order, muted topics, hide counts"],
+              ["data", Download, "Your data", "Download all videos and photos, export JSON, delete account"],
+            ].map(([page, Icon, title, hint]) => (
+              <button
+                key={page}
+                onClick={() => onNavigate?.(page)}
+                className="flex items-center justify-between gap-3 w-full px-4 py-3.5 rounded-2xl mb-2 text-left press"
+                style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon size={15} style={{ color: "var(--glint-1)", flexShrink: 0 }} />
+                  <span className="min-w-0">
+                    <span className="font-body text-[13px] font-semibold block" style={{ color: "var(--text-primary)" }}>{title}</span>
+                    <span className="font-body text-[11px] block mt-0.5" style={{ color: "var(--text-muted)" }}>{hint}</span>
+                  </span>
+                </span>
+                <ChevronRight size={16} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+              </button>
+            ))}
+
+            <div className="rounded-2xl p-4 mt-4" style={{ background: "rgba(255, 90, 90, 0.07)", border: "1px solid rgba(255, 90, 90, 0.28)" }}>
+              <p className="font-display text-[14px] font-bold mb-1" style={{ color: "var(--danger)" }}>Danger zone</p>
+              <p className="font-body text-[12px] leading-relaxed mb-3" style={{ color: "var(--text-muted)" }}>
+                These actions are permanent or sign you out everywhere. Take your time.
+              </p>
+              <button
+                onClick={() => onNavigate?.("security")}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl mb-2 press"
+                style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}
+              >
+                <span className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>Advanced security</span>
+                <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>2FA, sessions</span>
+              </button>
+              <button
+                onClick={() => onNavigate?.("data")}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl press"
+                style={{ background: "rgba(255, 90, 90, 0.12)", border: "1px solid rgba(255, 90, 90, 0.35)" }}
+              >
+                <span className="font-body text-[12px] font-semibold" style={{ color: "var(--danger)" }}>Delete my account</span>
+                <span className="font-body text-[11px]" style={{ color: "var(--danger)" }}>permanent</span>
+              </button>
+            </div>
           </>
         )}
 
@@ -8823,7 +9018,7 @@ function pickRecorderMime() {
 const RECORD_RING_RADIUS = 45;
 const RECORD_RING_CIRCUMFERENCE = 2 * Math.PI * RECORD_RING_RADIUS;
 
-function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, onPhotoPicked }) {
+function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, onPhotoPicked, onGoLive }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   // Preview zoom/pan, in canvas pixels. zoom 1 = cover (what the viewfinder
@@ -8870,6 +9065,8 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   // so pinch-zoom and framing carry into the still the same way they do in video.
   const [shootKind, setShootKind] = useState("video");
   const [snappedPhotos, setSnappedPhotos] = useState([]); // [{ id, file, url }]
+  const [liveTitle, setLiveTitle] = useState("");
+  const [liveError, setLiveError] = useState(null);
   const [flash, setFlash] = useState(false);
   const snappedRef = useRef(snappedPhotos);
   snappedRef.current = snappedPhotos;
@@ -9541,7 +9738,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
             </button>
 
             <div className="cam-switch" role="group" aria-label="Post to">
-              {[["pulse", "Pulse"], ["circle", "Circles"]].map(([key, label]) => (
+              {[["pulse", "Pulse"], ["circle", "Circles"], ["live", "Live"]].map(([key, label]) => (
                 <button
                   key={key}
                   onClick={() => onChangeMode(key)}
@@ -9618,7 +9815,52 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
         <div className="absolute inset-0 pointer-events-none" style={{ background: "rgba(255,255,255,0.68)", zIndex: 5 }} />
       )}
 
-      {showControls && (
+      {mode === "live" && !isRecording && (
+        <div className="relative px-6 pb-8" style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.82), transparent)", paddingTop: "24px" }}>
+          <p className="font-display text-[18px] font-bold mb-1" style={{ color: "#fff" }}>Set up your live</p>
+          <p className="font-body text-[12px] mb-3" style={{ color: "rgba(255,255,255,0.7)" }}>
+            Your followers can watch and chat. You can end it anytime, and only your camera and mic are broadcast.
+          </p>
+          <input
+            value={liveTitle}
+            onChange={(e) => { setLiveTitle(e.target.value); setLiveError(null); }}
+            maxLength={80}
+            placeholder="What’s the live about?"
+            aria-label="Live title"
+            className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-2"
+            style={{ background: "rgba(0,0,0,0.45)", color: "#fff", border: "1px solid rgba(255,255,255,0.2)" }}
+          />
+          {liveError && <p className="font-body text-[11px] mb-2" style={{ color: "#ff8a7a" }}>{liveError}</p>}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              className="rounded-full px-4 py-3 font-display text-[13px] font-bold"
+              style={{ background: "rgba(255,255,255,0.1)", color: "#fff", border: "1px solid rgba(255,255,255,0.16)" }}
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => {
+                if (!liveTitle.trim()) { setLiveError("Give your live a title first"); return; }
+                onGoLive?.({ title: liveTitle.trim() });
+              }}
+              disabled={!liveTitle.trim()}
+              className="flex-1 rounded-full py-3 font-display text-[13px] font-bold"
+              style={{
+                background: liveTitle.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "rgba(255,255,255,0.12)",
+                color: liveTitle.trim() ? "var(--void)" : "rgba(255,255,255,0.5)",
+              }}
+            >
+              Go live
+            </button>
+          </div>
+          <p className="font-body text-[10px] mt-2 text-center" style={{ color: "rgba(255,255,255,0.5)" }}>
+            Tap the flip button above to switch camera. Your stream starts when you tap Go live.
+          </p>
+        </div>
+      )}
+
+      {showControls && mode !== "live" && (
         <div className="relative px-6 pb-8" style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.65), transparent)", paddingTop: "24px" }}>
           {/* Video vs Photo mode switch — Circles get the same stills ability. */}
           <div className="flex items-center justify-center mb-3">
@@ -15105,7 +15347,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
         <div className="flex flex-col items-center gap-2 mb-5">
           <GlintMark size={54} />
           <p className="font-display text-[24px] font-bold" style={{ color: "var(--text-primary)", letterSpacing: "-0.02em" }}>Scan to sign in</p>
-          <p className="font-body text-[12px] text-center max-w-[300px]" style={{ color: "var(--text-muted)" }}>
+          <p className="font-body text-[12px] text-center self-center max-w-[300px]" style={{ color: "var(--text-muted)" }}>
             On a phone that’s already signed in, open Settings → Security → Scan a sign-in code.
           </p>
         </div>
@@ -15121,7 +15363,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
               </button>
             )}
             {qrError && <p className="font-body text-[12px] text-center mt-2" style={{ color: "var(--danger)" }}>{qrError}</p>}
-            <p className="font-body text-[11px] text-center mt-3 max-w-[300px]" style={{ color: "var(--text-muted)" }}>
+            <p className="font-body text-[11px] text-center self-center mt-3 max-w-[300px]" style={{ color: "var(--text-muted)" }}>
               The code is single-use and expires in two minutes. Nothing signs in until the phone approves it.
             </p>
           </>
@@ -15439,9 +15681,12 @@ export default function GlintPrototype() {
   const [commentsInitialId, setCommentsInitialId] = useState(null); // comment to focus
   const [reportSheet, setReportSheet] = useState(null); // { resource, resourceId } | null
   const [moderationInitialTab, setModerationInitialTab] = useState("overview");
-  const [panelOpen, setPanelOpen] = useState(null); // 'messages' | 'notifications' | 'profile' | 'settings' | 'owner-console' | 'my-moderation' | 'care-centre' | 'moderation-queue' | 'two-factor' | 'active-sessions' | 'follow-requests' | 'block-mute' | null
+  const [panelOpen, setPanelOpen] = useState(null); // 'messages' | 'notifications' | 'profile' | 'settings' | 'owner-console' | 'my-moderation' | 'moderation-queue' | 'two-factor' | 'active-sessions' | 'follow-requests' | 'block-mute' | null
   const [liveOpen, setLiveOpen] = useState(false);
-  const [liveCount, setLiveCount] = useState(0);
+  const [liveRooms, setLiveRooms] = useState([]);
+  const [liveInitialRoom, setLiveInitialRoom] = useState(null);
+  const [liveAutoTitle, setLiveAutoTitle] = useState("");
+  const [activePulse, setActivePulse] = useState(null);
   const [stampSubmitOpen, setStampSubmitOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [captureMode, setCaptureMode] = useState("pulse"); // 'pulse' | 'circle'
@@ -15477,12 +15722,25 @@ export default function GlintPrototype() {
     if (!currentUser) return undefined;
     let cancelled = false;
     const load = () => api.getLiveRooms()
-      .then((rows) => { if (!cancelled) setLiveCount(rows.length); })
+      .then((rows) => { if (!cancelled) setLiveRooms(rows); })
       .catch(() => {});
     load();
-    const timer = setInterval(load, 60_000);
-    return () => { cancelled = true; clearInterval(timer); };
+    const timer = setInterval(load, 20_000);
+    const refresh = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
   }, [currentUser?.id]);
+
+  const liveRoomByHost = {};
+  for (const room of liveRooms) {
+    if (room?.host?.id) liveRoomByHost[room.host.id] = room;
+  }
   const [ignoredUpdate, setIgnoredUpdate] = useState(() => readIgnoredUpdate());
   const [pulses, setPulses] = useState([]);
   // Read the open video from feed state so likes/shares made in the viewer
@@ -16077,7 +16335,7 @@ export default function GlintPrototype() {
       if (searchOpen) return setSearchOpen(false);
       if (soundOpen) return setSoundOpen(null);
       if (panelOpen !== null) {
-        const subPages = ["two-factor", "active-sessions", "follow-requests", "block-mute", "my-moderation", "moderation-queue", "care-centre"];
+        const subPages = ["two-factor", "active-sessions", "follow-requests", "block-mute", "my-moderation", "moderation-queue"];
         return setPanelOpen(subPages.includes(panelOpen) ? "settings" : null);
       }
     };
@@ -16422,7 +16680,6 @@ export default function GlintPrototype() {
         "follow-requests": "settings",
         "block-mute": "settings",
         "my-moderation": "settings",
-        "care-centre": "settings",
         "moderation-queue": "profile",
       }[panelOpen];
       setPanelOpen(parent ?? null);
@@ -16583,23 +16840,16 @@ export default function GlintPrototype() {
                         activeFeedprint={activeFeedprint}
                         onClearFeedprint={clearFeedprintLens}
                       />
-                      <button
-                        onClick={() => { setLiveOpen(true); api.getLiveRooms().then((rows) => setLiveCount(rows.length)).catch(() => {}); }}
-                        aria-label="Live"
-                        className="press absolute flex items-center gap-1.5 px-3 py-1.5 rounded-full"
-                        style={{
-                          top: "calc(env(safe-area-inset-top) + 62px)",
-                          right: 12,
-                          zIndex: 19,
-                          background: "rgba(13, 20, 16, 0.78)",
-                          border: liveCount > 0 ? "1px solid var(--glint-1)" : "1px solid var(--hairline)",
-                          backdropFilter: "blur(14px)",
-                          WebkitBackdropFilter: "blur(14px)",
-                        }}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full" style={{ background: liveCount > 0 ? "var(--danger)" : "var(--text-muted)" }} />
-                        <span className="font-body text-[11px] font-bold uppercase" style={{ color: liveCount > 0 ? "var(--glint-1)" : "var(--text-muted)", letterSpacing: "0.08em" }}>Live</span>
-                      </button>
+                      {activePulse && currentUser && activePulse.userId !== currentUser.id && (
+                        <button
+                          onClick={() => setReportSheet({ resource: "Pulse", resourceId: activePulse.id })}
+                          aria-label="Report"
+                          className="press absolute right-3 z-20"
+                          style={{ top: activeFeedprint ? "calc(env(safe-area-inset-top) + 118px)" : "72px" }}
+                        >
+                          <span className="media-control"><Flag size={18} strokeWidth={2} /></span>
+                        </button>
+                      )}
                     </>
                   )}
 
@@ -16622,6 +16872,9 @@ export default function GlintPrototype() {
                       onOpenAudioLibrary={handleOpenAudioLibrary}
                       currentUser={currentUser}
                       onRefresh={() => loadAppData({ background: true })}
+                      liveRoomByHost={liveRoomByHost}
+                      onOpenLiveRoom={(room) => { setLiveInitialRoom(room); setLiveOpen(true); }}
+                      onActiveChange={setActivePulse}
                     />
                   )}
                   {tab === "circles" && (
@@ -16725,7 +16978,7 @@ export default function GlintPrototype() {
                       onClose={() => setPanelOpen("profile")}
                       onSettingsChange={handleSettingsChange}
                       onOpenMyModeration={() => setPanelOpen("my-moderation")}
-                      onOpenCareCentre={() => setPanelOpen("care-centre")}
+                      onOpenLiveCentre={() => { setPanelOpen(null); setLiveOpen(true); }}
                       onOpenTwoFactor={() => setPanelOpen("two-factor")}
                       onOpenSessions={() => setPanelOpen("active-sessions")}
                       onOpenFollowRequests={() => setPanelOpen("follow-requests")}
@@ -16764,14 +17017,15 @@ export default function GlintPrototype() {
                   {liveOpen && (
                     <LiveHub
                       currentUser={currentUser}
+                      initialRoom={liveInitialRoom}
+                      initialTitle={liveAutoTitle}
                       onClose={() => {
                         setLiveOpen(false);
-                        api.getLiveRooms().then((rows) => setLiveCount(rows.length)).catch(() => {});
+                        setLiveInitialRoom(null);
+                        setLiveAutoTitle("");
+                        api.getLiveRooms().then((rows) => setLiveRooms(rows)).catch(() => {});
                       }}
                     />
-                  )}
-                  {panelOpen === "care-centre" && (
-                    <CareCentrePanel onClose={() => setPanelOpen("settings")} onOpenMyModeration={() => setPanelOpen("my-moderation")} />
                   )}
                    {createOpen && (
                      <CreateEventSheet onClose={() => setCreateOpen(false)} onCreated={handleCreateEvent} currentUser={currentUser} />
@@ -16870,6 +17124,13 @@ export default function GlintPrototype() {
                         setComposerMode(captureMode);
                       }}
                       onDraftSaved={handleDraftSaved}
+                      onGoLive={({ title }) => {
+                        setCameraOpen(false);
+                        setCaptureMode("pulse");
+                        setLiveInitialRoom(null);
+                        setLiveAutoTitle(title);
+                        setLiveOpen(true);
+                      }}
                       onPhotoPicked={(files, mode) => {
                         setPhotoFiles(files);
                         setPhotoPostMode(mode || captureMode);
