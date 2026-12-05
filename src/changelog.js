@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.13",
+    date: "2026-12-05",
+    title: "Cleaner report flow and avatars",
+    items: [
+      "Removed the em dashes from reporting and moderation messages.",
+      "Suggested circles in search now show a proper avatar or an intentional fallback instead of a blank circle.",
+    ],
+  },
+  {
     version: "1.2.12",
     date: "2026-12-05",
     title: "A calmer comment composer",

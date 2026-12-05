@@ -972,7 +972,17 @@ function SearchScreen({ pulses, currentUser, onClose, onOpenPulse, onOpenProfile
                   <div key={u.id} className="flex flex-col items-center gap-1.5 flex-shrink-0" style={{ width: "64px" }}>
                     <button onClick={() => handleOpenPerson(u)} className="w-14 h-14 rounded-full p-0.5" style={ringStyle(followState(u) !== "none", gradientFor(u.id))}>
                       <div className="w-full h-full rounded-full p-0.5" style={{ background: "var(--void)" }}>
-                        <div className="w-full h-full rounded-full" style={{ background: `linear-gradient(135deg, ${gradientFor(u.id)[0]}, ${gradientFor(u.id)[1]})` }} />
+                        <div className="relative w-full h-full rounded-full overflow-hidden flex items-center justify-center" style={{ background: `linear-gradient(135deg, ${gradientFor(u.id)[0]}, ${gradientFor(u.id)[1]})` }}>
+                          <User size={18} style={{ color: "var(--void)" }} />
+                          {avatarSrc(u.avatarUrl) && (
+                            <img
+                              src={avatarSrc(u.avatarUrl)}
+                              alt=""
+                              className="absolute inset-0 w-full h-full object-cover"
+                              onError={(e) => { e.currentTarget.style.display = "none"; }}
+                            />
+                          )}
+                        </div>
                       </div>
                     </button>
                     <span className="font-body text-[12px] truncate w-full text-center" style={{ color: "var(--text-primary)" }}>{u.username}</span>
@@ -1417,7 +1427,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
-            <span className="font-body text-[12px] font-medium" style={{ color: "var(--glint-1)" }}>Pending review — hidden from other feeds until cleared</span>
+            <span className="font-body text-[12px] font-medium" style={{ color: "var(--glint-1)" }}>Pending review. Hidden from other feeds until cleared</span>
           </div>
         )}
         <button
@@ -7040,7 +7050,7 @@ function ReportSheet({ resource, resourceId, onClose, onReported }) {
       const result = await api.reportContent({ resource, resourceId, reason, details: details.trim() || undefined });
       onReported?.(result);
       onClose();
-      toast("Report submitted — a moderator will review it");
+      toast("Report submitted. A moderator will review it");
     } catch (err) {
       setError(err.message || "Couldn’t submit report");
     } finally {
@@ -7055,7 +7065,7 @@ function ReportSheet({ resource, resourceId, onClose, onReported }) {
         <div className="w-10 h-1 rounded-full mx-auto mb-4" style={{ background: "rgba(255,255,255,0.15)" }} />
         <h2 className="font-display text-base font-bold mb-1" style={{ color: "var(--text-primary)" }}>Report</h2>
         <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-          A moderator reviews this — nothing gets automatically removed just for being reported.
+          A moderator reviews this. Nothing gets automatically removed just for being reported.
         </p>
         <div className="flex flex-col gap-1.5 mb-3">
           {REPORT_REASONS.map((r) => (
@@ -7135,7 +7145,7 @@ function MyModerationPanel({ onClose }) {
       <div className="flex-1 overflow-y-scroll px-4 pt-3" style={{ scrollbarWidth: "none" }}>
         {loading && <p className="font-body text-xs py-4" style={{ color: "var(--text-muted)" }}>loading…</p>}
         {!loading && items.length === 0 && (
-          <p className="font-body text-xs py-8 text-center" style={{ color: "var(--text-muted)" }}>nothing here — none of your content has been reported</p>
+          <p className="font-body text-xs py-8 text-center" style={{ color: "var(--text-muted)" }}>nothing here. None of your content has been reported</p>
         )}
         {items.map((f) => (
           <div key={f.id} className="rounded-2xl p-3.5 mb-3" style={{ background: "var(--surface)" }}>
@@ -7148,7 +7158,7 @@ function MyModerationPanel({ onClose }) {
                 <Clock size={14} style={{ color: "var(--text-muted)" }} />
               )}
               <span className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                {f.resource} — {REPORT_REASONS.find((r) => r.id === f.reason)?.label ?? f.reason}
+                {f.resource} · {REPORT_REASONS.find((r) => r.id === f.reason)?.label ?? f.reason}
               </span>
             </div>
             {f.preview && <p className="font-body text-[12px] mb-1.5" style={{ color: "var(--text-muted)" }}>"{f.preview}"</p>}
@@ -7157,7 +7167,7 @@ function MyModerationPanel({ onClose }) {
                 ? "Pending human review."
                 : f.resolution === "REMOVED"
                 ? "Removed after review."
-                : "Reviewed — no action taken, your content is unaffected."}
+                : "Reviewed. No action taken, your content is unaffected."}
             </p>
 
             {f.resolved && f.resolution === "REMOVED" && f.note && (
@@ -7191,7 +7201,7 @@ function MyModerationPanel({ onClose }) {
             {f.appeal && (
               <div className="mt-2.5 pt-2.5 border-t" style={{ borderColor: "var(--hairline)" }}>
                 <p className="font-body text-[12px] font-semibold mb-1" style={{ color: "var(--text-primary)" }}>
-                  Appeal: {f.appeal.status === "PENDING" ? "under review" : f.appeal.status === "OVERTURNED" ? "granted — content restored" : "denied"}
+                  Appeal: {f.appeal.status === "PENDING" ? "under review" : f.appeal.status === "OVERTURNED" ? "granted. Content restored" : "denied"}
                 </p>
                 {f.appeal.decisionNote && (
                   <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>"{f.appeal.decisionNote}"</p>
@@ -7550,7 +7560,7 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
           </div>
         )}
         {tab === "reports" && !loading && reports.length === 0 && (
-          <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>queue is empty — nothing to review</p>
+          <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>queue is empty. Nothing to review</p>
         )}
         {tab === "reports" && sortedReports.map((g) => (
           <div key={`${g.resource}:${g.resourceId}`} className="rounded-2xl p-3.5 mb-3" style={{ background: "var(--surface)", border: g.reportCount > 1 || g.reasons.includes("AI_CONTENT_SCAN") ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}>
@@ -13333,7 +13343,7 @@ function SuspendedScreen({ suspendedUntil, reason, onLogout }) {
         {until ? `Suspended until ${until.toLocaleDateString()} at ${until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : "This suspension is indefinite."}
       </p>
       <p className="font-body text-[12px] mt-3 max-w-[280px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        If you believe this is a mistake, you can appeal from the moderation section once the suspension lifts — or contact support.
+        If you believe this is a mistake, you can appeal from the moderation section once the suspension lifts, or contact support.
       </p>
       <button onClick={onLogout} className="chip mt-6">Log out</button>
     </div>
