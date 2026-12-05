@@ -92,27 +92,3 @@ export function stopAllCallSounds() {
   stopCallLoops()
   stop(endTone)
 }
-
-// Call on the first user gesture to give mobile browsers a chance to unlock
-// the shared audio elements before an incoming call arrives.
-export function primeCallSounds() {
-  ensure()
-  // Never interrupt a call sound that is already playing. The first gesture
-  // can be Answer or Decline, and priming at that moment would pause it.
-  if ((connecting && !connecting.paused) || (ringtone && !ringtone.paused) || (endTone && !endTone.paused)) return
-  for (const audio of [connecting, ringtone, endTone]) {
-    if (!audio) continue
-    try {
-      audio.muted = true
-      audio.play().then(() => {
-        audio.pause()
-        audio.currentTime = 0
-        audio.muted = false
-      }).catch(() => {
-        audio.muted = false
-      })
-    } catch {
-      audio.muted = false
-    }
-  }
-}

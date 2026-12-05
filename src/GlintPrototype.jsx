@@ -12,7 +12,7 @@ import { activeServer, markConnected, saveCustomServer, isConnected, clearConnec
 import { initPush } from "./push";
 import { isNativeApp, isMobileDevice } from "./device";
 import { APP_VERSION, compareVersions, ignoreUpdate, isUpdateSuppressed, readIgnoredUpdate } from "./version";
-import { playCallEndSound, primeCallSounds, startConnectingSound, startRingtoneSound, stopAllCallSounds, stopCallLoops, stopConnectingSound, stopRingtoneSound } from "./callSounds";
+import { playCallEndSound, startConnectingSound, startRingtoneSound, stopAllCallSounds, stopCallLoops, stopConnectingSound, stopRingtoneSound } from "./callSounds";
 import { hapticTap, hapticSelect, hapticSend, hapticSuccess, hapticWarning, hapticTick, isHapticsEnabled, setHapticsEnabled } from "./haptics";
 import glintLogo from "./assets/glint-logo.png";
 import "./liquid-glass"; // attaches window.liquidGlass (Chromium refraction + frosted fallback)
@@ -13882,17 +13882,6 @@ export default function GlintPrototype() {
     };
     window.addEventListener("error", hideBrokenImage, true);
     return () => window.removeEventListener("error", hideBrokenImage, true);
-  }, []);
-
-  // Give mobile browsers a user gesture to unlock the shared call audio before
-  // an incoming call needs to play the ringtone.
-  useEffect(() => {
-    const prime = () => {
-      primeCallSounds();
-      window.removeEventListener("pointerdown", prime);
-    };
-    window.addEventListener("pointerdown", prime, { once: true });
-    return () => window.removeEventListener("pointerdown", prime);
   }, []);
 
   // If someone leaves the app open across the 24-hour ignore window, re-render

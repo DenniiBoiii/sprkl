@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.9",
+    date: "2026-12-05",
+    title: "No more stray ringtone",
+    items: [
+      "Fixed the call ringtone firing when you tapped the Messages icon.",
+      "Call sounds now start only when an actual call screen is open.",
+    ],
+  },
+  {
     version: "1.2.8",
     date: "2026-12-05",
     title: "Call sounds",
