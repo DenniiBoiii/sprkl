@@ -4,6 +4,25 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.11",
+    date: "2026-12-05",
+    title: "GIPHY stickers in comments",
+    items: [
+      "The emoji reaction row is now five trending GIPHY stickers, plus a searchable sticker picker.",
+      "Stickers are requested with GIPHY's safe rating, and the picker shows GIPHY attribution.",
+      "Existing custom sticker reactions still render in old comments.",
+    ],
+  },
+  {
+    version: "1.2.10",
+    date: "2026-12-05",
+    title: "Group call history",
+    items: [
+      "Group calls now appear in the Calls tab with the group name, host, duration, and how many people joined.",
+      "Tap a group call row to open the group, or use the call button to start a new one.",
+    ],
+  },
+  {
     version: "1.2.9",
     date: "2026-12-05",
     title: "No more stray ringtone",

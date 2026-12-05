@@ -110,6 +110,30 @@ export function presenceView(user: {
   return { online, lastSeenAt }
 }
 
+// Close a persisted group-call row. The live mesh can vanish at any moment
+// (host ends, everyone leaves, socket drops), so every exit path calls this.
+async function finalizeGroupCall(prisma: PrismaClient, callId: string, participantCount: number) {
+  try {
+    const row = await prisma.groupCall.findUnique({ where: { callId }, select: { answeredAt: true } })
+    if (!row) return
+    const now = new Date()
+    const durationSeconds = row.answeredAt
+      ? Math.max(0, Math.round((now.getTime() - row.answeredAt.getTime()) / 1000))
+      : 0
+    await prisma.groupCall.update({
+      where: { callId },
+      data: {
+        status: row.answeredAt ? CallStatus.COMPLETED : CallStatus.CANCELLED,
+        endedAt: now,
+        durationSeconds,
+        participantCount: Math.max(1, participantCount),
+      },
+    })
+  } catch {
+    /* call history must never break the live call */
+  }
+}
+
 // Blocking is symmetric in this app (blocks apply in both directions), so a
 // block from either side makes the thread untouchable — you can't see, open,
 // or send to someone who's blocked you, and they can't see or send to you.
@@ -282,6 +306,16 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const callType = msg.callType === "video" ? CallType.VIDEO : CallType.AUDIO
         const call: ActiveGroupCall = { callId, groupId, hostId: userId, type: callType, participants: new Set([userId]), createdAt: Date.now() }
         groupCalls.set(callId, call)
+        await prisma.groupCall.create({
+          data: {
+            callId,
+            groupId,
+            hostId: userId,
+            type: callType,
+            status: CallStatus.RINGING,
+            participantCount: 1,
+          },
+        }).catch(() => {})
         const fromUser = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true },
@@ -309,6 +343,14 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (!member) return
         const existing = [...call.participants]
         call.participants.add(userId)
+        await prisma.groupCall.updateMany({
+          where: { callId, answeredAt: null },
+          data: { status: CallStatus.ANSWERED, answeredAt: new Date() },
+        }).catch(() => {})
+        await prisma.groupCall.updateMany({
+          where: { callId },
+          data: { participantCount: call.participants.size },
+        }).catch(() => {})
         const fromUser = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true },
@@ -345,13 +387,21 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const call = groupCalls.get(callId)
         if (!call) return
         if (msg.kind === "group-call-end" || call.hostId === userId) {
+          await finalizeGroupCall(prisma, callId, call.participants.size)
           groupCalls.delete(callId)
           broadcastGroupCall(call, groupCallPayload("group-call-ended", call, { by: userId }))
           return
         }
         call.participants.delete(userId)
+        await prisma.groupCall.updateMany({
+          where: { callId },
+          data: { participantCount: call.participants.size },
+        }).catch(() => {})
         broadcastGroupCall(call, groupCallPayload("group-call-left", call, { userId }))
-        if (call.participants.size === 0) groupCalls.delete(callId)
+        if (call.participants.size === 0) {
+          await finalizeGroupCall(prisma, callId, 0)
+          groupCalls.delete(callId)
+        }
         return
       }
 
@@ -464,12 +514,20 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
       for (const [callId, call] of groupCalls) {
         if (!call.participants.has(userId)) continue
         if (call.hostId === userId) {
+          void finalizeGroupCall(prisma, callId, call.participants.size)
           groupCalls.delete(callId)
           broadcastGroupCall(call, groupCallPayload("group-call-ended", call, { by: userId }))
         } else {
           call.participants.delete(userId)
+          void prisma.groupCall.updateMany({
+            where: { callId },
+            data: { participantCount: call.participants.size },
+          }).catch(() => {})
           broadcastGroupCall(call, groupCallPayload("group-call-left", call, { userId }))
-          if (call.participants.size === 0) groupCalls.delete(callId)
+          if (call.participants.size === 0) {
+            void finalizeGroupCall(prisma, callId, 0)
+            groupCalls.delete(callId)
+          }
         }
       }
     }
@@ -582,15 +640,28 @@ export function registerDmRoutes(
     res.json(ordered)
   })
 
-  // GET /dm/calls — recent call history across every thread, newest first.
-  // The Messages inbox shows this behind a Chats / Calls switch.
+  // GET /dm/calls — recent direct and group call history, newest first.
+  // The Messages inbox shows this behind the Calls tab.
   app.get("/dm/calls", requireAuth, async (req: Request, res: Response) => {
     const me = req.user!.id
-    const calls = await prisma.call.findMany({
-      where: { OR: [{ callerId: me }, { calleeId: me }] },
-      orderBy: { startedAt: "desc" },
-      take: 100,
-    })
+
+    const [calls, groupCalls] = await Promise.all([
+      prisma.call.findMany({
+        where: { OR: [{ callerId: me }, { calleeId: me }] },
+        orderBy: { startedAt: "desc" },
+        take: 100,
+      }),
+      prisma.groupCall.findMany({
+        where: { group: { members: { some: { userId: me } } } },
+        orderBy: { startedAt: "desc" },
+        take: 100,
+        include: {
+          group: { select: { id: true, name: true } },
+          host: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true } },
+        },
+      }),
+    ])
+
     const blocked = await blockedUserIds(prisma, me)
     const visible = calls.filter((c) => !blocked.has(c.callerId === me ? c.calleeId : c.callerId))
     const partnerIds = [...new Set(visible.map((c) => (c.callerId === me ? c.calleeId : c.callerId)))]
@@ -601,26 +672,49 @@ export function registerDmRoutes(
         })
       : []
     const partnerById = new Map(partners.map((p) => [p.id, { ...p, ...presenceView(p) }]))
+
+    const direct = visible
+      .map((c) => {
+        const outgoing = c.callerId === me
+        const partnerId = outgoing ? c.calleeId : c.callerId
+        return {
+          id: c.id,
+          callId: c.callId,
+          kind: "DIRECT" as const,
+          type: c.type,
+          status: c.status,
+          direction: outgoing ? "OUTGOING" : "INCOMING",
+          missed: c.status === CallStatus.MISSED && !outgoing,
+          startedAt: c.startedAt,
+          answeredAt: c.answeredAt,
+          endedAt: c.endedAt,
+          durationSeconds: c.durationSeconds,
+          partner: partnerById.get(partnerId) ?? null,
+        }
+      })
+      .filter((c) => c.partner !== null)
+
+    const group = groupCalls.map((c) => ({
+      id: c.id,
+      callId: c.callId,
+      kind: "GROUP" as const,
+      type: c.type,
+      status: c.status,
+      direction: "GROUP",
+      missed: false,
+      startedAt: c.startedAt,
+      answeredAt: c.answeredAt,
+      endedAt: c.endedAt,
+      durationSeconds: c.durationSeconds,
+      participantCount: c.participantCount,
+      group: c.group,
+      host: c.host,
+    }))
+
     res.json(
-      visible
-        .map((c) => {
-          const outgoing = c.callerId === me
-          const partnerId = outgoing ? c.calleeId : c.callerId
-          return {
-            id: c.id,
-            callId: c.callId,
-            type: c.type,
-            status: c.status,
-            direction: outgoing ? "OUTGOING" : "INCOMING",
-            missed: c.status === CallStatus.MISSED && !outgoing,
-            startedAt: c.startedAt,
-            answeredAt: c.answeredAt,
-            endedAt: c.endedAt,
-            durationSeconds: c.durationSeconds,
-            partner: partnerById.get(partnerId) ?? null,
-          }
-        })
-        .filter((c) => c.partner !== null)
+      [...direct, ...group]
+        .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+        .slice(0, 100)
     )
   })
 

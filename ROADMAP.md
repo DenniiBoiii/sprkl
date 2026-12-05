@@ -26,7 +26,7 @@ capacity plan before it ships.
 ### Group call follow-ups
 **Status: shipped as a small mesh.**
 
-- Group call history in the Calls tab.
+- Group call history in the Calls tab (shipped).
 - A region-aware TURN relay served through `GET /api/config`.
 - Raise the participant cap only after testing on real devices.
 - A larger room needs an SFU; the mesh is for small circles.

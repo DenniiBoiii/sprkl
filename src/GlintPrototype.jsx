@@ -5,6 +5,7 @@ import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown
 import * as api from "./api";
 import QRCode from "qrcode";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
+import { searchStickers, trendingStickers, isStickerSearchConfigured, giphyStickerUrl } from "./stickerSearch";
 import { dm, dmConnect, dmDisconnect } from "./dm";
 import { toast, subscribeToasts } from "./toast";
 import { saveDraft, listDrafts, deleteDraft } from "./drafts";
@@ -3450,6 +3451,33 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           ) : (
             <div className="flex-1 overflow-y-scroll" style={{ scrollbarWidth: "none" }}>
               {calls.map((c) => {
+                if (c.group) {
+                  const typeLabel = c.type === "VIDEO" ? "Video" : "Audio";
+                  const duration = formatCallDuration(c.durationSeconds);
+                  const statusLabel = c.status === "RINGING" ? "Rang" : c.status === "CANCELLED" ? "Cancelled" : duration || "Completed";
+                  const host = c.host?.username ? `@${c.host.username}` : "someone";
+                  return (
+                    <div key={c.id} className="call-row">
+                      <button className="call-row__main" onClick={() => setOpenGroupId(c.group.id)}>
+                        <div className="w-11 h-11 rounded-full flex-shrink-0 flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))" }}>
+                          <Users size={19} color="var(--void)" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{c.group.name}</p>
+                          <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>
+                            Group call · {statusLabel} · {typeLabel} · {timeAgo(c.startedAt)}
+                          </p>
+                          <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>
+                            Started by {host}{c.participantCount ? ` · ${c.participantCount} joined` : ""}
+                          </p>
+                        </div>
+                      </button>
+                      <button className="call-row__action" aria-label={`Start group call in ${c.group.name}`} onClick={() => onStartGroupCall?.({ id: c.group.id, name: c.group.name }, c.type === "VIDEO" ? "video" : "audio")}>
+                        {c.type === "VIDEO" ? <Video size={17} /> : <Phone size={17} />}
+                      </button>
+                    </div>
+                  );
+                }
                 const missed = c.missed || (c.direction === "INCOMING" && c.status === "MISSED");
                 const DirectionIcon = missed ? PhoneMissed : c.direction === "INCOMING" ? PhoneIncoming : PhoneOutgoing;
                 const typeLabel = c.type === "VIDEO" ? "Video" : "Audio";
@@ -4409,6 +4437,9 @@ function CommentContent({ comment }) {
     return <img src={comment.content} alt="" className="rounded-xl mt-1 max-w-[160px]" />;
   }
   if (comment.type === "STICKER") {
+    if (giphyStickerUrl(comment.content)) {
+      return <img src={comment.content} alt="" className="rounded-xl mt-1 max-w-[150px] max-h-[150px] object-contain" />;
+    }
     const sticker = STICKER_MAP[comment.content];
     return (
       <div
@@ -4494,26 +4525,74 @@ function GifPicker({ onSelect, onClose }) {
 }
 
 function StickerPicker({ onSelect, onClose }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const configured = isStickerSearchConfigured();
+
+  useEffect(() => {
+    if (!configured) return undefined;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const fetcher = query.trim() ? searchStickers(query) : trendingStickers();
+    fetcher
+      .then((r) => { if (!cancelled) setResults(r); })
+      .catch((err) => { if (!cancelled) setError(err.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [query, configured]);
+
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-end">
-      <div className="absolute inset-0 overlay-in" style={{ background: "var(--scrim)" }} onClick={onClose} />
-      <div className="relative rounded-t-3xl px-5 pt-3 pb-6 sheet-in" style={{ background: "var(--surface)" }}>
-        <div className="w-10 h-1 rounded-full mx-auto mb-4" style={{ background: "rgba(255,255,255,0.15)" }} />
-        <h2 className="font-display text-base font-bold mb-3" style={{ color: "var(--text-primary)" }}>Stickers</h2>
-        <div className="grid grid-cols-5 gap-3">
-          {STICKERS.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => onSelect(s.id)}
-              className="aspect-square rounded-full flex items-center justify-center p-0.5"
-              style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))" }}
-            >
-              <div className="w-full h-full rounded-full flex items-center justify-center text-2xl" style={{ background: "var(--void)" }}>
-                {s.emoji}
-              </div>
-            </button>
-          ))}
+    <div className="absolute inset-0 z-50 flex flex-col" style={{ background: "var(--void)" }}>
+      <div className="flex items-center gap-2.5 px-4 pt-4 pb-3">
+        <button onClick={onClose} aria-label="Close" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+        <div className="flex-1 flex items-center gap-2 rounded-full px-3.5 py-2" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+          <Search size={15} style={{ color: "var(--text-muted)" }} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search stickers"
+            aria-label="Search stickers"
+            autoFocus
+            className="flex-1 bg-transparent outline-none font-body text-[13px]"
+            style={{ color: "var(--text-primary)" }}
+          />
         </div>
+      </div>
+      <div className="flex-1 overflow-y-scroll px-2" style={{ scrollbarWidth: "none" }}>
+        {!configured && (
+          <p className="font-body text-xs text-center px-6 py-8" style={{ color: "var(--text-muted)" }}>
+            Sticker search isn’t set up yet — add VITE_GIPHY_API_KEY to .env.
+          </p>
+        )}
+        {configured && error && (
+          <p className="font-body text-xs text-center px-6 py-8" style={{ color: "var(--text-muted)" }}>couldn’t load stickers: {error}</p>
+        )}
+        {configured && loading && (
+          <p className="font-body text-xs text-center py-8" style={{ color: "var(--text-muted)" }}>loading stickers…</p>
+        )}
+        {configured && !loading && !error && (
+          <div className="grid grid-cols-3 gap-1.5 py-2">
+            {results.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => onSelect(s.url)}
+                className="rounded-xl overflow-hidden p-1.5 flex items-center justify-center"
+                style={{ background: "var(--surface)", minHeight: 112 }}
+                aria-label={`Send ${s.title}`}
+              >
+                <img src={s.previewUrl} alt="" className="w-full h-24 object-contain" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+18px)] text-center">
+        <a href="https://giphy.com" target="_blank" rel="noreferrer" className="font-body text-[10px] font-semibold uppercase" style={{ color: "var(--text-muted)", letterSpacing: "0.12em" }}>
+          Powered by GIPHY
+        </a>
       </div>
     </div>
   );
@@ -4527,6 +4606,8 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
   const [posting, setPosting] = useState(false);
   const [reportingCommentId, setReportingCommentId] = useState(null);
   const [replyingTo, setReplyingTo] = useState(null); // { id, username } | null
+  const [quickStickers, setQuickStickers] = useState([]);
+  const stickersConfigured = isStickerSearchConfigured();
   const commentInputRef = useRef(null);
 
   useEffect(() => {
@@ -4537,6 +4618,17 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [pulseId]);
+
+  // A few trending GIPHY stickers make the quick-reaction row useful without
+  // opening the full picker. The module caches the result for five minutes.
+  useEffect(() => {
+    if (!stickersConfigured) return undefined;
+    let cancelled = false;
+    trendingStickers(5)
+      .then((items) => { if (!cancelled) setQuickStickers(items); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [stickersConfigured]);
 
   // Deep link from a comment notification: scroll the target into view and
   // flash it briefly so the person knows exactly which comment was meant.
@@ -4666,18 +4758,47 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
           </button>
         </div>
 
-        <div className="reactions" role="group" aria-label="Quick reactions">
-          {STICKERS.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => submit(s.id, "STICKER", null)}
-              disabled={posting}
-              aria-label={`Send ${s.label} reaction`}
-              className="reaction-chip"
-            >
-              {s.emoji}
-            </button>
-          ))}
+        <div className="reactions" role="group" aria-label="Quick stickers">
+          {stickersConfigured ? (
+            <>
+              {quickStickers.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => submit(s.url, "STICKER", null)}
+                  disabled={posting}
+                  aria-label={`Send ${s.title}`}
+                  className="reaction-chip overflow-hidden"
+                  style={{ padding: 0 }}
+                >
+                  <img src={s.previewUrl} alt="" className="w-9 h-9 object-contain" loading="lazy" />
+                </button>
+              ))}
+              <button onClick={() => setPicker("sticker")} disabled={posting} aria-label="More stickers" className="reaction-chip">
+                <Plus size={18} style={{ color: "var(--text-muted)" }} />
+              </button>
+              <a
+                href="https://giphy.com"
+                target="_blank"
+                rel="noreferrer"
+                className="font-body text-[9px] font-semibold self-center flex-shrink-0 pr-1"
+                style={{ color: "var(--text-muted)" }}
+              >
+                GIPHY
+              </a>
+            </>
+          ) : (
+            STICKERS.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => submit(s.id, "STICKER", null)}
+                disabled={posting}
+                aria-label={`Send ${s.label} reaction`}
+                className="reaction-chip"
+              >
+                {s.emoji}
+              </button>
+            ))
+          )}
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto sheet-scroll px-4 pb-3">

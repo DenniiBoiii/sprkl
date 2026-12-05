@@ -187,6 +187,7 @@ model User {
 
   ownedGroups      GroupChat[]    @relation("GroupOwner")
   groupMemberships GroupMember[]  @relation("GroupMemberships")
+  hostedGroupCalls GroupCall[]    @relation("HostedGroupCalls")
   groupMessages    GroupMessage[] @relation("GroupMessages")
 
   // Two-factor auth (TOTP). The secret is set at setup but 2FA only takes
@@ -496,6 +497,7 @@ model GroupChat {
   createdAt DateTime       @default(now())
   members   GroupMember[]
   messages  GroupMessage[]
+  calls     GroupCall[]
 }
 
 model GroupMember {
@@ -598,6 +600,27 @@ enum CallStatus {
   MISSED
   REJECTED
   CANCELLED
+}
+
+// Persisted group call history. The live mesh stays in memory; this row is the
+// durable record used by the Calls tab after everyone leaves.
+model GroupCall {
+  id               String     @id @default(uuid())
+  callId           String     @unique
+  groupId          String
+  group            GroupChat  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  hostId           String
+  host             User       @relation("HostedGroupCalls", fields: [hostId], references: [id], onDelete: Cascade)
+  type             CallType
+  status           CallStatus @default(RINGING)
+  startedAt        DateTime   @default(now())
+  answeredAt       DateTime?
+  endedAt          DateTime?
+  durationSeconds  Int        @default(0)
+  participantCount Int        @default(1)
+
+  @@index([groupId, startedAt])
+  @@index([hostId, startedAt])
 }
 
 model Call {

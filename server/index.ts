@@ -2875,6 +2875,17 @@ app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: R
       return res.status(400).json({ error: "GIF content must be a valid URL" })
     }
   }
+  if (commentType === CommentType.STICKER) {
+    if (/^https?:\/\//i.test(content)) {
+      try {
+        new URL(content)
+      } catch {
+        return res.status(400).json({ error: "sticker content must be a valid URL" })
+      }
+    } else if (!/^[a-z0-9-]{1,40}$/.test(content)) {
+      return res.status(400).json({ error: "sticker content must be a sticker URL or id" })
+    }
+  }
 
   const pulse = await prisma.pulse.findUnique({ where: { id: pulseId } })
   if (!pulse) return res.status(404).json({ error: "pulse not found" })
