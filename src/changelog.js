@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.12",
+    date: "2026-12-05",
+    title: "A calmer comment composer",
+    items: [
+      "GIPHY quick stickers now sit above the comment box, with larger thumbnails.",
+      "The comment box lifts with the on-screen keyboard instead of hiding behind it.",
+      "Added a visible send button and removed the em dash from the comment hint.",
+    ],
+  },
+  {
     version: "1.2.11",
     date: "2026-12-05",
     title: "GIPHY stickers in comments",

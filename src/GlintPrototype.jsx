@@ -4438,7 +4438,7 @@ function CommentContent({ comment }) {
   }
   if (comment.type === "STICKER") {
     if (giphyStickerUrl(comment.content)) {
-      return <img src={comment.content} alt="" className="rounded-xl mt-1 max-w-[150px] max-h-[150px] object-contain" />;
+      return <img src={comment.content} alt="" className="rounded-xl mt-1 max-w-[180px] max-h-[180px] object-contain" />;
     }
     const sticker = STICKER_MAP[comment.content];
     return (
@@ -4580,10 +4580,10 @@ function StickerPicker({ onSelect, onClose }) {
                 key={s.id}
                 onClick={() => onSelect(s.url)}
                 className="rounded-xl overflow-hidden p-1.5 flex items-center justify-center"
-                style={{ background: "var(--surface)", minHeight: 112 }}
+                style={{ background: "var(--surface)", minHeight: 128 }}
                 aria-label={`Send ${s.title}`}
               >
-                <img src={s.previewUrl} alt="" className="w-full h-24 object-contain" loading="lazy" />
+                <img src={s.previewUrl} alt="" className="w-full h-28 object-contain" loading="lazy" />
               </button>
             ))}
           </div>
@@ -4598,6 +4598,30 @@ function StickerPicker({ onSelect, onClose }) {
   );
 }
 
+// Keep bottom sheets above the on-screen keyboard. visualViewport shrinks on
+// both iOS and Android when the keyboard opens; the gap is the inset we lift.
+function useKeyboardInset() {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const update = () => {
+      const gap = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
+      setInset(gap > 80 ? Math.round(gap) : 0);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+  return inset;
+}
+
 function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, initialCommentId }) {
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4609,6 +4633,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
   const [quickStickers, setQuickStickers] = useState([]);
   const stickersConfigured = isStickerSearchConfigured();
   const commentInputRef = useRef(null);
+  const keyboardInset = useKeyboardInset();
 
   useEffect(() => {
     let cancelled = false;
@@ -4624,7 +4649,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
   useEffect(() => {
     if (!stickersConfigured) return undefined;
     let cancelled = false;
-    trendingStickers(5)
+    trendingStickers(4)
       .then((items) => { if (!cancelled) setQuickStickers(items); })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -4747,7 +4772,15 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
         className="absolute inset-0 overlay-in"
         style={{ background: "var(--scrim)" }}
       />
-      <div className="relative bottom-sheet flex flex-col max-h-[82%] sheet-in" style={{ background: "var(--void)" }}>
+      <div
+        className="relative bottom-sheet flex flex-col max-h-[82%] sheet-in"
+        style={{
+          background: "var(--void)",
+          marginBottom: keyboardInset ? keyboardInset : undefined,
+          maxHeight: keyboardInset ? `calc(100dvh - ${keyboardInset + 12}px)` : undefined,
+          transition: "margin-bottom 160ms ease",
+        }}
+      >
         <div className="px-4 pt-3">
           <div className="sheet-grabber" />
         </div>
@@ -4756,49 +4789,6 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
           <button onClick={onClose} aria-label="Close" className="icon-button" style={{ width: 40, height: 40 }}>
             <X size={20} style={{ color: "var(--text-primary)" }} />
           </button>
-        </div>
-
-        <div className="reactions" role="group" aria-label="Quick stickers">
-          {stickersConfigured ? (
-            <>
-              {quickStickers.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => submit(s.url, "STICKER", null)}
-                  disabled={posting}
-                  aria-label={`Send ${s.title}`}
-                  className="reaction-chip overflow-hidden"
-                  style={{ padding: 0 }}
-                >
-                  <img src={s.previewUrl} alt="" className="w-9 h-9 object-contain" loading="lazy" />
-                </button>
-              ))}
-              <button onClick={() => setPicker("sticker")} disabled={posting} aria-label="More stickers" className="reaction-chip">
-                <Plus size={18} style={{ color: "var(--text-muted)" }} />
-              </button>
-              <a
-                href="https://giphy.com"
-                target="_blank"
-                rel="noreferrer"
-                className="font-body text-[9px] font-semibold self-center flex-shrink-0 pr-1"
-                style={{ color: "var(--text-muted)" }}
-              >
-                GIPHY
-              </a>
-            </>
-          ) : (
-            STICKERS.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => submit(s.id, "STICKER", null)}
-                disabled={posting}
-                aria-label={`Send ${s.label} reaction`}
-                className="reaction-chip"
-              >
-                {s.emoji}
-              </button>
-            ))
-          )}
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto sheet-scroll px-4 pb-3">
@@ -4822,32 +4812,79 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
             </button>
           </div>
         )}
-        <div className="flex items-center gap-2 px-4 pt-3 pb-4 safe-bottom border-t" style={{ borderColor: "var(--hairline)" }}>
-          <button onClick={() => setPicker("sticker")} className="icon-button flex-shrink-0" style={{ width: 42, height: 42 }} aria-label="Sticker picker">
-            <Smile size={22} style={{ color: "var(--text-muted)" }} />
-          </button>
-          <button onClick={() => setPicker("gif")} className="icon-button flex-shrink-0 flex items-center gap-1 px-2" style={{ width: "auto", height: 42 }} aria-label="GIF picker">
-            <ImageIcon size={18} style={{ color: "var(--text-muted)" }} />
-            <span className="font-display text-[12px] font-bold" style={{ color: "var(--text-muted)" }}>GIF</span>
-          </button>
-          <input
-            ref={commentInputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) submit(text.trim()); }}
-            placeholder={replyingTo ? `Reply to @${replyingTo.username}…` : "Add a comment — use @ to tag"}
-            maxLength={300}
-            className="flex-1 rounded-full px-4 py-2.5 font-body text-[16px] outline-none"
-            style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
-          />
-          <button
-            onClick={() => text.trim() && submit(text.trim())}
-            disabled={!text.trim() || posting}
-            className="font-display text-[13px] font-bold flex-shrink-0 px-1"
-            style={{ color: text.trim() ? "var(--glint-1)" : "var(--text-muted)" }}
-          >
-            Post
-          </button>
+        <div className="border-t" style={{ borderColor: "var(--hairline)", background: "var(--void)" }}>
+          <div className="reactions" role="group" aria-label="Quick stickers">
+            {stickersConfigured ? (
+              <>
+                {quickStickers.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => submit(s.url, "STICKER", null)}
+                    disabled={posting}
+                    aria-label={`Send ${s.title}`}
+                    className="reaction-chip reaction-chip--sticker overflow-hidden"
+                    style={{ padding: 0 }}
+                  >
+                    <img src={s.previewUrl} alt="" className="w-10 h-10 object-contain" loading="lazy" />
+                  </button>
+                ))}
+                <button onClick={() => setPicker("sticker")} disabled={posting} aria-label="More stickers" className="reaction-chip reaction-chip--sticker">
+                  <Plus size={20} style={{ color: "var(--text-muted)" }} />
+                </button>
+                <a
+                  href="https://giphy.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-body text-[9px] font-semibold self-center flex-shrink-0 pr-1"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  GIPHY
+                </a>
+              </>
+            ) : (
+              STICKERS.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => submit(s.id, "STICKER", null)}
+                  disabled={posting}
+                  aria-label={`Send ${s.label} reaction`}
+                  className="reaction-chip"
+                >
+                  {s.emoji}
+                </button>
+              ))
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 px-3 pb-3 safe-bottom">
+            <button onClick={() => setPicker("sticker")} className="icon-button flex-shrink-0" style={{ width: 38, height: 38 }} aria-label="Sticker picker">
+              <Smile size={20} style={{ color: "var(--text-muted)" }} />
+            </button>
+            <button onClick={() => setPicker("gif")} className="icon-button flex-shrink-0" style={{ width: 38, height: 38 }} aria-label="GIF picker">
+              <ImageIcon size={18} style={{ color: "var(--text-muted)" }} />
+            </button>
+            <input
+              ref={commentInputRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) submit(text.trim()); }}
+              placeholder={replyingTo ? `Reply to @${replyingTo.username}…` : "Add a comment or @tag"}
+              maxLength={300}
+              className="flex-1 min-w-0 rounded-full px-3.5 py-2.5 font-body text-[16px] outline-none"
+              style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+            />
+            <button
+              onClick={() => text.trim() && submit(text.trim())}
+              disabled={!text.trim() || posting}
+              aria-label="Post comment"
+              className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 press"
+              style={{
+                background: text.trim() && !posting ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)",
+                color: text.trim() && !posting ? "var(--void)" : "var(--text-muted)",
+              }}
+            >
+              {posting ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}
+            </button>
+          </div>
         </div>
       </div>
 

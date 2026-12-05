@@ -664,6 +664,8 @@ video { display: block; }
   transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease;
 }
 .reaction-chip:not(:disabled):active { transform: scale(0.9); }
+.reaction-chip--sticker { width: 52px; height: 52px; }
+.reaction-chip--sticker img { width: 40px; height: 40px; }
 @media (hover: hover) {
   .reaction-chip:hover { background: var(--accent-soft); }
 }
