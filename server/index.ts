@@ -69,6 +69,18 @@ import { issueEmailToken, sendActivityEmail } from "./emailNotify"
 
 const prisma = new PrismaClient()
 const app = express()
+
+// The deployed server and web app share package.json. Native builds carry the
+// version that was compiled into their bundle, so /config is the handshake
+// that tells an old install a newer build exists.
+const APP_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+    return typeof pkg.version === "string" ? pkg.version : "0.0.0"
+  } catch {
+    return process.env.APP_VERSION || "0.0.0"
+  }
+})()
 app.use(cors())
 app.use(express.json())
 
@@ -196,8 +208,8 @@ async function notify(
     const prefs = (recipient?.notificationPrefs as Record<string, boolean> | null) ?? {}
     const prefKey =
       o.type === NotificationType.FOLLOWED || o.type === NotificationType.FOLLOW_REQUESTED || o.type === NotificationType.FOLLOW_ACCEPTED ? "follows" :
-      o.type === NotificationType.LIKED_PULSE ? "likes" :
-      o.type === NotificationType.COMMENTED_PULSE ? "comments" :
+      o.type === NotificationType.LIKED_PULSE || o.type === NotificationType.LIKED_COMMENT ? "likes" :
+      o.type === NotificationType.COMMENTED_PULSE || o.type === NotificationType.MENTIONED_IN_COMMENT ? "comments" :
       null
     if (!prefKey || prefs[prefKey] !== false) {
       const body =
@@ -205,10 +217,13 @@ async function notify(
         o.type === NotificationType.FOLLOW_REQUESTED ? `${actor.username} wants to follow you` :
         o.type === NotificationType.FOLLOW_ACCEPTED ? `${actor.username} accepted your follow request` :
         o.type === NotificationType.LIKED_PULSE ? `${actor.username} liked your pulse` :
+        o.type === NotificationType.LIKED_COMMENT ? `${actor.username} liked your comment` :
         o.type === NotificationType.COMMENTED_PULSE ? `${actor.username} commented on your pulse` :
+        o.type === NotificationType.MENTIONED_IN_COMMENT ? `${actor.username} mentioned you in a comment` :
         `New activity from ${actor.username}`
       const data: Record<string, string> = { kind: "notification", type: o.type, notificationId: notification.id }
       if (o.pulseId) data.pulseId = o.pulseId
+      if (o.commentId) data.commentId = o.commentId
       void sendPushToUser(prisma, o.recipientId, { title: "sprkl", body, data })
     }
   }
@@ -320,7 +335,11 @@ app.post("/auth/login", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "username and password are required" })
   }
 
-  const user = await prisma.user.findUnique({ where: { username } })
+  const user = await prisma.user.findFirst({
+    where: String(username).includes("@")
+      ? { email: String(username).trim().toLowerCase() }
+      : { username: String(username).trim().toLowerCase() },
+  })
   if (!user) return res.status(401).json({ error: "invalid username or password" })
 
   const valid = await verifyPassword(password, user.passwordHash)
@@ -519,7 +538,11 @@ app.post("/auth/forgot-password", async (req: Request, res: Response) => {
     where: key.includes("@") ? { email: key } : { username: key },
     select: { id: true, username: true, email: true, emailVerifiedAt: true },
   })
-  if (user?.email && user.emailVerifiedAt) {
+  // A recovery address does not have to be verified first. The reset link
+  // itself proves control of the mailbox, and many accounts added an address
+  // but never opened the verification mail. The owner can also issue a reset
+  // link from the console when there is no email at all.
+  if (user?.email) {
     const token = await issueEmailToken(prisma, user.id, "RESET", 60 * 60 * 1000)
     void sendPasswordResetEmail({ to: user.email, username: user.username, token: token.token })
   }
@@ -546,7 +569,7 @@ app.get("/auth/reset-password", async (req: Request, res: Response) => {
       const m = document.getElementById('m');
       const password = document.getElementById('p').value;
       m.textContent = 'Saving...';
-      const r = await fetch('/api/auth/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password }) });
+      const r = await fetch(window.location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password }) });
       const data = await r.json().catch(() => ({}));
       if (r.ok) { m.style.color = '#c2f277'; m.textContent = 'Password updated. You can open sprkl and log in.'; document.getElementById('f').remove(); }
       else { m.style.color = '#ff8a7a'; m.textContent = data.error || 'That link may have expired. Request a new one.'; }
@@ -568,8 +591,20 @@ app.post("/auth/reset-password", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "this reset link is invalid or has expired" })
   }
   const passwordHash = await hashPassword(password)
+  const account = await prisma.user.findUnique({
+    where: { id: row.userId },
+    select: { email: true, emailVerifiedAt: true },
+  })
   await prisma.$transaction([
-    prisma.user.update({ where: { id: row.userId }, data: { passwordHash } }),
+    prisma.user.update({
+      where: { id: row.userId },
+      data: {
+        passwordHash,
+        // Completing a reset proves control of the recovery mailbox, so an
+        // address that was added but never verified becomes verified here.
+        ...(account?.email && !account.emailVerifiedAt ? { emailVerifiedAt: new Date() } : {}),
+      },
+    }),
     prisma.emailToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
     prisma.session.deleteMany({ where: { userId: row.userId } }),
   ])
@@ -2776,20 +2811,42 @@ const MAX_TEXT_COMMENT_LENGTH = 300
 
 // GET /pulses/:id/comments — chronological, oldest first (matches how a
 // comment thread reads top to bottom)
-app.get("/pulses/:id/comments", async (req: Request, res: Response) => {
+app.get("/pulses/:id/comments", optionalAuth, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
+  const viewerId = req.user?.id ?? "__no_user__"
   const comments = await prisma.comment.findMany({
     where: { pulseId, removed: false },
     orderBy: { createdAt: "asc" },
-    include: { user: { select: { id: true, username: true, avatarUrl: true, verifiedAt: true, stampCode: true } } },
+    include: {
+      user: { select: { id: true, username: true, avatarUrl: true, verifiedAt: true, stampCode: true } },
+      likes: { where: { userId: viewerId }, select: { id: true } },
+      _count: { select: { likes: true } },
+    },
   })
-  res.json(comments)
+  res.json(comments.map(({ likes, _count, ...comment }) => ({
+    ...comment,
+    likesCount: _count.likes,
+    likedByMe: likes.length > 0,
+  })))
 })
 
 // POST /pulses/:id/comments — text, GIF (content = the GIF's URL), or
 // sticker (content = one of our own fixed sticker ids — never externally
 // hosted, so there's nothing to fetch or validate against a remote
 // service, just a string the client already knows how to render).
+// Usernames mentioned in a comment. The lookahead prevents matching the
+// local part of an email address, and trailing sentence periods are trimmed.
+function extractMentionedUsernames(content: string) {
+  const found = new Set<string>()
+  const re = /(^|[^a-z0-9_.])@([a-z0-9_.]{3,20})(?![a-z0-9_.])/gi
+  let match: RegExpExecArray | null
+  while ((match = re.exec(content)) && found.size < 10) {
+    const username = match[2].toLowerCase().replace(/\.+$/, "")
+    if (username.length >= 3) found.add(username)
+  }
+  return [...found]
+}
+
 app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
   const { content, type, parentId } = req.body ?? {}
@@ -2860,7 +2917,66 @@ app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: R
     })
   }
 
-  res.status(201).json(comment)
+  // @mentions in text comments notify each tagged account once. The post
+  // author and the parent comment author already received a comment
+  // notification above, so they are not duplicated here.
+  if (commentType === CommentType.TEXT) {
+    const mentioned = extractMentionedUsernames(content)
+    if (mentioned.length > 0) {
+      const tagged = await prisma.user.findMany({
+        where: { username: { in: mentioned } },
+        select: { id: true },
+      })
+      const excluded = new Set<string>([req.user!.id, pulse.userId])
+      if (parentAuthorId) excluded.add(parentAuthorId)
+      for (const taggedUser of tagged) {
+        if (excluded.has(taggedUser.id)) continue
+        await notify({
+          recipientId: taggedUser.id,
+          actorId: req.user!.id,
+          type: NotificationType.MENTIONED_IN_COMMENT,
+          pulseId,
+          commentId: comment.id,
+        })
+      }
+    }
+  }
+
+  res.status(201).json({ ...comment, likesCount: 0, likedByMe: false })
+})
+
+// PATCH /comments/:id/like — toggle a like on one comment. The count is
+// derived from the join table, so unlike is always exact.
+app.patch("/comments/:id/like", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+  const comment = await prisma.comment.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, userId: true, pulseId: true, removed: true },
+  })
+  if (!comment || comment.removed) return res.status(404).json({ error: "comment not found" })
+
+  const key = { commentId_userId: { commentId: comment.id, userId: req.user!.id } }
+  const existing = await prisma.commentLike.findUnique({ where: key, select: { id: true } })
+
+  if (existing) {
+    await prisma.commentLike.delete({ where: { id: existing.id } })
+    const likesCount = await prisma.commentLike.count({ where: { commentId: comment.id } })
+    return res.json({ liked: false, likesCount })
+  }
+
+  await prisma.commentLike.create({ data: { commentId: comment.id, userId: req.user!.id } }).catch((err: any) => {
+    if (err?.code !== "P2002") throw err
+  })
+  if (comment.userId !== req.user!.id) {
+    await notify({
+      recipientId: comment.userId,
+      actorId: req.user!.id,
+      type: NotificationType.LIKED_COMMENT,
+      pulseId: comment.pulseId,
+      commentId: comment.id,
+    })
+  }
+  const likesCount = await prisma.commentLike.count({ where: { commentId: comment.id } })
+  res.json({ liked: true, likesCount })
 })
 
 // DELETE /comments/:id — only the comment's own author can remove it
@@ -3508,13 +3624,39 @@ app.get("/admin/users", requireAuth, requireAdmin, async (req: Request, res: Res
       select: {
         id: true, username: true, displayName: true, avatarUrl: true, role: true,
         createdAt: true, suspendedUntil: true, suspensionReason: true,
-        verifiedAt: true, stampCode: true,
+        verifiedAt: true, stampCode: true, email: true, emailVerifiedAt: true,
       },
     }),
     prisma.user.count({ where }),
   ])
   const hasMore = users.length > take
   res.json({ users: users.slice(0, take), total, page, hasMore })
+})
+
+// POST /admin/users/:id/reset-link — owner-issued password recovery. Works
+// even when the account has no email: the owner copies the one-time link and
+// sends it to the person directly. If an address is on file, it is emailed as
+// well. Issuing a new link invalidates any previous unused reset link.
+app.post("/admin/users/:id/reset-link", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, username: true, email: true },
+  })
+  if (!user) return res.status(404).json({ error: "user not found" })
+
+  const token = await issueEmailToken(prisma, user.id, "RESET", 60 * 60 * 1000)
+  const url = `${PUBLIC_BASE_URL}/api/auth/reset-password?token=${encodeURIComponent(token.token)}`
+  const emailSent = user.email
+    ? await sendPasswordResetEmail({ to: user.email, username: user.username, token: token.token })
+    : false
+
+  res.json({
+    username: user.username,
+    url,
+    expiresAt: token.expiresAt,
+    email: user.email,
+    emailSent,
+  })
 })
 
 // GET /admin/business-applications — owner review list, newest first.
@@ -3823,6 +3965,11 @@ app.get("/config", async (_req: Request, res: Response) => {
   res.json({
     pollIntervalSeconds: Number.isInteger(value) && value >= 5 && value <= 120 ? value : DEFAULT_POLL_SECONDS,
     mailConfigured: isMailConfigured(),
+    latestVersion: APP_VERSION,
+    updateUrl: `${PUBLIC_BASE_URL}/#download`,
+    releaseNotesUrl: `${PUBLIC_BASE_URL}/#changelog`,
+    androidUrl: `${PUBLIC_BASE_URL}/downloads/sprkl-android-latest.apk`,
+    iosUrl: `${PUBLIC_BASE_URL}/downloads/sprkl-ios-latest.ipa`,
   })
 })
 

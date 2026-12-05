@@ -1552,3 +1552,11 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
 .story-viewer video {
   -webkit-user-drag: none;
 }
+
+/* A comment opened from a notification gets a short, unmistakable flash. */
+.comment-highlight {
+  background: rgba(215, 255, 95, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(215, 255, 95, 0.38);
+  border-radius: 12px;
+  transition: background 400ms ease, box-shadow 400ms ease;
+}

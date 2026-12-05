@@ -447,6 +447,10 @@ export function deleteComment(commentId) {
   return request(`/comments/${commentId}`, { method: "DELETE" });
 }
 
+export function toggleCommentLike(commentId) {
+  return request(`/comments/${commentId}/like`, { method: "PATCH" });
+}
+
 // --- Settings (personal content controls) ---
 
 export function getSettings() {
@@ -732,6 +736,10 @@ export function unsuspendUser(userId) {
 
 export function adminListUsers(q = "", page = 0) {
   return request(`/admin/users?q=${encodeURIComponent(q)}&page=${page}`);
+}
+
+export function adminCreateResetLink(userId) {
+  return request(`/admin/users/${userId}/reset-link`, { method: "POST" });
 }
 
 export function applyForBusiness(data) {

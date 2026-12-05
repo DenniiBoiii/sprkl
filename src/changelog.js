@@ -4,6 +4,24 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.5",
+    date: "2026-12-05",
+    title: "Password recovery that works without an email",
+    items: [
+      "The owner console can issue a one-time password reset link for any account, even when no recovery email is on file.",
+      "Password reset now works for an unverified recovery email, and completing the reset marks that address verified.",
+      "You can log in or request a reset with either your username or your recovery email.",
+      "The login field no longer strips the @ from an email address.",
+      "Clearer guidance when no reset email arrives: add a recovery email or ask the server owner for a reset link.",
+      "Tag people in comments with @username. Tagged accounts get a notification that opens directly to that comment.",
+      "Comment notifications for the post author, mentions, and replies now open the exact comment in the thread.",
+      "Like comments, with a heart, a live count, and a notification to the comment author.",
+      "Profile uploads now load from the server instead of the filtered feed, so a finished post can't disappear after an upload.",
+      "Background uploads refresh the profile grid while processing, and ready posts no longer show a stuck Processing overlay.",
+      "A startup update notice for beta installs shows the new version, a download link, and a 24-hour ignore that survives restarts.",
+    ],
+  },
+  {
     version: "1.2.4",
     date: "2026-12-04",
     title: "Account email and presence privacy",

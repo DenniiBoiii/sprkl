@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
@@ -11,6 +11,7 @@ import { saveDraft, listDrafts, deleteDraft } from "./drafts";
 import { activeServer, markConnected, saveCustomServer, isConnected, clearConnected, readSavedServer } from "./servers";
 import { initPush } from "./push";
 import { isNativeApp, isMobileDevice } from "./device";
+import { APP_VERSION, compareVersions, ignoreUpdate, isUpdateSuppressed, readIgnoredUpdate } from "./version";
 import { hapticTap, hapticSelect, hapticSend, hapticSuccess, hapticWarning, hapticTick, isHapticsEnabled, setHapticsEnabled } from "./haptics";
 import glintLogo from "./assets/glint-logo.png";
 import "./liquid-glass"; // attaches window.liquidGlass (Chromium refraction + frosted fallback)
@@ -3506,6 +3507,8 @@ const NOTIFICATION_META = {
   FOLLOW_ACCEPTED: { icon: Check, color: "var(--glint-1)", text: (a) => `${a.displayName} accepted your follow request` },
   LIKED_PULSE: { icon: Heart, color: "var(--glint-1)", text: (a) => `${a.displayName} liked your pulse` },
   COMMENTED_PULSE: { icon: MessageCircle, color: "var(--glint-2)", text: (a) => `${a.displayName} commented on your pulse` },
+  MENTIONED_IN_COMMENT: { icon: AtSign, color: "var(--glint-1)", text: (a) => `${a.displayName} mentioned you in a comment` },
+  LIKED_COMMENT: { icon: Heart, color: "var(--glint-1)", text: (a) => `${a.displayName} liked your comment` },
 };
 
 const RTC_ICE_SERVERS = [
@@ -4254,7 +4257,7 @@ function CallSheet({ session, onClose }) {
   );
 }
 
-function NotificationsPanel({ onClose, onOpenPulse }) {
+function NotificationsPanel({ onClose, onOpenPulse, onOpenComment }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -4288,7 +4291,11 @@ function NotificationsPanel({ onClose, onOpenPulse }) {
       await api.markNotificationsRead(n.id);
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, isUnread: false } : x)));
     }
-    if (n.pulse?.id) onOpenPulse(n.pulse.id);
+    if (n.comment?.id && n.pulse?.id && onOpenComment) {
+      onOpenComment(n.pulse.id, n.comment.id);
+    } else if (n.pulse?.id) {
+      onOpenPulse(n.pulse.id);
+    }
   };
 
   return (
@@ -4391,7 +4398,14 @@ function CommentContent({ comment }) {
   );
 }
 
-return <p className="font-body text-[13px]" style={{ color: "var(--text-primary)" }}>{comment.content}</p>;
+const parts = comment.content.split(/(@[a-z0-9_.]{3,20})/gi);
+return (
+  <p className="font-body text-[13px]" style={{ color: "var(--text-primary)" }}>
+    {parts.map((part, i) => (/^@[a-z0-9_.]{3,20}$/i.test(part)
+      ? <span key={i} style={{ color: "var(--glint-1)", fontWeight: 600 }}>{part}</span>
+      : part))}
+  </p>
+);
 }
 
 function GifPicker({ onSelect, onClose }) {
@@ -4481,7 +4495,7 @@ function StickerPicker({ onSelect, onClose }) {
   );
 }
 
-function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange }) {
+function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, initialCommentId }) {
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
@@ -4499,6 +4513,20 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange }) 
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [pulseId]);
+
+  // Deep link from a comment notification: scroll the target into view and
+  // flash it briefly so the person knows exactly which comment was meant.
+  useEffect(() => {
+    if (!initialCommentId || loading) return undefined;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`comment-${initialCommentId}`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("comment-highlight");
+      setTimeout(() => el.classList.remove("comment-highlight"), 2600);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [initialCommentId, loading, comments]);
 
   const submit = async (content, type = "TEXT", parentId = replyingTo?.id ?? null) => {
     if (posting) return;
@@ -4537,8 +4565,27 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange }) 
     setTimeout(() => commentInputRef.current?.focus(), 0);
   };
 
+  const toggleCommentLike = async (comment) => {
+    hapticTap();
+    const nextLiked = !comment.likedByMe;
+    setComments((list) => list.map((c) => c.id === comment.id
+      ? { ...c, likedByMe: nextLiked, likesCount: Math.max(0, (c.likesCount ?? 0) + (nextLiked ? 1 : -1)) }
+      : c));
+    try {
+      const result = await api.toggleCommentLike(comment.id);
+      setComments((list) => list.map((c) => c.id === comment.id
+        ? { ...c, likedByMe: result.liked, likesCount: result.likesCount }
+        : c));
+    } catch (err) {
+      setComments((list) => list.map((c) => c.id === comment.id
+        ? { ...c, likedByMe: comment.likedByMe, likesCount: comment.likesCount }
+        : c));
+      toast(err.message || "Couldn't update that like", { tone: "error" });
+    }
+  };
+
   const renderComment = (c, isReply = false) => (
-    <div key={c.id} className={`flex items-start gap-3 py-2.5 ${isReply ? "ml-10" : ""}`}>
+    <div key={c.id} id={`comment-${c.id}`} data-comment-id={c.id} className={`flex items-start gap-3 py-2.5 ${isReply ? "ml-10" : ""}`}>
       <div className={`${isReply ? "w-7 h-7" : "w-9 h-9"} rounded-full flex-shrink-0 overflow-hidden`} style={{ background: `linear-gradient(135deg, ${gradientFor(c.user.id)[0]}, ${gradientFor(c.user.id)[1]})` }}>
         {c.user.avatarUrl && <img src={avatarSrc(c.user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
       </div>
@@ -4548,9 +4595,21 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange }) 
           <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{timeAgo(c.createdAt)}</span>
         </div>
         <CommentContent comment={c} />
-        <button onClick={() => startReply(c)} className="font-body text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
-          Reply
-        </button>
+        <div className="flex items-center gap-3 mt-1">
+          <button onClick={() => startReply(c)} className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
+            Reply
+          </button>
+          <button
+            onClick={() => toggleCommentLike(c)}
+            aria-label={c.likedByMe ? "Unlike comment" : "Like comment"}
+            aria-pressed={!!c.likedByMe}
+            className="press flex items-center gap-1 font-body text-[12px]"
+            style={{ color: c.likedByMe ? "var(--glint-1)" : "var(--text-muted)" }}
+          >
+            <Heart size={13} fill={c.likedByMe ? "currentColor" : "none"} />
+            {(c.likesCount ?? 0) > 0 && <span>{c.likesCount}</span>}
+          </button>
+        </div>
       </div>
       {c.user.id === currentUser.id ? (
         <button onClick={() => handleDelete(c)} aria-label="Delete comment" className="flex-shrink-0 p-2" style={{ color: "var(--text-muted)" }}>
@@ -4631,7 +4690,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange }) 
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) submit(text.trim()); }}
-            placeholder={replyingTo ? `Reply to @${replyingTo.username}…` : "Add a comment"}
+            placeholder={replyingTo ? `Reply to @${replyingTo.username}…` : "Add a comment — use @ to tag"}
             maxLength={300}
             className="flex-1 rounded-full px-4 py-2.5 font-body text-[16px] outline-none"
             style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
@@ -5055,6 +5114,8 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [resetLink, setResetLink] = useState(null);
+  const [resetBusyId, setResetBusyId] = useState(null);
   const [error, setError] = useState(null);
   const [designs, setDesigns] = useState([]);
   const [designsOpen, setDesignsOpen] = useState(false);
@@ -5159,6 +5220,19 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
     () => api.unsuspendUser(user.id),
     { suspendedUntil: null, suspensionReason: null }
   );
+
+  const doResetLink = async (user) => {
+    setResetBusyId(user.id);
+    setError(null);
+    try {
+      const data = await api.adminCreateResetLink(user.id);
+      setResetLink({ ...data, username: user.username });
+    } catch (err) {
+      setError(err.message || "Couldn't create a reset link");
+    } finally {
+      setResetBusyId(null);
+    }
+  };
 
   const loadDesigns = () => api.getAdminStampDesigns()
     .then((data) => {
@@ -5386,7 +5460,7 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
                   <BadgeCheck size={19} style={{ color: u.verifiedAt ? "var(--glint-1)" : "var(--text-muted)" }} />
                 </button>
               </div>
-              <div className="flex items-center gap-2 mt-2.5">
+              <div className="flex flex-wrap items-center gap-2 mt-2.5">
                 <label className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5" style={{ background: "var(--void)", border: "1px solid var(--hairline-strong)" }}>
                   <Bookmark size={12} style={{ color: u.stampCode ? "var(--glint-1)" : "var(--text-muted)" }} />
                   <select
@@ -5415,6 +5489,15 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
                 ) : (
                   <span className="chip !py-1.5 !text-[12px]" style={{ color: "var(--glint-1)" }}><Crown size={12} /> Owner</span>
                 )}
+                <button
+                  onClick={() => doResetLink(u)}
+                  disabled={busyId === u.id || resetBusyId === u.id}
+                  className="chip !py-1.5 !text-[12px]"
+                  title={`Create a one-time password reset link for @${u.username}`}
+                >
+                  {resetBusyId === u.id ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />}
+                  Reset link
+                </button>
                 {suspended ? (
                   <button onClick={() => doUnsuspend(u)} disabled={busyId === u.id} className="chip !py-1.5 !text-[12px]">Unsuspend</button>
                 ) : u.role !== "ADMIN" && u.role !== "MODERATOR" ? (
@@ -5423,6 +5506,11 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
                   </button>
                 ) : null}
               </div>
+              {!u.email && (
+                <p className="font-body text-[11px] mt-1.5" style={{ color: "#e6b566" }}>
+                  No recovery email. Use Reset link to issue a one-time password link.
+                </p>
+              )}
               {suspended && u.suspensionReason && (
                 <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>Reason: {u.suspensionReason}</p>
               )}
@@ -5458,6 +5546,51 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
           <button onClick={() => load(q, page + 1)} className="chip mx-auto mt-2 flex">Load more</button>
         )}
       </div>
+      {resetLink && (
+        <div className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.72)" }} role="dialog" aria-modal="true" aria-label="Password reset link">
+          <div className="w-full max-w-md rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+            <div className="flex items-center gap-2 mb-2">
+              <KeyRound size={16} style={{ color: "var(--glint-1)" }} />
+              <h3 className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Password reset link</h3>
+              <button onClick={() => setResetLink(null)} aria-label="Close reset link" className="ml-auto press p-1"><X size={16} style={{ color: "var(--text-muted)" }} /></button>
+            </div>
+            <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
+              Send this one-time link to <strong style={{ color: "var(--text-primary)" }}>@{resetLink.username}</strong>. It expires in one hour.
+            </p>
+            <textarea
+              readOnly
+              value={resetLink.url}
+              rows={3}
+              onFocus={(e) => e.target.select()}
+              className="w-full rounded-xl px-3 py-2 font-mono text-[11px] outline-none"
+              style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+            />
+            <p className="font-body text-[11px] mt-2" style={{ color: resetLink.emailSent ? "var(--glint-1)" : "#e6b566" }}>
+              {resetLink.emailSent
+                ? `Also emailed to ${resetLink.email}.`
+                : resetLink.email
+                  ? `Could not email ${resetLink.email}. Send the link directly.`
+                  : "No recovery email on file. Send the link directly."}
+            </p>
+            <div className="flex gap-2 mt-3">
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(resetLink.url);
+                    onToast?.("Reset link copied");
+                  } catch {
+                    onToast?.("Couldn't copy. Select the link manually.");
+                  }
+                }}
+                className="chip chip--solid flex-1 justify-center"
+              >
+                Copy link
+              </button>
+              <button onClick={() => setResetLink(null)} className="chip flex-1 justify-center">Done</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -10989,6 +11122,7 @@ function SoundPage({ audio, onClose, onOpenPulse, onUseSound }) {
           likedByMe: !!p.likedByMe,
           bookmarkedByMe: !!p.bookmarkedByMe,
           postedAgo: p.createdAt ? formatPostedAgo(p.createdAt) : "",
+          createdAt: p.createdAt,
           hashtags: p.hashtags ?? [],
         })));
       })
@@ -11506,7 +11640,7 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
   );
 }
 
-function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, onOpenModerationQueue, onMeUpdated, onOpenDraft, onOpenUser, currentUser, applyTheme, applyFontPair, applyProfileStyle, uploadBanner, clearBanner, uploadAvatar, clearAvatar, passport, stampDesigns, onCollectStamp, uploadingPost, processingId, onOpenVideo }) {
+function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, onOpenModerationQueue, onMeUpdated, onOpenDraft, onOpenUser, currentUser, applyTheme, applyFontPair, applyProfileStyle, uploadBanner, clearBanner, uploadAvatar, clearAvatar, passport, stampDesigns, onCollectStamp, uploadingPost, processingId, profileRefresh, onOpenVideo }) {
   const [sub, setSub] = useState("uploads");
   const [stats, setStats] = useState(null);
   const [listSheet, setListSheet] = useState(null); // { type: 'followers' | 'following' } | null
@@ -11517,7 +11651,33 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
   const [drafts, setDrafts] = useState([]);
   const [draftsLoaded, setDraftsLoaded] = useState(false);
   const [draftsError, setDraftsError] = useState(null);
-  const myUploads = pulses.filter((p) => p.userId === currentUser.id);
+  // The profile grid is server-authoritative. The global feed can be filtered
+  // by a feedprint lens or a page limit, so it is not a safe source for "my
+  // uploads" — a post can exist and still be missing from `pulses`. Merge the
+  // profile endpoint's uploads with any fresh feed items.
+  const serverUploads = (stats?.uploads ?? []).map((p) => ({
+    id: p.id,
+    userId: p.user?.id ?? currentUser.id,
+    user: p.user ? `@${p.user.username}` : `@${currentUser.username}`,
+    avatarUrl: p.user?.avatarUrl ?? currentUser.avatarUrl,
+    caption: p.caption ?? "",
+    mediaType: p.mediaType ?? "VIDEO",
+    photoUrls: (p.photoKeys ?? []).map((k) => api.mediaUrl(k)),
+    videoUrl: p.mediaType === "PHOTO" ? null : api.mediaUrl(p.videoKey),
+    thumbnailUrl: api.mediaUrl(p.thumbnailKey),
+    likes: p.likesCount ?? 0,
+    comments: p.commentsCount ?? 0,
+    shares: p.sharesCount ?? 0,
+    reposts: p.repostsCount ?? 0,
+    gradient: gradientFor(p.id),
+    postedAgo: p.createdAt ? formatPostedAgo(p.createdAt) : "",
+    createdAt: p.createdAt,
+    hashtags: p.hashtags ?? [],
+  }));
+  const uploadMap = new Map();
+  serverUploads.forEach((p) => uploadMap.set(p.id, p));
+  pulses.filter((p) => p.userId === currentUser.id).forEach((p) => uploadMap.set(p.id, p));
+  const myUploads = [...uploadMap.values()].sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0));
   const savedItems = pulses.filter((f) => bookmarked[f.id]);
   // Reposts come from the server (they can point at anyone's pulse), so they
   // are mapped into the same tile shape the uploads grid uses.
@@ -11572,7 +11732,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
       .then((p) => { if (!cancelled) setStats(p); })
       .catch((err) => { console.error("Failed to load own profile stats:", err); });
     return () => { cancelled = true; };
-  }, [currentUser.id]);
+  }, [currentUser.id, profileRefresh]);
 
   // Reposts can change in the feed while this screen is mounted, so refresh
   // them each time the Reposts tab opens.
@@ -11580,6 +11740,16 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
     if (sub !== "reposts") return;
     api.getUserProfile(currentUser.id).then(setStats).catch(() => {});
   }, [sub, currentUser.id]);
+
+  // While a post is uploading in the background, poll the profile endpoint so
+  // the new tile appears even if the composer's request is still finishing.
+  useEffect(() => {
+    if (!uploadingPost) return undefined;
+    const timer = setInterval(() => {
+      api.getUserProfile(currentUser.id).then(setStats).catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [uploadingPost, currentUser.id]);
 
   const startEdit = () => {
     setForm({ displayName: currentUser.displayName ?? "", bio: currentUser.bio ?? "" });
@@ -11832,12 +12002,6 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
               <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center" style={{ background: "rgba(0,0,0,0.55)" }} aria-label="Photo post">
                 {post.photoUrls?.length > 1 ? <Images size={13} color="#fff" /> : <ImageIcon size={13} color="#fff" />}
               </span>
-            )}
-            {post.id === processingId && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2" style={{ background: "rgba(12,16,14,0.85)" }} aria-label="Post processing">
-                <Loader2 size={24} className="animate-spin" style={{ color: "var(--glint-1)" }} />
-                <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>Processing…</span>
-              </div>
             )}
             <div className="absolute bottom-1 left-1 right-1">
               <p className="font-body text-[12px] truncate" style={{ color: "var(--text-primary)" }}>{post.caption}</p>
@@ -13124,12 +13288,19 @@ function AuthScreen({ onAuthenticated, onBack }) {
   const [awaiting2fa, setAwaiting2fa] = useState(false);
   const [code, setCode] = useState("");
 
-  // Defensive: strip characters that can never be valid in a username
-  // (the UI adds "@" itself when displaying a handle — typing one here
-  // would double up, e.g. "@@kbhole") and lowercase as you type.
+  // Signup usernames are strict: lowercase letters, numbers, underscore and
+  // period only. Login also accepts a recovery email, so the login field must
+  // not strip the @ and other characters an address needs.
   const handleUsernameChange = (e) => {
-    setUsername(e.target.value.replace(/[^a-z0-9_.]/gi, "").toLowerCase());
+    const raw = e.target.value;
+    if (mode === "signup") {
+      setUsername(raw.replace(/[^a-z0-9_.]/gi, "").toLowerCase());
+    } else {
+      setUsername(raw.replace(/^\s+/, "").toLowerCase());
+    }
   };
+
+  const loginIdentifier = () => username.trim().replace(/^@+/, "");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -13144,7 +13315,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
     setSubmitting(true);
     try {
       if (mode === "login") {
-        const result = await api.login({ username, password });
+        const result = await api.login({ username: loginIdentifier(), password });
         if (result.twoFactorRequired) {
           setAwaiting2fa(true);
           return;
@@ -13170,8 +13341,8 @@ function AuthScreen({ onAuthenticated, onBack }) {
     }
     setSubmitting(true);
     try {
-      await api.forgotPassword(username.trim());
-      setNotice("If that account has a verified email, a reset link is on its way.");
+      await api.forgotPassword(loginIdentifier());
+      setNotice("If that account has a recovery email, a reset link is on its way. If it does not, ask the server owner to issue a reset link.");
     } catch (err) {
       setError(err.message || "Couldn't start a reset");
     } finally {
@@ -13266,8 +13437,8 @@ function AuthScreen({ onAuthenticated, onBack }) {
         <input
           value={username}
           onChange={handleUsernameChange}
-          placeholder="username (no @ needed)"
-          aria-label="Username"
+          placeholder={mode === "signup" ? "username (no @ needed)" : "username or email"}
+          aria-label={mode === "signup" ? "Username" : "Username or email"}
           autoComplete="username"
           className="rounded-full px-4 py-3 font-body text-sm outline-none"
           style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
@@ -13297,7 +13468,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
             <input
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="email (optional, for account mail)"
+              placeholder="email (recommended for password recovery)"
               aria-label="Email address (optional)"
               type="email"
               autoComplete="email"
@@ -13475,6 +13646,45 @@ function DesktopAside({ user, onOpenProfile }) {
   );
 }
 
+function UpdateNotice({ currentVersion, latestVersion, updateUrl, onIgnore }) {
+  const native = isNativeApp();
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-4"
+      style={{ background: "rgba(0,0,0,0.78)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="update-title"
+    >
+      <div className="w-full max-w-md rounded-2xl p-5" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)", boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
+        <div className="flex items-center gap-3 mb-2">
+          <span className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: "var(--accent-faint)" }}>
+            <Download size={19} style={{ color: "var(--glint-1)" }} />
+          </span>
+          <div>
+            <p className="font-body text-[10px] font-bold uppercase" style={{ color: "var(--glint-1)", letterSpacing: "0.14em" }}>Active beta</p>
+            <h2 id="update-title" className="font-display text-[19px] font-bold" style={{ color: "var(--text-primary)" }}>New update available</h2>
+          </div>
+        </div>
+        <p className="font-body text-[13px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          This application is in active beta. Version <strong style={{ color: "var(--text-primary)" }}>v{latestVersion}</strong> is ready with the latest features and bug fixes. You are on v{currentVersion}.
+        </p>
+        <div className="flex flex-col gap-2 mt-4">
+          {native ? (
+            <a className="chip chip--solid justify-center" href={updateUrl} target="_blank" rel="noreferrer">Update now</a>
+          ) : (
+            <button className="chip chip--solid justify-center" onClick={() => window.location.reload()}>Reload to update</button>
+          )}
+          <button className="chip justify-center" onClick={onIgnore}>Ignore for 24 hours</button>
+        </div>
+        <p className="font-body text-[11px] mt-3" style={{ color: "var(--text-muted)" }}>
+          Ignoring hides this notice for 24 hours. A newer version will show it again.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function GlintPrototype() {
   const [tab, setTab] = useState("pulse");
   // Wide screens get the desktop workspace; phones (and tablets, even when
@@ -13490,6 +13700,7 @@ export default function GlintPrototype() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInitialTab, setSearchInitialTab] = useState(null);
   const [commentsOpen, setCommentsOpen] = useState(null); // pulseId | null
+  const [commentsInitialId, setCommentsInitialId] = useState(null); // comment to focus
   const [reportSheet, setReportSheet] = useState(null); // { resource, resourceId } | null
   const [moderationInitialTab, setModerationInitialTab] = useState("overview");
   const [panelOpen, setPanelOpen] = useState(null); // 'messages' | 'notifications' | 'profile' | 'settings' | 'owner-console' | 'my-moderation' | 'moderation-queue' | 'two-factor' | 'active-sessions' | 'follow-requests' | 'block-mute' | null
@@ -13507,6 +13718,7 @@ export default function GlintPrototype() {
   const [uploadingPost, setUploadingPost] = useState(false);
   const [backgroundUpload, setBackgroundUpload] = useState(false);
   const [processingId, setProcessingId] = useState(null);
+  const [profileRefresh, setProfileRefresh] = useState(0);
   const [viewingVideo, setViewingVideo] = useState(null);
   const [soundOpen, setSoundOpen] = useState(null); // audio label for the sound page | null
   const [draftId, setDraftId] = useState(null); // draft being resumed, deleted only once it actually posts
@@ -13519,6 +13731,7 @@ export default function GlintPrototype() {
 
   const [currentUser, setCurrentUser] = useState(null);
   const [appConfig, setAppConfig] = useState({ pollIntervalSeconds: 20 });
+  const [ignoredUpdate, setIgnoredUpdate] = useState(() => readIgnoredUpdate());
   const [pulses, setPulses] = useState([]);
   // Read the open video from feed state so likes/shares made in the viewer
   // update the counts on screen instead of showing a stale snapshot.
@@ -13555,7 +13768,7 @@ export default function GlintPrototype() {
 
   useEffect(() => {
     api.getConfig()
-      .then((config) => setAppConfig({ pollIntervalSeconds: config?.pollIntervalSeconds ?? 20 }))
+      .then((config) => setAppConfig({ ...config, pollIntervalSeconds: config?.pollIntervalSeconds ?? 20 }))
       .catch(() => {});
   }, []);
 
@@ -13827,6 +14040,12 @@ export default function GlintPrototype() {
   // primary path; this catches anything missed during a reconnect. The owner
   // sets the global default, each user can override it in Settings.
   const pollSeconds = Math.max(5, Math.min(120, currentUser?.pollIntervalSeconds ?? appConfig.pollIntervalSeconds ?? 20));
+  const latestVersion = appConfig?.latestVersion ?? null;
+  const updateAvailable = Boolean(
+    latestVersion
+    && compareVersions(latestVersion, APP_VERSION) > 0
+    && !isUpdateSuppressed(ignoredUpdate, latestVersion)
+  );
   useEffect(() => {
     if (!currentUser) return undefined;
     const id = setInterval(() => {
@@ -13852,6 +14071,13 @@ export default function GlintPrototype() {
     setDmInitialPartner(null);
     setPanelOpen(null);
     handleOpenPulseFromSearch(pulseId);
+  };
+
+  const handleOpenCommentFromNotification = (pulseId, commentId) => {
+    setDmInitialPartner(null);
+    setPanelOpen(null);
+    setCommentsInitialId(commentId);
+    setCommentsOpen(pulseId);
   };
 
   const handleOpenDmFromProfile = (userId) => {
@@ -13964,6 +14190,7 @@ export default function GlintPrototype() {
   const closeAllOverlays = () => {
     setPanelOpen(null);
     setCommentsOpen(null);
+    setCommentsInitialId(null);
     setSearchOpen(false);
     setStoryOpen(null);
     setReportSheet(null);
@@ -14069,7 +14296,7 @@ export default function GlintPrototype() {
       if (repostTarget !== null) return setRepostTarget(null);
       if (profileUserId !== null) return setProfileUserId(null);
       if (reportSheet) return setReportSheet(null);
-      if (commentsOpen !== null) return setCommentsOpen(null);
+      if (commentsOpen !== null) { setCommentsOpen(null); setCommentsInitialId(null); return; }
       if (storyOpen !== null) return setStoryOpen(null);
       if (searchOpen) return setSearchOpen(false);
       if (soundOpen) return setSoundOpen(null);
@@ -14291,6 +14518,7 @@ export default function GlintPrototype() {
     setViewingVideo(null);
     setSearchOpen(false);
     setCommentsOpen(null);
+    setCommentsInitialId(null);
     setSoundOpen(audio);
   };
 
@@ -14343,6 +14571,7 @@ export default function GlintPrototype() {
     setDraftAudio("");
     setTab(mode === "circle" ? "circles" : "pulse");
     loadAppData({ background: true });
+    setProfileRefresh((n) => n + 1);
     toast(mode === "circle" ? "Shared to your Circles — live for 24h" : "Posted to Pulse");
     // The draft has now become a real post — drop the local copy.
     if (postedDraftId) deleteDraft(postedDraftId).catch(() => {});
@@ -14422,7 +14651,7 @@ export default function GlintPrototype() {
       return true;
     }
     if (reportSheet) { setReportSheet(null); return true; }
-    if (commentsOpen !== null) { setCommentsOpen(null); return true; }
+    if (commentsOpen !== null) { setCommentsOpen(null); setCommentsInitialId(null); return true; }
     if (searchOpen) { setSearchOpen(false); return true; }
     if (storyOpen !== null) { setStoryOpen(null); return true; }
     if (tab !== "pulse") { navigateToTab("pulse"); return true; }
@@ -14585,7 +14814,7 @@ export default function GlintPrototype() {
                       onToggleLike={toggleLike}
                       bookmarked={bookmarked}
                       onToggleBookmark={toggleBookmark}
-                      onOpenComments={(pulseId) => setCommentsOpen(pulseId)}
+                      onOpenComments={(pulseId) => { setCommentsInitialId(null); setCommentsOpen(pulseId); }}
                       onOpenReport={(pulseId) => setReportSheet({ resource: "Pulse", resourceId: pulseId })}
                       onOpenProfile={setProfileUserId}
                       onOpenShare={setShareTarget}
@@ -14639,7 +14868,8 @@ export default function GlintPrototype() {
                     <CommentsPanel
                       pulseId={commentsOpen}
                       currentUser={currentUser}
-                      onClose={() => setCommentsOpen(null)}
+                      initialCommentId={commentsInitialId}
+                      onClose={() => { setCommentsOpen(null); setCommentsInitialId(null); }}
                       onCommentCountChange={(delta) => handleCommentCountChange(commentsOpen, delta)}
                     />
                   )}
@@ -14661,7 +14891,7 @@ export default function GlintPrototype() {
                     />
                   )}
                   {panelOpen === "notifications" && (
-                    <NotificationsPanel onClose={() => setPanelOpen(null)} onOpenPulse={handleOpenPulseFromNotification} />
+                    <NotificationsPanel onClose={() => setPanelOpen(null)} onOpenPulse={handleOpenPulseFromNotification} onOpenComment={handleOpenCommentFromNotification} />
                   )}
                   {panelOpen === "profile" && (
                     <ProfileScreen
@@ -14687,6 +14917,7 @@ export default function GlintPrototype() {
                       onCollectStamp={collectStampAt}
                       uploadingPost={uploadingPost}
                       processingId={processingId}
+                      profileRefresh={profileRefresh}
                       onOpenVideo={(post) => setViewingVideo(post)}
                     />
                   )}
@@ -14797,7 +15028,7 @@ export default function GlintPrototype() {
                       bookmarked={!!bookmarked[viewingPulse.id]}
                       onToggleLike={toggleLike}
                       onToggleBookmark={toggleBookmark}
-                      onOpenComments={(id) => { setViewingVideo(null); setCommentsOpen(id); }}
+                      onOpenComments={(id) => { setViewingVideo(null); setCommentsInitialId(null); setCommentsOpen(id); }}
                       onOpenShare={(id) => { setViewingVideo(null); setShareTarget(id); }}
                       onOpenProfile={(id) => { setViewingVideo(null); setPanelOpen(null); setProfileUserId(id); }}
                       onOpenAudio={handleOpenSound}
@@ -14942,6 +15173,14 @@ export default function GlintPrototype() {
           </>
         )}
       </div>
+      {updateAvailable && (
+        <UpdateNotice
+          currentVersion={APP_VERSION}
+          latestVersion={latestVersion}
+          updateUrl={appConfig?.updateUrl || (typeof window !== "undefined" ? `${window.location.origin}/#download` : "/#download")}
+          onIgnore={() => setIgnoredUpdate(ignoreUpdate(latestVersion))}
+        />
+      )}
       {desktopChrome && <DesktopAside user={currentUser} onOpenProfile={() => setPanelOpen("profile")} />}
     </div>
   );

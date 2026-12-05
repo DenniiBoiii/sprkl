@@ -156,8 +156,9 @@ model User {
   sentMessages     Message[] @relation("SentMessages")
   receivedMessages Message[] @relation("ReceivedMessages")
 
-  likes      Like[]
-  comments   Comment[]   @relation("WroteComment")
+  likes        Like[]
+  comments     Comment[]   @relation("WroteComment")
+  commentLikes CommentLike[]
   storyViews StoryView[]
 
   sessions Session[]
@@ -441,10 +442,25 @@ model Comment {
   content      String
   createdAt    DateTime       @default(now())
   removed      Boolean        @default(false)
+  likes        CommentLike[]
   Notification Notification[]
 
   @@index([pulseId, createdAt])
   @@index([parentId])
+}
+
+// Comment likes are deliberately separate from Pulse likes: a like on a
+// comment belongs to the comment, not the post, and counts are derived.
+model CommentLike {
+  id        String   @id @default(uuid())
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId])
+  @@index([commentId])
 }
 
 model Message {
@@ -514,6 +530,8 @@ enum NotificationType {
   FOLLOW_ACCEPTED
   LIKED_PULSE
   COMMENTED_PULSE
+  MENTIONED_IN_COMMENT
+  LIKED_COMMENT
   EVENT_CREATED
   EVENT_REMINDER
   EVENT_RSVP

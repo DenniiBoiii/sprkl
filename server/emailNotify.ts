@@ -13,7 +13,9 @@ const PREF_BY_TYPE: Record<string, string | null> = {
   FOLLOW_REQUESTED: "follows",
   FOLLOW_ACCEPTED: "follows",
   LIKED_PULSE: "likes",
+  LIKED_COMMENT: "likes",
   COMMENTED_PULSE: "comments",
+  MENTIONED_IN_COMMENT: "comments",
 }
 
 function cooled(key: string) {
@@ -76,8 +78,11 @@ export async function sendActivityEmail(
     FOLLOW_REQUESTED: { subject: `${who} wants to follow you`, body: `${handle} sent you a follow request. Open sprkl to accept or decline it.` },
     FOLLOW_ACCEPTED: { subject: `${who} accepted your follow request`, body: `${handle} accepted your follow request.` },
     LIKED_PULSE: { subject: `${who} liked your pulse`, body: `${handle} liked one of your pulses.` },
+    LIKED_COMMENT: { subject: `${who} liked your comment`, body: `${handle} liked one of your comments.` },
     COMMENTED_PULSE: { subject: `${who} commented on your pulse`, body: `${handle} commented on one of your pulses.` },
+    MENTIONED_IN_COMMENT: { subject: `${who} mentioned you in a comment`, body: `${handle} tagged you in a comment.` },
   }
+
   const copy = lines[o.type]
   if (!copy) return false
 
