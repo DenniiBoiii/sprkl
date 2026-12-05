@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.20",
+    date: "2026-12-06",
+    title: "Quieter live audio, safer email, live moderation",
+    items: [
+      "Opening the Live centre or starting a live now pauses the Pulse feed, so the video you were watching no longer plays over your broadcast.",
+      "Message notification emails no longer contain the message text. They only say there is a message to read.",
+      "Every email footer has a unique unsubscribe link. It asks for your account password, then turns off activity emails or removes the address entirely.",
+      "Live hosts can mute, unmute, kick, block and report people in live chat. Muted viewers see that they are muted; kicked viewers are removed for that live.",
+      "Schedule a live from the Live centre. It creates an event with a live link that opens the room when the host is live.",
+      "Settings is grouped into Insights & care, Account, Admin and Contribute, with the top two rows featured and duplicate entries removed.",
+    ],
+  },
+  {
     version: "1.2.19",
     date: "2026-12-06",
     title: "Camera recovery and a camera you can flip",

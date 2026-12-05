@@ -117,13 +117,14 @@ export async function sendDirectMessageEmail(
   if (!cooled(`${o.recipientId}:MESSAGE`)) return false
 
   const who = sender?.displayName?.trim() || (sender?.username ? `@${sender.username}` : "Someone")
-  const preview = o.preview.replace(/\s+/g, " ").trim().slice(0, 180)
   const heading = o.requested ? `${who} sent you a message request` : `New message from ${who}`
+  // Never put the message body in an email. The notification is a nudge to
+  // open the app, not a copy of the conversation.
   return sendMail({
     to: recipient.email,
     subject: heading,
     heading,
-    body: preview ? `&ldquo;${escapeHtml(preview)}&rdquo;` : "Open sprkl to read it.",
+    body: "Open sprkl to read it.",
     cta: { label: "Open sprkl", url: `${PUBLIC_BASE_URL}/app` },
   })
 }

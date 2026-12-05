@@ -49,6 +49,8 @@ type ActiveLive = {
   hostId: string
   title: string
   viewers: Set<string>
+  muted: Set<string>
+  kicked: Set<string>
   chat: LiveChatMessage[]
   startedAt: number
   peakViewers: number
@@ -79,6 +81,11 @@ async function endLiveRoom(prisma: PrismaClient, room: ActiveLive, by: string) {
     data: { status: "ENDED", endedAt: new Date(), peakViewers: room.peakViewers, totalJoins: room.totalJoins },
   }).catch(() => {})
   broadcastLive(room, livePayload("live-ended", room, { by }))
+}
+
+export function getLiveInfo(liveId: string) {
+  const room = liveRooms.get(liveId)
+  return room ? { id: room.id, hostId: room.hostId, title: room.title } : null
 }
 
 export function getLiveViewerCounts(): Record<string, number> {
@@ -494,6 +501,8 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           hostId: userId,
           title,
           viewers: new Set(),
+          muted: new Set(),
+          kicked: new Set(),
           chat: [],
           startedAt: Date.now(),
           peakViewers: 0,
@@ -513,6 +522,12 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const room = liveRooms.get(liveId)
         if (!room) return ws.send(JSON.stringify({ kind: "live-ended", liveId }))
         if (room.hostId === userId) return
+        if (room.kicked.has(userId)) {
+          return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "You were removed from this live" }))
+        }
+        if (await isBlockedEitherWay(prisma, userId, room.hostId)) {
+          return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "You can’t join this live" }))
+        }
         const follows = await prisma.follow.findUnique({
           where: { followerId_followedId: { followerId: userId, followedId: room.hostId } },
           select: { id: true },
@@ -585,6 +600,9 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const room = liveRooms.get(liveId)
         if (!room) return
         if (userId !== room.hostId && !room.viewers.has(userId)) return
+        if (userId !== room.hostId && room.muted.has(userId)) {
+          return ws.send(JSON.stringify({ kind: "live-muted", liveId, muted: true }))
+        }
         const author = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true },
@@ -594,6 +612,36 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         room.chat.push(chat)
         if (room.chat.length > MAX_LIVE_CHAT) room.chat.splice(0, room.chat.length - MAX_LIVE_CHAT)
         broadcastLive(room, livePayload("live-chat", room, { message: chat }))
+        return
+      }
+
+      // Host moderation for live chat. Muting is per-room and only blocks
+      // chat; kicking removes the viewer and prevents re-joining this room.
+      if (msg.kind === "live-mute" || msg.kind === "live-unmute") {
+        const liveId = msg.liveId
+        const targetId = msg.userId
+        if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId || !room.viewers.has(targetId)) return
+        if (msg.kind === "live-mute") room.muted.add(targetId)
+        else room.muted.delete(targetId)
+        sendToUser(targetId, { kind: msg.kind === "live-mute" ? "live-muted" : "live-unmuted", liveId, muted: msg.kind === "live-mute" })
+        sendToUser(room.hostId, livePayload("live-moderation", room, { action: msg.kind === "live-mute" ? "muted" : "unmuted", userId: targetId }))
+        return
+      }
+
+      if (msg.kind === "live-kick") {
+        const liveId = msg.liveId
+        const targetId = msg.userId
+        if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId || !room.viewers.has(targetId)) return
+        room.kicked.add(targetId)
+        room.muted.delete(targetId)
+        room.viewers.delete(targetId)
+        sendToUser(targetId, { kind: "live-kicked", liveId })
+        sendToUser(room.hostId, livePayload("live-moderation", room, { action: "kicked", userId: targetId }))
+        broadcastLive(room, livePayload("live-count", room))
         return
       }
 

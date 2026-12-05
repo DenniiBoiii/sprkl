@@ -2087,16 +2087,16 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
 // Create Event Sheet — 4-step flow: Details → Date/Time → Location → Finish
 // ---------------------------------------------------------------------------
 
-function CreateEventSheet({ onClose, onCreated, currentUser }) {
+function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false }) {
   const [step, setStep] = useState("details");
   const [form, setForm] = useState({
-    title: "",
-    description: "",
+    title: presetLive ? "Live: " : "",
+    description: presetLive ? "Scheduled live on sprkl. The link opens the live room when the host is live." : "",
     venueName: "",
     address: "",
     latitude: null,
     longitude: null,
-    onlineLink: "",
+    onlineLink: presetLive && currentUser?.username ? `${window.location.origin}/app?live=${currentUser.username}` : "",
     startsAt: "",
     endsAt: "",
     capacity: "",
@@ -3973,7 +3973,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // 1:1 audio/video calling over the DM WebSocket (WebRTC signalling only).
 // The server is a relay; media is peer-to-peer with a public STUN server.
 // For production-grade NAT traversal a TURN server is still needed.
-function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
+function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLive }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -3987,6 +3987,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
   const [chat, setChat] = useState([]);
   const [chatDraft, setChatDraft] = useState("");
   const [viewerCount, setViewerCount] = useState(0);
+  const [mutedByHost, setMutedByHost] = useState(false);
+  const [moderating, setModerating] = useState(null);
+  const [mutedUsers, setMutedUsers] = useState(() => new Set());
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(true);
   const [facing, setFacing] = useState("user");
@@ -4190,6 +4193,32 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
       setStatus("error");
     };
 
+    const onMuted = (m) => {
+      if (!owns(m) || roleRef.current !== "viewer") return;
+      setMutedByHost(true);
+      toast("You’re muted in this live");
+    };
+    const onUnmuted = (m) => {
+      if (!owns(m) || roleRef.current !== "viewer") return;
+      setMutedByHost(false);
+      toast("You can chat again");
+    };
+    const onKicked = (m) => {
+      if (!owns(m)) return;
+      teardown(false);
+      setStatus("error");
+      setError("You were removed from this live");
+    };
+    const onModeration = (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      setMutedUsers((prev) => {
+        const next = new Set(prev);
+        if (m.action === "muted") next.add(m.userId);
+        else if (m.action === "unmuted") next.delete(m.userId);
+        return next;
+      });
+    };
+
     dm.on("live-started", onStarted);
     dm.on("live-welcome", onWelcome);
     dm.on("live-viewer-joined", onViewerJoined);
@@ -4201,6 +4230,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
     dm.on("live-chat", onChat);
     dm.on("live-ended", onEnded);
     dm.on("live-error", onLiveError);
+    dm.on("live-muted", onMuted);
+    dm.on("live-unmuted", onUnmuted);
+    dm.on("live-kicked", onKicked);
+    dm.on("live-moderation", onModeration);
     return () => {
       dm.off("live-started", onStarted);
       dm.off("live-welcome", onWelcome);
@@ -4213,6 +4246,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
       dm.off("live-chat", onChat);
       dm.off("live-ended", onEnded);
       dm.off("live-error", onLiveError);
+      dm.off("live-muted", onMuted);
+      dm.off("live-unmuted", onUnmuted);
+      dm.off("live-kicked", onKicked);
+      dm.off("live-moderation", onModeration);
     };
   }, [loadRooms, teardown]);
 
@@ -4553,6 +4590,50 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
     </div>
   );
 
+  const muteModerated = () => {
+    if (!moderating || !liveIdRef.current) return;
+    const isMuted = mutedUsers.has(moderating.userId);
+    dm.signal({ kind: isMuted ? "live-unmute" : "live-mute", liveId: liveIdRef.current, userId: moderating.userId });
+    setMutedUsers((prev) => {
+      const next = new Set(prev);
+      if (isMuted) next.delete(moderating.userId);
+      else next.add(moderating.userId);
+      return next;
+    });
+    toast(isMuted ? "Unmuted in chat" : "Muted in chat");
+    setModerating(null);
+  };
+
+  const kickModerated = () => {
+    if (!moderating || !liveIdRef.current) return;
+    dm.signal({ kind: "live-kick", liveId: liveIdRef.current, userId: moderating.userId });
+    toast("Removed from this live");
+    setModerating(null);
+  };
+
+  const blockModerated = async () => {
+    if (!moderating || !liveIdRef.current) return;
+    try {
+      await api.blockUser(moderating.userId);
+      dm.signal({ kind: "live-kick", liveId: liveIdRef.current, userId: moderating.userId });
+      toast("Blocked and removed from this live");
+    } catch {
+      toast("Couldn’t block that account", { tone: "error" });
+    }
+    setModerating(null);
+  };
+
+  const reportModerated = async () => {
+    if (!moderating || !liveIdRef.current) return;
+    try {
+      await api.reportLiveUser(liveIdRef.current, moderating.userId, moderating.content);
+      toast("Reported to moderators");
+    } catch (err) {
+      toast(err.message || "Couldn’t send that report", { tone: "error" });
+    }
+    setModerating(null);
+  };
+
   const chatBox = (
     <div className="rounded-2xl flex flex-col min-h-0" style={{ background: "rgba(8,11,10,0.78)", border: "1px solid var(--hairline)" }}>
       <div className="flex-1 min-h-0 max-h-[150px] overflow-y-scroll px-3 py-2" style={{ scrollbarWidth: "none" }}>
@@ -4563,29 +4644,71 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
             <div className="w-5 h-5 rounded-full overflow-hidden flex-shrink-0 mt-0.5" style={{ background: `linear-gradient(135deg, ${gradientFor(m.userId)[0]}, ${gradientFor(m.userId)[1]})` }}>
               {avatarSrc(m.avatarUrl) && <img src={avatarSrc(m.avatarUrl)} alt="" className="w-full h-full object-cover" />}
             </div>
-            <p className="font-body text-[12px] leading-snug min-w-0" style={{ color: "var(--text-primary)" }}>
+            <p className="font-body text-[12px] leading-snug min-w-0 flex-1" style={{ color: "var(--text-primary)" }}>
               <span className="font-semibold" style={{ color: "var(--glint-1)" }}>@{m.username}</span> {m.content}
             </p>
+            {mode === "host" && m.userId !== currentUser?.id && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setModerating(m); }}
+                aria-label={`Moderate ${m.username}`}
+                className="flex-shrink-0 p-1 press"
+                style={{ color: mutedUsers.has(m.userId) ? "var(--danger)" : "var(--text-muted)" }}
+              >
+                <MoreHorizontal size={13} />
+              </button>
+            )}
           </div>
         ))}
         <div ref={chatEndRef} />
       </div>
+      {mode === "watch" && mutedByHost && (
+        <p className="font-body text-[10px] px-3 pt-1" style={{ color: "var(--danger)" }}>You’re muted by the host.</p>
+      )}
       <div className="flex items-center gap-2 px-2.5 py-2 border-t" style={{ borderColor: "var(--hairline)" }}>
         <input
           value={chatDraft}
           onChange={(e) => setChatDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
-          placeholder="Message the live"
+          placeholder={mode === "watch" && mutedByHost ? "Muted by the host" : "Message the live"}
           maxLength={300}
-          className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px]"
+          disabled={mode === "watch" && mutedByHost}
+          className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px] disabled:opacity-50"
           style={{ color: "var(--text-primary)" }}
         />
-        <button onClick={sendChat} disabled={!chatDraft.trim()} aria-label="Send live chat" className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 press" style={{ background: chatDraft.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: chatDraft.trim() ? "var(--void)" : "var(--text-muted)" }}>
+        <button onClick={sendChat} disabled={!chatDraft.trim() || (mode === "watch" && mutedByHost)} aria-label="Send live chat" className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 press" style={{ background: chatDraft.trim() && !(mode === "watch" && mutedByHost) ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: chatDraft.trim() && !(mode === "watch" && mutedByHost) ? "var(--void)" : "var(--text-muted)" }}>
           <Send size={14} />
         </button>
       </div>
     </div>
   );
+
+  const moderationSheet = moderating && mode === "host" ? (
+    <div className="absolute inset-0 z-[80] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setModerating(null)}>
+      <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-2">
+          <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>@{moderating.username}</p>
+          <button onClick={() => setModerating(null)} aria-label="Close moderation" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+        </div>
+        <p className="font-body text-[12px] mb-4" style={{ color: "var(--text-muted)" }}>“{moderating.content}”</p>
+        <button onClick={muteModerated} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+          <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{mutedUsers.has(moderating.userId) ? "Unmute in chat" : "Mute in chat"}</span>
+          <MicOff size={15} style={{ color: "var(--text-muted)" }} />
+        </button>
+        <button onClick={kickModerated} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+          <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Kick from live</span>
+          <X size={15} style={{ color: "var(--text-muted)" }} />
+        </button>
+        <button onClick={blockModerated} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+          <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Block account</span>
+          <UserPlus size={15} style={{ color: "var(--text-muted)" }} />
+        </button>
+        <button onClick={reportModerated} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+          <span className="font-body text-[13px] font-semibold" style={{ color: "var(--danger)" }}>Report to moderators</span>
+          <Flag size={15} style={{ color: "var(--danger)" }} />
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   if (mode === "host" || mode === "watch") {
     const isHost = mode === "host";
@@ -4669,6 +4792,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
             )}
           </div>
         </div>
+        {moderationSheet}
       </div>
     );
   }
@@ -4702,6 +4826,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle }) {
               />
               <button onClick={() => startLive()} disabled={!title.trim() || status === "connecting"} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: title.trim() && status !== "connecting" ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: title.trim() && status !== "connecting" ? "var(--void)" : "var(--text-muted)" }}>
                 Start live
+              </button>
+              <button onClick={onScheduleLive} className="w-full py-2 mt-1 font-body text-[12px] press" style={{ color: "var(--text-muted)" }}>
+                Schedule a live instead
               </button>
             </div>
 
@@ -6153,34 +6280,39 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
           </div>
 
           <div className="flex-1 overflow-y-scroll px-4 pt-4 pb-6 no-scrollbar">
+            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.14em] mb-2 mt-1" style={{ color: "var(--text-muted)" }}>Insights & care</p>
             <SettingsCategory
-              icon={<BarChart3 size={14} style={{ color: "var(--glint-1)" }} />}
+              featured
+              icon={<BarChart3 size={15} style={{ color: "var(--glint-1)" }} />}
               title="Creator analytics"
-              description="Views, audience locations, age, gender and active times"
+              description="Views, audience and active times"
               onClick={() => setSubPage("analytics")}
             />
             <SettingsCategory
-              icon={<LifeBuoy size={14} style={{ color: "var(--glint-1)" }} />}
+              featured
+              icon={<LifeBuoy size={15} style={{ color: "var(--glint-1)" }} />}
               title="Care Centre"
-              description="Reports, support lines, security, privacy, data and appeals"
+              description="Reports, support, security and data"
               onClick={() => setSubPage("care-centre")}
             />
+
+            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.14em] mb-2 mt-5" style={{ color: "var(--text-muted)" }}>Account</p>
             <SettingsCategory
               icon={<HeartHandshake size={14} style={{ color: "var(--text-muted)" }} />}
               title="About you"
-              description="Optional, private details for inclusive analytics"
+              description="Private details for inclusive analytics"
               onClick={() => setSubPage("about")}
             />
             <SettingsCategory
-              icon={<Video size={14} style={{ color: "var(--glint-1)" }} />}
+              icon={<Video size={14} style={{ color: "var(--text-muted)" }} />}
               title="Live centre"
-              description="Go live, watch followed creators, and see your past streams"
+              description="Go live and watch followed creators"
               onClick={onOpenLiveCentre}
             />
             <SettingsCategory
               icon={<Bell size={14} style={{ color: "var(--text-muted)" }} />}
               title="Notifications"
-              description="Choose which push notifications you receive"
+              description="Push, email and polling"
               onClick={() => setSubPage("notifications")}
             />
             <SettingsCategory
@@ -6189,24 +6321,24 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
               description="Private groups for your circle posts"
               onClick={() => setSubPage("audiences")}
             />
-            <SettingsCategory
-              icon={<ShieldAlert size={14} style={{ color: "var(--text-muted)" }} />}
-              title="Reports & appeals"
-              description="Reports and appeals about your own content"
-              onClick={() => setSubPage("reports")}
-            />
+
             {currentUser?.role === "ADMIN" && (
-              <SettingsCategory
-                icon={<Crown size={14} style={{ color: "var(--glint-1)" }} />}
-                title="Owner console"
-                description="Verification checkmarks, roles, user management"
-                onClick={onOpenOwnerConsole}
-              />
+              <>
+                <p className="font-body text-[10px] font-semibold uppercase tracking-[0.14em] mb-2 mt-5" style={{ color: "var(--text-muted)" }}>Admin</p>
+                <SettingsCategory
+                  icon={<Crown size={14} style={{ color: "var(--glint-1)" }} />}
+                  title="Owner console"
+                  description="Verification, roles and users"
+                  onClick={onOpenOwnerConsole}
+                />
+              </>
             )}
+
+            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.14em] mb-2 mt-5" style={{ color: "var(--text-muted)" }}>Contribute</p>
             <SettingsCategory
               icon={<Bookmark size={14} style={{ color: "var(--text-muted)" }} />}
               title="Submit a stamp design"
-              description="Send artwork to be added to the passport collection"
+              description="Send artwork to the passport collection"
               onClick={onOpenStampSubmit}
             />
           </div>
@@ -6711,15 +6843,22 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
 }
 
 // Helper: Settings category row
-function SettingsCategory({ icon, title, description, onClick }) {
+function SettingsCategory({ icon, title, description, onClick, featured = false }) {
   return (
-    <button onClick={onClick} className="press flex items-center gap-3 w-full px-3.5 py-3.5 rounded-xl mb-2 text-left" style={{ background: "var(--surface)" }}>
-      <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(255,255,255,0.06)" }}>
+    <button
+      onClick={onClick}
+      className="press flex items-center gap-3 w-full px-3.5 py-3.5 rounded-xl mb-2 text-left"
+      style={{
+        background: featured ? "linear-gradient(135deg, rgba(194,242,119,0.10), rgba(63,174,136,0.05))" : "var(--surface)",
+        border: featured ? "1px solid rgba(194,242,119,0.28)" : "1px solid transparent",
+      }}
+    >
+      <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: featured ? "rgba(194,242,119,0.14)" : "rgba(255,255,255,0.06)" }}>
         {icon}
       </div>
       <div className="flex-1 min-w-0">
         <p className="font-body text-[12px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{title}</p>
-        <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>{description}</p>
+        <p className="font-body text-[12px] leading-snug" style={{ color: "var(--text-muted)" }}>{description}</p>
       </div>
       <ChevronRight size={16} style={{ color: "var(--text-muted)" }} />
     </button>
@@ -7503,7 +7642,7 @@ function AboutYouSettings({ currentUser, onSettingsChange }) {
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Gender identity</p>
       </div>
       <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-        Optional and private. It is never shown on your profile. It only helps creators see inclusive, grouped audience demographics, and those charts stay hidden for small groups.
+        Optional and private. Never shown on your profile. Used only for grouped, inclusive audience demographics.
       </p>
       <div className="flex flex-wrap gap-2 mb-3">
         {GENDER_PRESETS.map((preset) => (
@@ -7604,7 +7743,7 @@ function renderDataSubPage({ downloading, dataGone, mediaDownloading, mediaGone,
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Your data</p>
       </div>
       <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-        Take a copy of what you’ve made. Media downloads are a ZIP with every video, photo, thumbnail, avatar and banner you’ve uploaded, plus a manifest that maps files back to posts.
+        Download your media or account data. Deletion is permanent.
       </p>
 
       <button
@@ -7640,10 +7779,7 @@ function renderDataSubPage({ downloading, dataGone, mediaDownloading, mediaGone,
       {mediaError && <p className="font-body text-[11px] mb-2" style={{ color: "var(--danger)" }}>{mediaError}</p>}
 
       <div className="mt-6 pt-4 border-t" style={{ borderColor: "color-mix(in srgb, var(--danger) 30%, transparent)" }}>
-        <p className="font-display text-[14px] font-bold mb-1" style={{ color: "var(--danger)" }}>Danger zone</p>
-        <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-          Deleting your account removes your uploads, comments, likes, follows, and settings. This cannot be undone.
-        </p>
+        <p className="font-display text-[14px] font-bold mb-2" style={{ color: "var(--danger)" }}>Delete account</p>
         <button
           onClick={() => setDeleteOpen((v) => !v)}
           className="flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl mb-4"
@@ -8635,13 +8771,13 @@ function CareCentreBody({ onOpenMyModeration, onNavigate, embedded = false }) {
         {tab === "controls" && (
           <>
             <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-              Security, privacy, feed controls, and your data live here so the main Settings list stays short. Nothing was removed; it moved.
+              Account, privacy, feed and data controls.
             </p>
             {[
               ["security", KeyRound, "Security", "Two-factor auth, active sessions, QR sign-in"],
               ["privacy", Lock, "Privacy", "Private account, presence, blocked & muted, follower-list search"],
               ["feed", Clock, "Feed & algorithm", "Chronological order, muted topics, hide counts"],
-              ["data", Download, "Your data", "Download all videos and photos, export JSON, delete account"],
+              ["data", Download, "Your data", "Download media and account data"],
             ].map(([page, Icon, title, hint]) => (
               <button
                 key={page}
@@ -15987,6 +16123,7 @@ export default function GlintPrototype() {
   const [liveRooms, setLiveRooms] = useState([]);
   const [liveInitialRoom, setLiveInitialRoom] = useState(null);
   const [liveAutoTitle, setLiveAutoTitle] = useState("");
+  const [createLivePreset, setCreateLivePreset] = useState(false);
   const [activePulse, setActivePulse] = useState(null);
   const [stampSubmitOpen, setStampSubmitOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -16522,6 +16659,29 @@ export default function GlintPrototype() {
       .catch(() => toast("That feedprint link is invalid or was revoked", { tone: "error" }));
   }, [currentUser?.id]);
 
+  // A scheduled-live event links to /app?live=username. If that host is live
+  // right now, open the room; otherwise the event time is the answer.
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const params = new URLSearchParams(window.location.search);
+    const handle = params.get("live")?.trim().replace(/^@/, "").toLowerCase();
+    if (!handle) return;
+    params.delete("live");
+    const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", nextUrl);
+    api.getLiveRooms()
+      .then((rows) => {
+        const room = rows.find((row) => row.host?.username?.toLowerCase() === handle);
+        if (room) {
+          setLiveInitialRoom(room);
+          setLiveOpen(true);
+        } else {
+          toast("That live isn’t active yet. Check the event time.", { tone: "error" });
+        }
+      })
+      .catch(() => {});
+  }, [currentUser?.id]);
+
   const closeAllOverlays = () => {
     setPanelOpen(null);
     setCommentsOpen(null);
@@ -17024,6 +17184,7 @@ export default function GlintPrototype() {
     !searchOpen &&
     !createOpen &&
     !cameraOpen &&
+    !liveOpen &&
     !feedprintOpen &&
     !viewingVideo &&
     !stampSubmitOpen &&
@@ -17326,6 +17487,7 @@ export default function GlintPrototype() {
                       currentUser={currentUser}
                       initialRoom={liveInitialRoom}
                       initialTitle={liveAutoTitle}
+                      onScheduleLive={() => { setLiveOpen(false); setCreateLivePreset(true); setCreateOpen(true); }}
                       onClose={() => {
                         setLiveOpen(false);
                         setLiveInitialRoom(null);
@@ -17335,7 +17497,12 @@ export default function GlintPrototype() {
                     />
                   )}
                    {createOpen && (
-                     <CreateEventSheet onClose={() => setCreateOpen(false)} onCreated={handleCreateEvent} currentUser={currentUser} />
+                     <CreateEventSheet
+                       onClose={() => { setCreateOpen(false); setCreateLivePreset(false); }}
+                       onCreated={(event) => { setCreateLivePreset(false); handleCreateEvent(event); }}
+                       currentUser={currentUser}
+                       presetLive={createLivePreset}
+                     />
                    )}
                    {panelOpen === "moderation-queue" && (
                      <ModerationQueuePanel

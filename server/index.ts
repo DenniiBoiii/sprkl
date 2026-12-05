@@ -9,7 +9,7 @@ import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
 import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
-import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts } from "./dm"
+import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts, getLiveInfo } from "./dm"
 import { sendPushToUser } from "./push"
 import { startCircleExpiryJob } from "./expiry"
 import {
@@ -66,7 +66,7 @@ import {
 SCORE_CONFIG,
 } from "./algorithm"
 import { registerEventRoutes } from "./events"
-import { sendVerificationEmail, sendPasswordResetEmail, notifyAdmin, isMailConfigured, PUBLIC_BASE_URL } from "./mailer"
+import { sendVerificationEmail, sendPasswordResetEmail, notifyAdmin, isMailConfigured, PUBLIC_BASE_URL, verifyUnsubscribeToken, escapeHtml } from "./mailer"
 import { issueEmailToken, sendActivityEmail } from "./emailNotify"
 
 const prisma = new PrismaClient()
@@ -85,6 +85,7 @@ const APP_VERSION = (() => {
 })()
 app.use(cors())
 app.use(express.json())
+app.use(express.urlencoded({ extended: false }))
 
 const requireAuth = makeAuthMiddleware(prisma)
 const optionalAuth = makeAuthMiddleware(prisma, { optional: true })
@@ -520,6 +521,129 @@ app.get("/auth/qr/status", async (req: Request, res: Response) => {
 // configured through MAIL_* env vars and every send is best-effort, so the
 // account flows still work if the mail server is down.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Email unsubscribe
+//
+// Every activity email carries a unique HMAC link for its address. The link
+// opens this small page, and changing anything requires the account password.
+// "Turn off" keeps the address for recovery; "remove" unlinks it entirely.
+// ---------------------------------------------------------------------------
+function unsubscribePage(o: {
+  email?: string
+  token?: string
+  message?: string
+  form?: boolean
+  error?: string
+}) {
+  const form = o.form && o.email && o.token
+    ? `<form method="post" action="email/unsubscribe" style="margin-top:16px">
+        <input type="hidden" name="email" value="${escapeHtml(o.email)}">
+        <input type="hidden" name="token" value="${escapeHtml(o.token)}">
+        <label style="display:block;font-size:12px;color:#a8b2ab;margin-bottom:6px" for="password">Account password</label>
+        <input id="password" type="password" name="password" required autocomplete="current-password"
+          style="width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid #35433a;background:#080b0a;color:#f5f7f4;font-size:14px">
+        ${o.error ? `<p style="margin:10px 0 0;font-size:12px;color:#ff8a7a">${escapeHtml(o.error)}</p>` : ""}
+        <button type="submit" name="action" value="disable"
+          style="width:100%;margin-top:14px;padding:12px 16px;border:0;border-radius:10px;background:#c2f277;color:#08110c;font-size:14px;font-weight:700;cursor:pointer">
+          Turn off activity emails
+        </button>
+        <button type="submit" name="action" value="remove"
+          style="width:100%;margin-top:8px;padding:11px 16px;border:1px solid #5a2a2a;border-radius:10px;background:transparent;color:#ff8a7a;font-size:13px;font-weight:700;cursor:pointer">
+          Remove this email from my account
+        </button>
+        <p style="margin:12px 0 0;font-size:11px;line-height:1.6;color:#6f7d74">
+          Removing the address also disables email password recovery. Your in-app notifications and push stay on.
+        </p>
+      </form>`
+    : ""
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Email notifications · sprkl</title></head>
+<body style="margin:0;background:#080b0a;color:#f5f7f4;font-family:Arial,Helvetica,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px">
+  <main style="width:100%;max-width:440px;background:#111714;border:1px solid #253129;border-radius:18px;padding:28px">
+    <p style="margin:0 0 6px;color:#c2f277;font-size:18px;font-weight:700;letter-spacing:-0.02em">sprkl</p>
+    <h1 style="margin:0 0 10px;font-size:22px;line-height:1.25">Email notifications</h1>
+    <div style="font-size:13px;line-height:1.65;color:#a8b2ab">${o.message ?? ""}</div>
+    ${form}
+    <p style="margin:18px 0 0;font-size:11px;color:#6f7d74">
+      You can also change email settings inside sprkl → Settings → Notifications.
+    </p>
+  </main>
+</body></html>`
+}
+
+app.get("/email/unsubscribe", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store")
+  const email = String(req.query.email ?? "").trim().toLowerCase()
+  const token = String(req.query.token ?? "")
+  if (!email || !verifyUnsubscribeToken(email, token)) {
+    return res.status(400).send(unsubscribePage({
+      message: "This unsubscribe link is not valid. Open Settings → Notifications in sprkl to change your email preferences.",
+    }))
+  }
+  const user = await prisma.user.findUnique({ where: { email }, select: { username: true, emailNotifications: true } })
+  if (!user) {
+    return res.status(404).send(unsubscribePage({
+      message: "This address is not linked to a sprkl account. Nothing to change.",
+    }))
+  }
+  if (!user.emailNotifications) {
+    return res.send(unsubscribePage({
+      message: `Activity emails are already off for <strong style="color:#f5f7f4">${escapeHtml(email)}</strong>. You can re-enable them in Settings → Notifications.`,
+    }))
+  }
+  res.send(unsubscribePage({
+    email,
+    token,
+    form: true,
+    message: `Stop activity emails for <strong style="color:#f5f7f4">${escapeHtml(email)}</strong>. Enter your account password to confirm.`,
+  }))
+})
+
+app.post("/email/unsubscribe", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store")
+  const email = String(req.body?.email ?? "").trim().toLowerCase()
+  const token = String(req.body?.token ?? "")
+  const password = String(req.body?.password ?? "")
+  const action = String(req.body?.action ?? "disable")
+  if (!email || !verifyUnsubscribeToken(email, token)) {
+    return res.status(400).send(unsubscribePage({
+      message: "This unsubscribe link is not valid. Open Settings → Notifications in sprkl to change your email preferences.",
+    }))
+  }
+  const user = await prisma.user.findFirst({ where: { email }, select: { id: true, passwordHash: true, username: true } })
+  if (!user) {
+    return res.status(404).send(unsubscribePage({
+      message: "This address is not linked to a sprkl account. Nothing to change.",
+    }))
+  }
+  if (!password || !(await verifyPassword(password, user.passwordHash))) {
+    return res.status(401).send(unsubscribePage({
+      email,
+      token,
+      form: true,
+      error: "That password is not correct.",
+      message: `Stop activity emails for <strong style="color:#f5f7f4">${escapeHtml(email)}</strong>. Enter your account password to confirm.`,
+    }))
+  }
+  if (action === "remove") {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { email: null, emailVerifiedAt: null, emailNotifications: false, emailUnsubscribedAt: new Date() },
+    })
+    return res.send(unsubscribePage({
+      message: `The address <strong style="color:#f5f7f4">${escapeHtml(email)}</strong> was removed from @${escapeHtml(user.username)}. Activity emails and email password recovery are off.`,
+    }))
+  }
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { emailNotifications: false, emailUnsubscribedAt: new Date() },
+  })
+  res.send(unsubscribePage({
+    message: `Activity emails are off for <strong style="color:#f5f7f4">${escapeHtml(email)}</strong>. Your address stays on file for password recovery. Re-enable anytime in Settings → Notifications.`,
+  }))
+})
+
 
 function emailPage(title: string, message: string, ok: boolean) {
   const accent = ok ? "#c2f277" : "#ff8a7a"
@@ -1906,6 +2030,7 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: "emailNotifications must be a boolean" })
     }
     data.emailNotifications = emailNotifications
+    if (emailNotifications) data.emailUnsubscribedAt = null
   }
 
   // Optional, private, and only used for aggregate creator analytics. Free
@@ -3570,6 +3695,30 @@ app.get("/live", requireAuth, async (req: Request, res: Response) => {
   })
   const counts = getLiveViewerCounts()
   res.json(rows.map((row) => ({ ...row, viewerCount: counts[row.id] ?? 0 })))
+})
+
+// POST /live/:id/report — a host flags a viewer's live-chat message. Live chat
+// is ephemeral, so the message text rides along in the moderator email rather
+// than a reversible content row.
+app.post("/live/:id/report", requireAuth, async (req: Request, res: Response) => {
+  const live = getLiveInfo(req.params.id)
+  if (!live) return res.status(404).json({ error: "live not found" })
+  const isModerator = req.user!.role === "MODERATOR" || req.user!.role === "ADMIN"
+  if (live.hostId !== req.user!.id && !isModerator) {
+    return res.status(403).json({ error: "only the host can report someone in this live" })
+  }
+  const { userId, message } = req.body ?? {}
+  if (!userId || typeof userId !== "string") return res.status(400).json({ error: "userId is required" })
+  if (!message || typeof message !== "string" || message.trim() === "") {
+    return res.status(400).json({ error: "message is required" })
+  }
+  const reported = await prisma.user.findUnique({ where: { id: userId }, select: { username: true, displayName: true } })
+  if (!reported) return res.status(404).json({ error: "user not found" })
+  void notifyAdmin(
+    "Live abuse report",
+    `Live: ${live.title} (${live.id})\nHost: @${req.user!.username}\nReported: @${reported.username} (${reported.displayName})\nMessage: ${message.trim().slice(0, 500)}`,
+  )
+  res.status(201).json({ reported: true })
 })
 
 // GET /me/live — the signed-in user's live history.

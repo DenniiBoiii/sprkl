@@ -58,6 +58,7 @@ model User {
   email        String?  @unique
   emailVerifiedAt DateTime?
   emailNotifications Boolean @default(true)
+  emailUnsubscribedAt DateTime?
   bio          String?
   avatarUrl    String?
   dateOfBirth  DateTime

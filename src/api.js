@@ -139,6 +139,13 @@ export function getMyLiveHistory() {
   return request("/me/live");
 }
 
+export function reportLiveUser(liveId, userId, message) {
+  return request(`/live/${liveId}/report`, {
+    method: "POST",
+    body: JSON.stringify({ userId, message }),
+  });
+}
+
 export function recordPulseView(pulseId, { country, localHour } = {}) {
   return request(`/pulses/${pulseId}/view`, {
     method: "POST",
