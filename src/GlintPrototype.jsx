@@ -4615,7 +4615,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // For production-grade NAT traversal a TURN server is still needed.
 const MAX_LIVE_GUESTS = 3;
 
-function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostRequest, onScheduleLive }) {
+function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoiceOnly, cohostRequest, onScheduleLive }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -4624,6 +4624,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const [historyLoading, setHistoryLoading] = useState(false);
   const [mode, setMode] = useState("list"); // list | host | watch
   const [title, setTitle] = useState(initialTitle ?? "");
+  const [voiceOnly, setVoiceOnly] = useState(Boolean(initialVoiceOnly));
   const [room, setRoom] = useState(null);
   const [status, setStatus] = useState("idle"); // idle | connecting | live | ended | error
   const [chat, setChat] = useState([]);
@@ -5006,7 +5007,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       setViewerCount(m.viewerCount ?? 0);
       setSlowSeconds(m.slowSeconds ?? 0);
       setPinnedMessage(m.pinned ?? null);
-      setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
+      setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host, voiceOnly: Boolean(m.voiceOnly ?? prev?.voiceOnly) }));
     };
 
     const offerHostToViewer = async (viewerId) => {
@@ -5218,7 +5219,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     };
     const onCohostWelcome = (m) => {
       if (!owns(m) || roleRef.current !== "cohost") return;
-      setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
+      setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host, voiceOnly: Boolean(m.voiceOnly ?? prev?.voiceOnly) }));
       if (Array.isArray(m.chat)) setChat(m.chat);
       setViewerCount(m.viewerCount ?? 0);
       setSlowSeconds(m.slowSeconds ?? 0);
@@ -5349,22 +5350,23 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   };
   const leaveLive = () => { teardown(true); resetTo("list"); };
 
-  const startLive = async (overrideTitle) => {
+  const startLive = async (overrideTitle, options = {}) => {
     const clean = String(overrideTitle ?? title).trim();
     if (!clean) { setError("Give your live a title first"); return; }
+    const isVoice = Boolean(options.voiceOnly ?? voiceOnly);
     setError(null);
     setStatus("connecting");
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: facing } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: isVoice ? false : { facingMode: facing } });
       localStreamRef.current = stream;
       setMediaEpoch((n) => n + 1);
       setMuted(false);
-      setCameraOn(true);
+      setCameraOn(!isVoice);
       const liveId = crypto.randomUUID ? crypto.randomUUID() : `live-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       liveIdRef.current = liveId;
       roleRef.current = "host";
-      setRoom({ id: liveId, title: clean, host: currentUser });
+      setRoom({ id: liveId, title: clean, host: currentUser, voiceOnly: isVoice });
       setChat([]);
       setViewerCount(0);
       guestIdsRef.current.clear();
@@ -5382,7 +5384,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       setPinnedGuestId(null);
       liveStartedAtRef.current = Date.now();
       setMode("host");
-      dm.signal({ kind: "live-start", liveId, title: clean });
+      dm.signal({ kind: "live-start", liveId, title: clean, voiceOnly: isVoice });
     } catch (err) {
       setError(err.message || "Couldn’t start your camera");
       setStatus("error");
@@ -5781,7 +5783,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   useEffect(() => {
     if (!initialTitle || autoStartedRef.current) return;
     autoStartedRef.current = true;
-    startLive(initialTitle);
+    startLive(initialTitle, { voiceOnly: Boolean(initialVoiceOnly) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTitle]);
 
@@ -6165,7 +6167,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
               <div className="flex gap-2 mt-1">
                 <button onClick={() => resetTo("list")} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Live centre</button>
                 <button
-                  onClick={() => { const nextTitle = room?.title; setRecap(null); startLive(nextTitle); }}
+                  onClick={() => { const nextTitle = room?.title; const nextVoice = Boolean(room?.voiceOnly); setRecap(null); startLive(nextTitle, { voiceOnly: nextVoice }); }}
                   className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold press"
                   style={{ background: "var(--gradient)", color: "var(--void)" }}
                 >
@@ -6175,9 +6177,23 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
             </div>
           )}
           {isHost || isCohost ? (
-            <video ref={localVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+            <video ref={localVideoRef} autoPlay playsInline muted className={room?.voiceOnly ? "absolute w-px h-px opacity-0 pointer-events-none" : "absolute inset-0 w-full h-full object-cover"} />
           ) : (
-            <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+            <video ref={remoteVideoRef} autoPlay playsInline className={room?.voiceOnly ? "absolute w-px h-px opacity-0 pointer-events-none" : "absolute inset-0 w-full h-full object-cover"} />
+          )}
+          {room?.voiceOnly && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center" style={{ background: "radial-gradient(circle at 50% 32%, rgba(63,174,136,0.2), #050807 72%)" }}>
+              <div className="w-24 h-24 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor((isHost ? currentUser : room?.host)?.id || "voice")[0]}, ${gradientFor((isHost ? currentUser : room?.host)?.id || "voice")[1]})` }}>
+                {avatarSrc((isHost ? currentUser : room?.host)?.avatarUrl) && <img src={avatarSrc((isHost ? currentUser : room?.host).avatarUrl)} alt="" className="w-full h-full object-cover" />}
+              </div>
+              <p className="font-display text-[18px] font-bold" style={{ color: "#fff" }}>@{((isHost ? currentUser : room?.host)?.username) || "host"}</p>
+              <p className="font-body text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--glint-1)" }}>Voice live</p>
+              <div className="flex items-end gap-1 h-8" aria-hidden="true">
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <span key={index} className="animate-pulse rounded-full" style={{ width: 4, height: 12 + (index % 3) * 7, background: "var(--glint-1)", animationDelay: `${index * 0.14}s` }} />
+                ))}
+              </div>
+            </div>
           )}
           {isHost && guests.length > 0 && (
             <div className="absolute top-3 right-3 flex flex-col items-end gap-2">
@@ -6274,21 +6290,27 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
             {chatBox}
             {isHost ? (
               <div className="flex items-center justify-center gap-2.5">
-                <button onClick={openCohostPicker} disabled={guests.length + invitedIds.size >= MAX_LIVE_GUESTS} aria-label={guests.length ? "Manage guests" : "Invite guests"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: guests.length ? "var(--accent-soft)" : "rgba(8,11,10,0.72)", border: guests.length ? "1px solid var(--glint-1)" : "1px solid var(--hairline)", color: guests.length ? "var(--glint-1)" : "var(--text-primary)", opacity: guests.length + invitedIds.size >= MAX_LIVE_GUESTS ? 0.5 : 1 }}>
-                  <UserPlus size={18} />
-                </button>
+                {!room?.voiceOnly && (
+                  <button onClick={openCohostPicker} disabled={guests.length + invitedIds.size >= MAX_LIVE_GUESTS} aria-label={guests.length ? "Manage guests" : "Invite guests"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: guests.length ? "var(--accent-soft)" : "rgba(8,11,10,0.72)", border: guests.length ? "1px solid var(--glint-1)" : "1px solid var(--hairline)", color: guests.length ? "var(--glint-1)" : "var(--text-primary)", opacity: guests.length + invitedIds.size >= MAX_LIVE_GUESTS ? 0.5 : 1 }}>
+                    <UserPlus size={18} />
+                  </button>
+                )}
                 <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
                   {muted ? <MicOff size={18} /> : <Mic size={18} />}
                 </button>
-                <button onClick={flipLiveCamera} aria-label="Flip camera" className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
-                  <SwitchCamera size={18} />
-                </button>
-                <button onClick={toggleDualCamera} aria-label={dual ? "Use one camera" : "Use both cameras"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: dual ? "var(--accent-soft)" : "rgba(8,11,10,0.72)", border: dual ? "1px solid var(--glint-1)" : "1px solid var(--hairline)", color: dual ? "var(--glint-1)" : "var(--text-primary)" }}>
-                  <Camera size={18} />
-                </button>
-                <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
-                  {cameraOn ? <Video size={18} /> : <VideoOff size={18} />}
-                </button>
+                {!room?.voiceOnly && (
+                  <>
+                    <button onClick={flipLiveCamera} aria-label="Flip camera" className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                      <SwitchCamera size={18} />
+                    </button>
+                    <button onClick={toggleDualCamera} aria-label={dual ? "Use one camera" : "Use both cameras"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: dual ? "var(--accent-soft)" : "rgba(8,11,10,0.72)", border: dual ? "1px solid var(--glint-1)" : "1px solid var(--hairline)", color: dual ? "var(--glint-1)" : "var(--text-primary)" }}>
+                      <Camera size={18} />
+                    </button>
+                    <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                      {cameraOn ? <Video size={18} /> : <VideoOff size={18} />}
+                    </button>
+                  </>
+                )}
                 <button onClick={endLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>End live</button>
               </div>
             ) : isCohost ? (
@@ -6306,7 +6328,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
               </div>
             ) : (
               <div className="flex items-center justify-center gap-2">
-                {status === "live" && !mutedByHost && (
+                {status === "live" && !mutedByHost && !room?.voiceOnly && (
                   <button onClick={askToJoin} className="rounded-full px-4 h-11 font-display text-[12px] font-bold press" style={{ background: joinRequested ? "rgba(8,11,10,0.78)" : "linear-gradient(135deg,var(--glint-1),var(--glint-2))", border: joinRequested ? "1px solid var(--hairline)" : "none", color: joinRequested ? "var(--glint-1)" : "var(--void)" }}>
                     {joinRequested ? "Request sent · cancel" : "Ask to join"}
                   </button>
@@ -6340,7 +6362,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
                 <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
                 <p className="font-display text-[15px] font-bold" style={{ color: "var(--text-primary)" }}>Go live</p>
               </div>
-              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Camera and mic, straight to the people who follow you. Viewers can watch and chat.</p>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>{voiceOnly ? "Mic only, straight to the people who follow you. Viewers see your avatar and hear you." : "Camera and mic, straight to the people who follow you. Viewers can watch and chat."}</p>
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -6350,6 +6372,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
                 className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-2"
                 style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
               />
+              <button
+                onClick={() => setVoiceOnly((value) => !value)}
+                aria-pressed={voiceOnly}
+                className={`chip w-full mb-2 !text-[12px] ${voiceOnly ? "chip--solid" : ""}`}
+              >
+                <Mic size={13} /> {voiceOnly ? "Voice only · camera off" : "Voice only (no camera)"}
+              </button>
               <button onClick={() => startLive()} disabled={!title.trim() || status === "connecting"} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: title.trim() && status !== "connecting" ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: title.trim() && status !== "connecting" ? "var(--void)" : "var(--text-muted)" }}>
                 Start live
               </button>
@@ -11371,6 +11400,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   const [shootKind, setShootKind] = useState("video");
   const [snappedPhotos, setSnappedPhotos] = useState([]); // [{ id, file, url }]
   const [liveTitle, setLiveTitle] = useState("");
+  const [liveVoiceOnly, setLiveVoiceOnly] = useState(false);
   const [liveError, setLiveError] = useState(null);
   const [flash, setFlash] = useState(false);
   const snappedRef = useRef(snappedPhotos);
@@ -12163,6 +12193,14 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
             style={{ background: "rgba(0,0,0,0.45)", color: "#fff", border: "1px solid rgba(255,255,255,0.2)" }}
           />
           {liveError && <p className="font-body text-[11px] mb-2" style={{ color: "#ff8a7a" }}>{liveError}</p>}
+          <button
+            onClick={() => setLiveVoiceOnly((value) => !value)}
+            aria-pressed={liveVoiceOnly}
+            className="chip mb-2 !text-[12px]"
+            style={{ background: liveVoiceOnly ? "var(--glint-1)" : "rgba(255,255,255,0.1)", color: liveVoiceOnly ? "var(--void)" : "#fff", borderColor: "transparent" }}
+          >
+            <Mic size={13} /> {liveVoiceOnly ? "Voice only · camera off" : "Voice only (no camera)"}
+          </button>
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
@@ -12174,7 +12212,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
             <button
               onClick={() => {
                 if (!liveTitle.trim()) { setLiveError("Give your live a title first"); return; }
-                onGoLive?.({ title: liveTitle.trim() });
+                onGoLive?.({ title: liveTitle.trim(), voiceOnly: liveVoiceOnly });
               }}
               disabled={!liveTitle.trim()}
               className="flex-1 rounded-full py-3 font-display text-[13px] font-bold"
@@ -18223,6 +18261,7 @@ export default function GlintPrototype() {
   const [liveRooms, setLiveRooms] = useState([]);
   const [liveInitialRoom, setLiveInitialRoom] = useState(null);
   const [liveAutoTitle, setLiveAutoTitle] = useState("");
+  const [liveAutoVoice, setLiveAutoVoice] = useState(false);
   const [cohostInvite, setCohostInvite] = useState(null);
   const [liveCohostRequest, setLiveCohostRequest] = useState(null);
   const [createLivePreset, setCreateLivePreset] = useState(false);
@@ -19657,12 +19696,14 @@ export default function GlintPrototype() {
                       currentUser={currentUser}
                       initialRoom={liveInitialRoom}
                       initialTitle={liveAutoTitle}
+                      initialVoiceOnly={liveAutoVoice}
                       cohostRequest={liveCohostRequest}
                       onScheduleLive={() => { setLiveOpen(false); setCreateLivePreset(true); setCreateOpen(true); }}
                       onClose={() => {
                         setLiveOpen(false);
                         setLiveInitialRoom(null);
                         setLiveAutoTitle("");
+                        setLiveAutoVoice(false);
                         setLiveCohostRequest(null);
                         api.getLiveRooms().then((rows) => setLiveRooms(rows)).catch(() => {});
                       }}
@@ -19790,11 +19831,12 @@ export default function GlintPrototype() {
                         setComposerMode(captureMode);
                       }}
                       onDraftSaved={handleDraftSaved}
-                      onGoLive={({ title }) => {
+                      onGoLive={({ title, voiceOnly: nextVoice }) => {
                         setCameraOpen(false);
                         setCaptureMode("pulse");
                         setLiveInitialRoom(null);
                         setLiveAutoTitle(title);
+                        setLiveAutoVoice(Boolean(nextVoice));
                         setLiveOpen(true);
                       }}
                       onPhotoPicked={(files, mode) => {

@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.30",
+    date: "2026-12-06",
+    title: "Voice-only lives",
+    items: [
+      "Go live with voice only. Toggle it on the camera's Live setup or in the Live centre.",
+      "Voice lives broadcast just your mic. Viewers see your avatar and a voice indicator instead of a camera.",
+      "Voice lives don’t take guest invites yet.",
+    ],
+  },
+  {
     version: "1.2.29",
     date: "2026-12-06",
     title: "Draft box, chat search, and forwarding",

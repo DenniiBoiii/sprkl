@@ -48,6 +48,7 @@ type ActiveLive = {
   id: string
   hostId: string
   title: string
+  voiceOnly: boolean
   viewers: Set<string>
   guests: Set<string>
   guestRequests: Set<string>
@@ -69,7 +70,7 @@ const MAX_LIVE_TITLE = 80
 const MAX_LIVE_CHAT_LENGTH = 300
 
 function livePayload(kind: string, room: ActiveLive, extra: Record<string, unknown> = {}) {
-  return { kind, liveId: room.id, title: room.title, hostId: room.hostId, viewerCount: room.viewers.size, ...extra }
+  return { kind, liveId: room.id, title: room.title, hostId: room.hostId, voiceOnly: room.voiceOnly, viewerCount: room.viewers.size, ...extra }
 }
 
 function broadcastLive(room: ActiveLive, payload: Record<string, unknown>, except?: string) {
@@ -573,6 +574,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           id: liveId,
           hostId: userId,
           title,
+          voiceOnly: msg.voiceOnly === true,
           viewers: new Set(),
           guests: new Set(),
           guestRequests: new Set(),
@@ -794,6 +796,9 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
         const room = liveRooms.get(liveId)
         if (!room || room.hostId !== userId) return
+        if (room.voiceOnly) {
+          return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "Voice lives don’t support guests yet" }))
+        }
         if (room.guests.size >= MAX_LIVE_GUESTS) {
           return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "This live already has the maximum guests" }))
         }

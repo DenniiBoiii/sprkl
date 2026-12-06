@@ -28,7 +28,7 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: host tools shipped in v1.2.27 (host WebRTC star).**
+**Status: voice-only live shipped in v1.2.30 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
@@ -44,9 +44,14 @@ Host tools shipped in v1.2.27:
 - Layout controls: auto, grid, and host-full, with tap-to-pin guest tiles.
 - Slow mode (off/5/15/30s), pinned comments, and an end-of-live recap.
 
+Shipped in v1.2.30:
+
+- Voice-only live from the camera Live tab or the Live centre. Mic only;
+  viewers see the host avatar and a voice indicator. Guests are off for now.
+
 Next for live:
 
-- Live replays and clips, voice-only live, and a live cover image.
+- Live replays and clips, and a live cover image.
 - A moderator role for guests, slow-mode countdown in chat, and stream health.
 - A larger room needs an SFU, TURN, and recording; that is separate work.
 
