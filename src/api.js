@@ -706,10 +706,10 @@ export function getGroup(groupId) {
   return request(`/groups/${groupId}`);
 }
 
-export function sendGroupMessage(groupId, content) {
+export function sendGroupMessage(groupId, content, replyToId = null) {
   return request(`/groups/${groupId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, ...(replyToId ? { replyToId } : {}) }),
   });
 }
 

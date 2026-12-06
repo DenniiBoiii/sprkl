@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.32.**
+**Status: parity work continues in v1.2.33.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -121,6 +121,11 @@ Shipped in v1.2.32:
   settings sheet.
 - Group calls highlight the active speaker.
 
+Shipped in v1.2.33:
+
+- Reply to any message in a 1:1 or group chat. The bubble shows the quoted
+  message and who wrote it, and the quote survives a reload.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -133,7 +138,7 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
-- **Message polish:** threads/replies, drag-and-drop attachments, scheduled
+- **Message polish:** full threads, drag-and-drop attachments, scheduled
   send, and folder tabs.
 - **Presence and inbox:** folder tabs and a unified unread badge across DMs
   and requests.

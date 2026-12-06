@@ -122,9 +122,9 @@ export const dm = {
     listeners.get(type)?.delete(fn);
   },
 
-  send(to, content, tempId) {
+  send(to, content, tempId, extra = {}) {
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ kind: "send", to, content, tempId }));
+      ws.send(JSON.stringify({ kind: "send", to, content, tempId, ...extra }));
     } else {
       emit("error", { tempId, message: "Not connected — the message didn't send. Give it a moment." });
     }

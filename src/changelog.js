@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.33",
+    date: "2026-12-06",
+    title: "Reply to messages",
+    items: [
+      "Reply to any message in a 1:1 chat or a group, including messages from the other person.",
+      "The reply shows a quoted snippet and who wrote it, and the quote survives a reload.",
+    ],
+  },
+  {
     version: "1.2.32",
     date: "2026-12-06",
     title: "Archive chats and active-speaker calls",

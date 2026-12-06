@@ -2720,6 +2720,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
   const [editingMessage, setEditingMessage] = useState(null);
   const [editDraft, setEditDraft] = useState("");
   const [pinnedMessage, setPinnedMessage] = useState(null);
+  const [replyTarget, setReplyTarget] = useState(null);
   const [typingIds, setTypingIds] = useState([]);
   const typingSentRef = useRef(0);
   const typingTimersRef = useRef(new Map());
@@ -2860,9 +2861,10 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
     setSending(true);
     setError(null);
     try {
-      const message = await api.sendGroupMessage(groupId, content);
+      const message = await api.sendGroupMessage(groupId, content, replyTarget?.id ?? null);
       setMessages((list) => (list.some((m) => m.id === message.id) ? list : [...list, message]));
       setInput("");
+      setReplyTarget(null);
     } catch (err) {
       hapticWarning();
       setError(err.message || "Couldn’t send that message");
@@ -2962,10 +2964,25 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
                       ? { background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)", borderBottomRightRadius: 6 }
                       : { background: "var(--surface)", color: "var(--text-primary)", borderBottomLeftRadius: 6 }}
                 >
-                  {deleted ? "Message deleted" : m.content}
+                  {deleted ? "Message deleted" : (
+                    <>
+                      {m.replyTo && (
+                        <div className="mb-1.5 pl-2 py-0.5 rounded" style={{ borderLeft: "2px solid currentColor", background: "rgba(0,0,0,0.1)", opacity: 0.9 }}>
+                          <p className="font-body text-[10px] font-bold">@{m.replyTo.author}</p>
+                          <p className="font-body text-[11px] truncate max-w-[190px]">{m.replyTo.content || "Message deleted"}</p>
+                        </div>
+                      )}
+                      {m.content}
+                    </>
+                  )}
                 </div>
                 <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>{timeAgo(m.createdAt)}{m.editedAt && !deleted ? " · edited" : ""}</p>
               </div>
+              {!mine && !deleted && (
+                <button onClick={() => setMessageMenu(m)} aria-label="Group message actions" className="p-1 mb-1 press flex-shrink-0" style={{ color: "var(--text-muted)" }}>
+                  <MoreHorizontal size={13} />
+                </button>
+              )}
             </div>
           );
         })}
@@ -2973,6 +2990,17 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       </div>
 
       {error && group && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{error}</p>}
+      {replyTarget && !editingMessage && (
+        <div className="mx-3 mt-2 flex items-start gap-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+          <div className="w-0.5 self-stretch rounded-full" style={{ background: "var(--glint-1)" }} />
+          <div className="min-w-0 flex-1">
+            <p className="font-body text-[10px] font-bold" style={{ color: "var(--glint-1)" }}>Replying to @{replyTarget.sender?.username ?? "member"}</p>
+            <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{replyTarget.content || "Message deleted"}</p>
+          </div>
+          <button onClick={() => setReplyTarget(null)} aria-label="Cancel group reply" className="p-0.5 press"><X size={13} style={{ color: "var(--text-muted)" }} /></button>
+        </div>
+      )}
+
       {editingMessage ? (
         <div className="px-3 pt-3 border-t" style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}>
           <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Editing message</p>
@@ -3024,6 +3052,12 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
               <button onClick={() => setMessageMenu(null)} aria-label="Close group message actions" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
             </div>
             <p className="font-body text-[12px] mb-4 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{messageMenu.content}”</p>
+            {!messageMenu.deletedAt && (
+              <button onClick={() => { setReplyTarget(messageMenu); setMessageMenu(null); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Reply</span>
+                <MessageCircle size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
+            )}
             <button onClick={() => pinGroupMessage(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
               <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{pinnedMessage?.id === messageMenu.id ? "Unpin message" : "Pin message"}</span>
               <Pin size={15} style={{ color: "var(--text-muted)" }} />
@@ -3076,6 +3110,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [threadSearch, setThreadSearch] = useState("");
   const [forwardOpen, setForwardOpen] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
+  const [replyTarget, setReplyTarget] = useState(null);
   const typingSentRef = useRef(0);
   const typingClearRef = useRef(null);
   const [composeOpen, setComposeOpen] = useState(false);
@@ -3291,6 +3326,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setThreadSearchOpen(false);
     setThreadSearch("");
     setForwardOpen(false);
+    setReplyTarget(null);
     try {
       const data = await api.getThread(user.id);
       setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) });
@@ -3315,10 +3351,12 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     if (!content || !openUserId) return;
     hapticSend();
     const tempId = `tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    setThread((t) => (t ? { ...t, messages: [...t.messages, { id: tempId, from: currentUser.id, to: openUserId, fromMe: true, content, readByRecipient: false, requested: false, createdAt: new Date().toISOString(), pending: true }] } : t));
+    const reply = replyTarget;
+    setThread((t) => (t ? { ...t, messages: [...t.messages, { id: tempId, from: currentUser.id, to: openUserId, fromMe: true, content, readByRecipient: false, requested: false, createdAt: new Date().toISOString(), pending: true, replyTo: reply ? { id: reply.id, content: reply.content ?? "", author: reply.fromMe ? currentUser.username : t.partner.username } : null }] } : t));
     setInput("");
     setSendError(null);
-    dm.send(openUserId, content, tempId);
+    setReplyTarget(null);
+    dm.send(openUserId, content, tempId, reply ? { replyToId: reply.id } : {});
   };
 
   const startEditMessage = (message) => {
@@ -3663,13 +3701,28 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                             : { background: "var(--surface)", color: "var(--text-primary)", borderBottomLeftRadius: 6 }
                     }
                   >
-                    {deleted ? "Message deleted" : m.content}
+                    {deleted ? "Message deleted" : (
+                      <>
+                        {m.replyTo && (
+                          <div className="mb-1.5 pl-2 py-0.5 rounded" style={{ borderLeft: "2px solid currentColor", background: "rgba(0,0,0,0.1)", opacity: 0.9 }}>
+                            <p className="font-body text-[10px] font-bold">@{m.replyTo.author}</p>
+                            <p className="font-body text-[11px] truncate max-w-[190px]">{m.replyTo.content || "Message deleted"}</p>
+                          </div>
+                        )}
+                        {m.content}
+                      </>
+                    )}
                   </div>
                   <p className={`font-body text-[12px] mt-0.5 ${m.fromMe ? "text-right" : ""}`} style={{ color: "var(--text-muted)" }}>
                     {m.fromMe ? (m.failed ? "Not sent" : m.pending ? "Sending…" : m.readByRecipient ? "Seen" : "Sent") : timeAgo(m.createdAt)}
                     {m.editedAt && !deleted ? " · edited" : ""}
                   </p>
                 </div>
+                {!m.fromMe && !deleted && !String(m.id).startsWith("tmp-") && (
+                  <button onClick={() => setMessageMenu(m)} aria-label="Message actions" className="p-1 mb-1 press flex-shrink-0" style={{ color: "var(--text-muted)" }}>
+                    <MoreHorizontal size={13} />
+                  </button>
+                )}
               </div>
             );
           })}
@@ -3682,6 +3735,17 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         </div>
 
         {sendError && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{sendError}</p>}
+        {replyTarget && !editingMessage && (
+          <div className="mx-3 mt-2 flex items-start gap-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+            <div className="w-0.5 self-stretch rounded-full" style={{ background: "var(--glint-1)" }} />
+            <div className="min-w-0 flex-1">
+              <p className="font-body text-[10px] font-bold" style={{ color: "var(--glint-1)" }}>Replying to @{replyTarget.fromMe ? currentUser.username : partner.username}</p>
+              <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{replyTarget.content || "Message deleted"}</p>
+            </div>
+            <button onClick={() => setReplyTarget(null)} aria-label="Cancel reply" className="p-0.5 press"><X size={13} style={{ color: "var(--text-muted)" }} /></button>
+          </div>
+        )}
+
         {editingMessage ? (
           <div className="px-3 pt-3 border-t" style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}>
             <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Editing message</p>
@@ -3734,6 +3798,12 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <button onClick={() => setMessageMenu(null)} aria-label="Close message actions" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
               <p className="font-body text-[12px] mb-4 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{messageMenu.content}”</p>
+              {!messageMenu.deletedAt && (
+                <button onClick={() => { setReplyTarget(messageMenu); setMessageMenu(null); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Reply</span>
+                  <MessageCircle size={15} style={{ color: "var(--text-muted)" }} />
+                </button>
+              )}
               <button onClick={() => pinThreadMessage(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{thread.pinned?.id === messageMenu.id ? "Unpin message" : "Pin message"}</span>
                 <Pin size={15} style={{ color: "var(--text-muted)" }} />

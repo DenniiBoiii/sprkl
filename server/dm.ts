@@ -182,6 +182,7 @@ type SerializedMessage = {
   content: string
   readByRecipient: boolean
   requested: boolean
+  replyTo: { id: string; content: string; author: string } | null
   editedAt: Date | null
   deletedAt: Date | null
   createdAt: Date
@@ -195,6 +196,7 @@ const serializeMessage = (m: Message, viewerId: string): SerializedMessage => ({
   content: m.content,
   readByRecipient: m.readByRecipient,
   requested: m.requested,
+  replyTo: m.replyToId ? { id: m.replyToId, content: m.replyPreview ?? "", author: m.replyAuthor ?? "" } : null,
   editedAt: m.editedAt ?? null,
   deletedAt: m.deletedAt ?? null,
   createdAt: m.createdAt,
@@ -968,8 +970,23 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           requestId = request.id
         }
 
+        let replyToId: string | null = null
+        let replyPreview: string | null = null
+        let replyAuthor: string | null = null
+        if (typeof msg.replyToId === "string") {
+          const ref = await prisma.message.findUnique({
+            where: { id: msg.replyToId },
+            select: { id: true, senderId: true, recipientId: true, content: true, deletedAt: true, sender: { select: { username: true } } },
+          })
+          const inThread = ref && ((ref.senderId === userId && ref.recipientId === to) || (ref.senderId === to && ref.recipientId === userId))
+          if (inThread && !ref.deletedAt) {
+            replyToId = ref.id
+            replyPreview = ref.content.slice(0, 140)
+            replyAuthor = ref.sender.username
+          }
+        }
         const message = await prisma.message.create({
-          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), requested },
+          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), requested, replyToId, replyPreview, replyAuthor },
         })
 
         const [sender, recipientUser, chatPref] = await Promise.all([
@@ -1110,7 +1127,7 @@ export function registerDmRoutes(
       where: { OR: [{ senderId: me }, { recipientId: me }] },
       orderBy: { createdAt: "desc" },
       take: 500,
-      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, editedAt: true, deletedAt: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const blocked = await blockedUserIds(prisma, me)
@@ -1259,7 +1276,7 @@ export function registerDmRoutes(
       ? await prisma.message.findMany({
           where: { recipientId: me, requested: true, senderId: { in: senderIds } },
           orderBy: { createdAt: "desc" },
-          select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, editedAt: true, deletedAt: true, createdAt: true },
+          select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
         })
       : []
     const latest = new Map<string, (typeof messages)[number]>()
@@ -1333,7 +1350,7 @@ export function registerDmRoutes(
         ],
       },
       orderBy: { createdAt: "asc" },
-      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, editedAt: true, deletedAt: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const calls = await prisma.call.findMany({
@@ -1484,11 +1501,12 @@ export function registerDmRoutes(
   const GROUP_INCLUDE = {
     members: { include: { user: { select: GROUP_USER_SELECT } } },
   } as const
-  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
+  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; replyToId?: string | null; replyPreview?: string | null; replyAuthor?: string | null; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
     id: m.id,
     groupId: m.groupId,
     senderId: m.senderId,
     content: m.content,
+    replyTo: m.replyToId ? { id: m.replyToId, content: m.replyPreview ?? "", author: m.replyAuthor ?? "" } : null,
     editedAt: m.editedAt ?? null,
     deletedAt: m.deletedAt ?? null,
     createdAt: m.createdAt,
@@ -1570,8 +1588,22 @@ export function registerDmRoutes(
       include: { members: { select: { userId: true } } },
     })
     if (!group) return res.status(404).json({ error: "group not found" })
+    let replyToId: string | null = null
+    let replyPreview: string | null = null
+    let replyAuthor: string | null = null
+    if (typeof req.body?.replyToId === "string") {
+      const ref = await prisma.groupMessage.findUnique({
+        where: { id: req.body.replyToId },
+        select: { id: true, groupId: true, content: true, deletedAt: true, sender: { select: { username: true } } },
+      })
+      if (ref && ref.groupId === group.id && !ref.deletedAt) {
+        replyToId = ref.id
+        replyPreview = ref.content.slice(0, 140)
+        replyAuthor = ref.sender.username
+      }
+    }
     const message = await prisma.groupMessage.create({
-      data: { groupId: group.id, senderId: req.user!.id, content },
+      data: { groupId: group.id, senderId: req.user!.id, content, replyToId, replyPreview, replyAuthor },
       include: { sender: { select: GROUP_USER_SELECT } },
     })
     const payload = { kind: "group-message", groupId: group.id, message: serializeGroupMessage(message) }
