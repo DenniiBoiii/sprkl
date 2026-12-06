@@ -4,6 +4,14 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.50",
+    date: "2026-12-07",
+    title: "Chat options: profile and block",
+    items: [
+      "The chat options menu now has View profile and Block @person for quick navigation and safety.",
+    ],
+  },
+  {
     version: "1.2.49",
     date: "2026-12-07",
     title: "Cleaner message threads",

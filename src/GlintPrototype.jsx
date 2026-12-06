@@ -3248,7 +3248,7 @@ function PresenceDot({ online, size = 10, className = "" }) {
   );
 }
 
-function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh, onStartCall, onStartGroupCall }) {
+function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh, onStartCall, onStartGroupCall, onOpenProfile }) {
   const [conversations, setConversations] = useState(null);
   const [openUserId, setOpenUserId] = useState(null);
   const [thread, setThread] = useState(null);
@@ -3676,6 +3676,26 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       toast(mutedUntil ? `Muted for ${hours === 1 ? "1 hour" : hours === 8 ? "8 hours" : "1 week"}` : "Notifications back on");
     } catch (err) {
       toast(err.message || "Couldn’t change this chat’s notifications", { tone: "error" });
+    }
+  };
+
+  const viewChatProfile = () => {
+    const id = thread?.partner?.id;
+    setThreadMenuOpen(false);
+    if (id) onOpenProfile?.(id);
+  };
+
+  const blockChatPartner = async () => {
+    if (!thread?.partner?.id) return;
+    setThreadMenuOpen(false);
+    try {
+      await api.blockUser(thread.partner.id);
+      toast(`Blocked @${thread.partner.username}`);
+      setOpenUserId(null);
+      setThread(null);
+      refreshConversations();
+    } catch (err) {
+      toast(err.message || "Couldn’t block that account", { tone: "error" });
     }
   };
 
@@ -4351,13 +4371,21 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <Calendar size={15} style={{ color: "var(--text-muted)" }} />
                 </button>
               )}
+              <button onClick={viewChatProfile} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>View profile</span>
+                <User size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
               <button onClick={() => { setThreadMenuOpen(false); setMuteOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{threadMuted ? "Notification settings · muted" : "Notification settings"}</span>
                 {threadMuted ? <BellOff size={15} style={{ color: "var(--glint-1)" }} /> : <Bell size={15} style={{ color: "var(--text-muted)" }} />}
               </button>
-              <button onClick={() => { setThreadMenuOpen(false); archiveThread(!thread.archived); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <button onClick={() => { setThreadMenuOpen(false); archiveThread(!thread.archived); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{thread.archived ? "Restore to chats" : "Archive chat"}</span>
                 <Archive size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
+              <button onClick={blockChatPartner} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--danger)" }}>Block @{partner.username}</span>
+                <ShieldAlert size={15} style={{ color: "var(--danger)" }} />
               </button>
             </div>
           </div>
@@ -21279,6 +21307,7 @@ export default function GlintPrototype() {
                       onStartGroupCall={handleStartGroupCall}
                       onClose={() => { setDmInitialPartner(null); setPanelOpen(null); }}
                       onUnreadRefresh={refreshUnread}
+                      onOpenProfile={(id) => { setPanelOpen(null); setProfileUserId(id); }}
                     />
                   )}
                   {panelOpen === "notifications" && (
