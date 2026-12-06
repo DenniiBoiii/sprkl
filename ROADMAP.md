@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.28.**
+**Status: parity work continues in v1.2.31.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -109,6 +109,12 @@ Shipped in v1.2.29:
 - Forward a message to a DM or a group.
 - The drafts box has search, sort, storage size, and clear all.
 
+Shipped in v1.2.31:
+
+- Pinned messages in 1:1 chats (shared with both people) and groups.
+- Per-chat mute for 1 hour, 8 hours, or 1 week. Push and email pause;
+  in-app messages still arrive.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -121,10 +127,10 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
-- **Message polish:** threads/replies, pinned messages, drag-and-drop
-  attachments, and scheduled send.
-- **Presence and inbox:** typing indicators in groups, per-chat mute/snooze,
-  archive, folder tabs, and a unified unread badge across DMs and requests.
+- **Message polish:** threads/replies, drag-and-drop attachments, scheduled
+  send, and archive/folder tabs.
+- **Presence and inbox:** archive, folder tabs, and a unified unread badge
+  across DMs and requests.
 
 ### Group call follow-ups
 **Status: shipped as a small mesh.**

@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.31",
+    date: "2026-12-06",
+    title: "Pinned messages and chat mute",
+    items: [
+      "Pin a message in a 1:1 chat. Both people see it above the thread, and it survives a reload.",
+      "Pin a message in a group. Everyone in the group sees it.",
+      "Mute a chat for 1 hour, 8 hours, or 1 week. Push and email pause; in-app messages still arrive.",
+      "Turn notifications back on from the mute sheet, and muted chats show a bell-off icon in the inbox.",
+    ],
+  },
+  {
     version: "1.2.30",
     date: "2026-12-06",
     title: "Voice-only lives",

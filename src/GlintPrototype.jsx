@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -2719,6 +2719,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
   const [messageMenu, setMessageMenu] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
   const [editDraft, setEditDraft] = useState("");
+  const [pinnedMessage, setPinnedMessage] = useState(null);
   const [typingIds, setTypingIds] = useState([]);
   const typingSentRef = useRef(0);
   const typingTimersRef = useRef(new Map());
@@ -2731,6 +2732,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
         if (cancelled) return;
         setGroup(data);
         setMessages(Array.isArray(data.messages) ? data.messages : []);
+        setPinnedMessage(data.pinnedMessageId ? (data.messages ?? []).find((m) => m.id === data.pinnedMessageId) ?? null : null);
       })
       .catch((err) => { if (!cancelled) setError(err.message || "Couldn’t load this group"); });
     return () => { cancelled = true; };
@@ -2749,6 +2751,10 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       if (msg.groupId !== groupId) return;
       setMessages((list) => list.map((m) => (m.id === msg.message.id ? { ...m, ...msg.message } : m)));
     };
+    const onPinned = (msg) => {
+      if (msg.groupId !== groupId) return;
+      setPinnedMessage(msg.message ?? null);
+    };
     const onTyping = (msg) => {
       if (msg.groupId !== groupId || msg.from === currentUser.id) return;
       const id = msg.from;
@@ -2764,11 +2770,13 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
     dm.on("group-message-edited", onEdited);
     dm.on("group-message-deleted", onDeleted);
     dm.on("group-typing", onTyping);
+    dm.on("group-pinned", onPinned);
     return () => {
       dm.off("group-message", onMessage);
       dm.off("group-message-edited", onEdited);
       dm.off("group-message-deleted", onDeleted);
       dm.off("group-typing", onTyping);
+      dm.off("group-pinned", onPinned);
       for (const timer of typingTimersRef.current.values()) clearTimeout(timer);
       typingTimersRef.current.clear();
     };
@@ -2831,6 +2839,20 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
     }
   };
 
+  const pinGroupMessage = async (message) => {
+    if (!message?.id) return;
+    const isPinned = pinnedMessage?.id === message.id;
+    setMessageMenu(null);
+    setPinnedMessage(isPinned ? null : message);
+    try {
+      if (isPinned) await api.unpinGroupMessage(groupId);
+      else await api.pinGroupMessage(groupId, message.id);
+      toast(isPinned ? "Unpinned" : "Pinned to this group");
+    } catch (err) {
+      toast(err.message || "Couldn’t change the pin", { tone: "error" });
+    }
+  };
+
   const send = async () => {
     const content = input.trim();
     if (!content || sending) return;
@@ -2885,6 +2907,17 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
         </button>
         <button onClick={leave} className="font-body text-[12px] font-semibold px-2 py-1" style={{ color: "var(--text-muted)" }}>Leave</button>
       </div>
+
+      {pinnedMessage && (
+        <div className="px-3 py-2 border-b flex items-start gap-2" style={{ borderColor: "var(--hairline)", background: "var(--accent-faint)" }}>
+          <Pin size={13} style={{ color: "var(--glint-1)", marginTop: 2, flexShrink: 0 }} />
+          <div className="min-w-0 flex-1">
+            <p className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Pinned message</p>
+            <p className="font-body text-[12px] truncate" style={{ color: "var(--text-primary)" }}>@{pinnedMessage.sender?.username ?? "member"}: {pinnedMessage.deletedAt ? "Message deleted" : pinnedMessage.content}</p>
+          </div>
+          <button onClick={() => pinGroupMessage(pinnedMessage)} aria-label="Unpin group message" className="p-1 press flex-shrink-0"><X size={13} style={{ color: "var(--text-muted)" }} /></button>
+        </div>
+      )}
 
       {membersOpen && (
         <div className="px-4 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
@@ -2991,6 +3024,10 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
               <button onClick={() => setMessageMenu(null)} aria-label="Close group message actions" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
             </div>
             <p className="font-body text-[12px] mb-4 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{messageMenu.content}”</p>
+            <button onClick={() => pinGroupMessage(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{pinnedMessage?.id === messageMenu.id ? "Unpin message" : "Pin message"}</span>
+              <Pin size={15} style={{ color: "var(--text-muted)" }} />
+            </button>
             {messageMenu.senderId === currentUser.id && !messageMenu.deletedAt && (
               <button onClick={() => startEdit(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Edit</span>
@@ -3038,6 +3075,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [threadSearchOpen, setThreadSearchOpen] = useState(false);
   const [threadSearch, setThreadSearch] = useState("");
   const [forwardOpen, setForwardOpen] = useState(false);
+  const [muteOpen, setMuteOpen] = useState(false);
   const typingSentRef = useRef(0);
   const typingClearRef = useRef(null);
   const [composeOpen, setComposeOpen] = useState(false);
@@ -3102,7 +3140,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     if (initialPartnerId) {
       api.getThread(initialPartnerId)
         .then((data) => {
-          setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null });
+          setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) });
           setOpenUserId(initialPartnerId);
           dm.read(initialPartnerId);
           onUnreadRefresh?.();
@@ -3166,6 +3204,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       if (!message?.id) return;
       setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === message.id ? { ...x, ...message } : x)) } : t));
     };
+    const onPinned = (msg) => {
+      if (!openUserId || msg.withUserId !== openUserId) return;
+      setThread((t) => (t ? { ...t, pinned: msg.message ?? null } : t));
+    };
     const onTyping = (msg) => {
       if (!openUserId || msg.from !== openUserId) return;
       setTypingUntil(Date.now() + 4000);
@@ -3175,7 +3217,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     const refreshThread = () => {
       if (!openUserId) return;
       api.getThread(openUserId)
-        .then((data) => setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null }))
+        .then((data) => setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) }))
         .catch(() => {});
     };
     const onRequest = () => refreshConversations();
@@ -3200,6 +3242,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     dm.on("message-edited", onEdited);
     dm.on("message-deleted", onDeleted);
     dm.on("typing", onTyping);
+    dm.on("chat-pinned", onPinned);
     dm.on("call-end", onCallEnd);
     dm.on("call-reject", onCallEnd);
     return () => {
@@ -3213,6 +3256,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       dm.off("message-edited", onEdited);
       dm.off("message-deleted", onDeleted);
       dm.off("typing", onTyping);
+      dm.off("chat-pinned", onPinned);
       dm.off("call-end", onCallEnd);
       dm.off("call-reject", onCallEnd);
       if (typingClearRef.current) clearTimeout(typingClearRef.current);
@@ -3245,7 +3289,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setForwardOpen(false);
     try {
       const data = await api.getThread(user.id);
-      setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null });
+      setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) });
       dm.read(user.id);
       onUnreadRefresh?.();
     } catch (err) {
@@ -3342,6 +3386,33 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     }
   };
 
+  const pinThreadMessage = async (message) => {
+    if (!message?.id || !thread?.partner?.id) return;
+    const isPinned = thread.pinned?.id === message.id;
+    setMessageMenu(null);
+    setThread((t) => (t ? { ...t, pinned: isPinned ? null : message } : t));
+    try {
+      if (isPinned) await api.unpinMessage(thread.partner.id);
+      else await api.pinMessage(thread.partner.id, message.id);
+      toast(isPinned ? "Unpinned" : "Pinned to this chat");
+    } catch (err) {
+      toast(err.message || "Couldn’t change the pin", { tone: "error" });
+    }
+  };
+
+  const muteThread = async (hours) => {
+    if (!thread?.partner?.id) return;
+    const mutedUntil = hours ? new Date(Date.now() + hours * 3600 * 1000).toISOString() : null;
+    setMuteOpen(false);
+    setThread((t) => (t ? { ...t, mutedUntil } : t));
+    try {
+      await api.setChatPreference(thread.partner.id, { mutedUntil });
+      toast(mutedUntil ? `Muted for ${hours === 1 ? "1 hour" : hours === 8 ? "8 hours" : "1 week"}` : "Notifications back on");
+    } catch (err) {
+      toast(err.message || "Couldn’t change this chat’s notifications", { tone: "error" });
+    }
+  };
+
   const acceptRequest = async (request) => {
     setRequestBusy(request.id);
     setRequestsError(null);
@@ -3424,6 +3495,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     const partner = thread.partner;
     const requestPending = thread.request?.status === "PENDING";
     const requestDeclined = thread.request?.status === "DECLINED";
+    const threadMuted = Boolean(thread.mutedUntil && new Date(thread.mutedUntil).getTime() > Date.now());
     const timeline = [
       ...thread.messages.map((m) => ({ kind: "message", at: new Date(m.createdAt).getTime(), data: m })),
       ...(thread.calls || []).map((c) => ({ kind: "call", at: new Date(c.startedAt).getTime(), data: c })),
@@ -3453,6 +3525,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           <div className="ml-auto flex items-center gap-1">
             <button onClick={() => { setThreadSearchOpen((open) => !open); setThreadSearch(""); }} aria-label="Search this chat" className="icon-button">
               <Search size={17} style={{ color: threadSearchOpen ? "var(--glint-1)" : "var(--text-primary)" }} />
+            </button>
+            <button onClick={() => setMuteOpen(true)} aria-label={threadMuted ? "Unmute chat" : "Mute chat"} className="icon-button">
+              {threadMuted ? <BellOff size={17} style={{ color: "var(--glint-1)" }} /> : <Bell size={17} style={{ color: "var(--text-primary)" }} />}
             </button>
             {requestPending || requestDeclined ? (
               <span className="font-body text-[11px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface)", color: "var(--text-muted)" }}>
@@ -3501,6 +3576,16 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <button onClick={() => setThreadSearch("")} aria-label="Clear chat search" className="p-0.5"><X size={12} style={{ color: "var(--text-muted)" }} /></button>
               )}
             </div>
+          </div>
+        )}
+        {thread.pinned && (
+          <div className="px-3 py-2 border-b flex items-start gap-2" style={{ borderColor: "var(--hairline)", background: "var(--accent-faint)" }}>
+            <Pin size={13} style={{ color: "var(--glint-1)", marginTop: 2, flexShrink: 0 }} />
+            <div className="min-w-0 flex-1">
+              <p className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Pinned message</p>
+              <p className="font-body text-[12px] truncate" style={{ color: "var(--text-primary)" }}>{thread.pinned.deletedAt ? "Message deleted" : thread.pinned.content}</p>
+            </div>
+            <button onClick={() => pinThreadMessage(thread.pinned)} aria-label="Unpin message" className="p-1 press flex-shrink-0"><X size={13} style={{ color: "var(--text-muted)" }} /></button>
           </div>
         )}
 
@@ -3625,6 +3710,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <button onClick={() => setMessageMenu(null)} aria-label="Close message actions" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
               <p className="font-body text-[12px] mb-4 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{messageMenu.content}”</p>
+              <button onClick={() => pinThreadMessage(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{thread.pinned?.id === messageMenu.id ? "Unpin message" : "Pin message"}</span>
+                <Pin size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
               {messageMenu.fromMe && !messageMenu.deletedAt && (
                 <button onClick={() => startEditMessage(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                   <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Edit</span>
@@ -3645,6 +3734,28 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <Trash2 size={15} style={{ color: "var(--danger)" }} />
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {muteOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMuteOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Mute @{partner.username}</p>
+                <button onClick={() => setMuteOpen(false)} aria-label="Close mute options" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Messages still arrive in the app. Push and email pause while muted.</p>
+              {[[1, "1 hour"], [8, "8 hours"], [24 * 7, "1 week"]].map(([hours, label]) => (
+                <button key={hours} onClick={() => muteThread(hours)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{label}</span>
+                  <BellOff size={15} style={{ color: "var(--text-muted)" }} />
+                </button>
+              ))}
+              <button onClick={() => muteThread(0)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--glint-1)" }}>Turn notifications back on</span>
+                <Bell size={15} style={{ color: "var(--glint-1)" }} />
+              </button>
             </div>
           </div>
         )}
@@ -3862,6 +3973,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
                     <span className="font-display text-[12px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>{c.lastMessage ? timeAgo(c.lastMessage.at) : ""}</span>
                     {c.unread > 0 && <span className="w-2 h-2 rounded-full" style={{ background: "var(--glint-1)" }} />}
+                    {c.mutedUntil && new Date(c.mutedUntil).getTime() > Date.now() && <BellOff size={12} style={{ color: "var(--text-muted)" }} />}
                   </div>
                 </button>
               ))}

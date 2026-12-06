@@ -972,12 +972,14 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), requested },
         })
 
-        const [sender, recipientUser] = await Promise.all([
+        const [sender, recipientUser, chatPref] = await Promise.all([
           prisma.user.findUnique({ where: { id: userId }, select: { username: true, displayName: true, avatarUrl: true } }),
           prisma.user.findUnique({ where: { id: to }, select: { notificationPrefs: true, quietModeUntil: true } }),
+          prisma.chatPreference.findUnique({ where: { userId_partnerId: { userId: to, partnerId: userId } }, select: { mutedUntil: true } }),
         ])
         const prefs = (recipientUser?.notificationPrefs as Record<string, boolean> | null) ?? {}
         const quiet = recipientUser?.quietModeUntil && recipientUser.quietModeUntil.getTime() > Date.now()
+        const chatMuted = chatPref?.mutedUntil && chatPref.mutedUntil.getTime() > Date.now()
         if (requested) {
           sendToUser(to, {
             kind: "message-request",
@@ -988,7 +990,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             },
             message: serializeMessage(message, to),
           })
-          if (!quiet && prefs.messages !== false) {
+          if (!quiet && !chatMuted && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `Message request from @${sender.username}` : "Message request",
               body: content.slice(0, 160),
@@ -1000,7 +1002,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           // here marked every live-delivered message as `fromMe` on the
           // recipient's screen, so it rendered as if they had sent it.
           sendToUser(to, { kind: "dm", message: serializeMessage(message, to) })
-          if (!quiet && prefs.messages !== false) {
+          if (!quiet && !chatMuted && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `@${sender.username}` : "New message",
               body: content.slice(0, 160),
@@ -1009,12 +1011,14 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           }
         }
         ws.send(JSON.stringify({ kind: "sent", tempId, message: serializeMessage(message, userId), requested }))
-        void sendDirectMessageEmail(prisma, {
-          recipientId: to,
-          senderId: userId,
-          preview: content,
-          requested,
-        })
+        if (!chatMuted) {
+          void sendDirectMessageEmail(prisma, {
+            recipientId: to,
+            senderId: userId,
+            preview: content,
+            requested,
+          })
+        }
         return
       }
     })
@@ -1139,14 +1143,24 @@ export function registerDmRoutes(
       : []
     const partnerById = new Map(partners.map((p) => [p.id, { ...p, ...presenceView(p) }]))
 
+    const prefs = await prisma.chatPreference.findMany({
+      where: { userId: me },
+      select: { partnerId: true, mutedUntil: true, archived: true },
+    })
+    const prefById = new Map(prefs.map((pref) => [pref.partnerId, pref]))
     const ordered = [...threads.entries()]
       .filter(([partnerId]) => !requestSenderIds.has(partnerId))
       .sort((a, b) => b[1].lastAt - a[1].lastAt)
-      .map(([, t]) => ({
-        partner: partnerById.get(t.last!.from === me ? t.last!.to : t.last!.from) ?? null,
-        unread: t.unread,
-        lastMessage: t.last ? { content: t.last.content, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
-      }))
+      .map(([partnerId, t]) => {
+        const pref = prefById.get(partnerId)
+        return {
+          partner: partnerById.get(t.last!.from === me ? t.last!.to : t.last!.from) ?? null,
+          unread: t.unread,
+          mutedUntil: pref?.mutedUntil ?? null,
+          archived: pref?.archived ?? false,
+          lastMessage: t.last ? { content: t.last.content, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
+        }
+      })
       .filter((c) => c.partner !== null)
     res.json(ordered)
   })
@@ -1341,12 +1355,88 @@ export function registerDmRoutes(
       where: { senderId_recipientId: { senderId: me, recipientId: partnerId } },
       select: { id: true, status: true, createdAt: true },
     })
+    const [pin, pref] = await Promise.all([
+      prisma.chatPin.findUnique({ where: { userId_partnerId: { userId: me, partnerId } }, select: { messageId: true } }),
+      prisma.chatPreference.findUnique({ where: { userId_partnerId: { userId: me, partnerId } }, select: { mutedUntil: true, archived: true } }),
+    ])
+    const pinned = pin ? messages.find((m) => m.id === pin.messageId) : null
     res.json({
       partner: { ...partner, ...presenceView(partner) },
       messages: messages.map((m) => serializeMessage(m, me)),
       calls,
       request: request ? { ...request, direction: "OUTGOING" } : null,
+      pinned: pinned ? serializeMessage(pinned, me) : null,
+      mutedUntil: pref?.mutedUntil ?? null,
+      archived: pref?.archived ?? false,
     })
+  })
+
+  app.post("/dm/thread/:userId/pin", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const partnerId = req.params.userId
+    const messageId = typeof req.body?.messageId === "string" ? req.body.messageId : ""
+    if (!messageId) return res.status(400).json({ error: "messageId is required" })
+    const message = await prisma.message.findUnique({ where: { id: messageId } })
+    if (!message || message.deletedAt) return res.status(404).json({ error: "message not found" })
+    const inThread = (message.senderId === me && message.recipientId === partnerId) || (message.senderId === partnerId && message.recipientId === me)
+    if (!inThread) return res.status(404).json({ error: "message not found in this thread" })
+    await prisma.$transaction([
+      prisma.chatPin.upsert({
+        where: { userId_partnerId: { userId: me, partnerId } },
+        create: { userId: me, partnerId, messageId },
+        update: { messageId },
+      }),
+      prisma.chatPin.upsert({
+        where: { userId_partnerId: { userId: partnerId, partnerId: me } },
+        create: { userId: partnerId, partnerId: me, messageId },
+        update: { messageId },
+      }),
+    ])
+    sendToUser(me, { kind: "chat-pinned", withUserId: partnerId, message: serializeMessage(message, me) })
+    sendToUser(partnerId, { kind: "chat-pinned", withUserId: me, message: serializeMessage(message, partnerId) })
+    res.json({ pinned: serializeMessage(message, me) })
+  })
+
+  app.delete("/dm/thread/:userId/pin", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const partnerId = req.params.userId
+    await prisma.chatPin.deleteMany({
+      where: {
+        OR: [
+          { userId: me, partnerId },
+          { userId: partnerId, partnerId: me },
+        ],
+      },
+    })
+    sendToUser(me, { kind: "chat-pinned", withUserId: partnerId, message: null })
+    sendToUser(partnerId, { kind: "chat-pinned", withUserId: me, message: null })
+    res.json({ pinned: null })
+  })
+
+  app.patch("/dm/thread/:userId/preferences", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const partnerId = req.params.userId
+    if (partnerId === me) return res.status(400).json({ error: "can't set preferences for yourself" })
+    const partner = await prisma.user.findUnique({ where: { id: partnerId }, select: { id: true } })
+    if (!partner) return res.status(404).json({ error: "User not found" })
+    const mutedUntilRaw = req.body?.mutedUntil
+    let mutedUntil: Date | null | undefined
+    if (mutedUntilRaw === null) mutedUntil = null
+    else if (typeof mutedUntilRaw === "string" && mutedUntilRaw) {
+      const parsed = new Date(mutedUntilRaw)
+      if (Number.isNaN(parsed.getTime())) return res.status(400).json({ error: "invalid mute time" })
+      mutedUntil = parsed
+    }
+    const archived = typeof req.body?.archived === "boolean" ? req.body.archived : undefined
+    const pref = await prisma.chatPreference.upsert({
+      where: { userId_partnerId: { userId: me, partnerId } },
+      create: { userId: me, partnerId, mutedUntil: mutedUntil ?? null, archived: archived ?? false },
+      update: {
+        ...(mutedUntil !== undefined ? { mutedUntil } : {}),
+        ...(archived !== undefined ? { archived } : {}),
+      },
+    })
+    res.json({ mutedUntil: pref.mutedUntil, archived: pref.archived })
   })
 
   // Edit and delete are soft: the row stays so a tombstone keeps the thread
@@ -1521,6 +1611,34 @@ export function registerDmRoutes(
     const members = await prisma.groupMember.findMany({ where: { groupId: updated.groupId }, select: { userId: true } })
     for (const member of members) sendToUser(member.userId, { kind: "group-message-deleted", groupId: updated.groupId, message: serializeGroupMessage(updated) })
     res.json(serializeGroupMessage(updated))
+  })
+
+  app.patch("/groups/:id/pin", requireAuth, async (req: Request, res: Response) => {
+    const member = await prisma.groupMember.findUnique({
+      where: { groupId_userId: { groupId: req.params.id, userId: req.user!.id } },
+      select: { id: true },
+    })
+    if (!member) return res.status(404).json({ error: "group not found" })
+    const messageId = typeof req.body?.messageId === "string" ? req.body.messageId : ""
+    if (!messageId) return res.status(400).json({ error: "messageId is required" })
+    const message = await prisma.groupMessage.findUnique({ where: { id: messageId }, include: { sender: { select: GROUP_USER_SELECT } } })
+    if (!message || message.groupId !== req.params.id || message.deletedAt) return res.status(404).json({ error: "message not found" })
+    await prisma.groupChat.update({ where: { id: req.params.id }, data: { pinnedMessageId: messageId } })
+    const members = await prisma.groupMember.findMany({ where: { groupId: req.params.id }, select: { userId: true } })
+    for (const m of members) sendToUser(m.userId, { kind: "group-pinned", groupId: req.params.id, message: serializeGroupMessage(message) })
+    res.json({ pinned: serializeGroupMessage(message) })
+  })
+
+  app.delete("/groups/:id/pin", requireAuth, async (req: Request, res: Response) => {
+    const member = await prisma.groupMember.findUnique({
+      where: { groupId_userId: { groupId: req.params.id, userId: req.user!.id } },
+      select: { id: true },
+    })
+    if (!member) return res.status(404).json({ error: "group not found" })
+    await prisma.groupChat.update({ where: { id: req.params.id }, data: { pinnedMessageId: null } })
+    const members = await prisma.groupMember.findMany({ where: { groupId: req.params.id }, select: { userId: true } })
+    for (const m of members) sendToUser(m.userId, { kind: "group-pinned", groupId: req.params.id, message: null })
+    res.json({ pinned: null })
   })
 
   app.post("/groups/:id/leave", requireAuth, async (req: Request, res: Response) => {

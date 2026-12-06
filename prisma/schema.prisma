@@ -169,6 +169,8 @@ model User {
 
   sentMessages     Message[] @relation("SentMessages")
   receivedMessages Message[] @relation("ReceivedMessages")
+  chatPins         ChatPin[] @relation("ChatPins")
+  chatPreferences  ChatPreference[] @relation("ChatPreferences")
 
   likes        Like[]
   comments     Comment[]   @relation("WroteComment")
@@ -558,12 +560,43 @@ model Message {
   @@index([recipientId])
 }
 
+// A per-user pin inside a 1:1 conversation. The message itself stays in the
+// normal thread; this row only remembers which one is pinned for this user.
+model ChatPin {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation("ChatPins", fields: [userId], references: [id], onDelete: Cascade)
+  partnerId String
+  messageId String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, partnerId])
+  @@index([userId])
+}
+
+// Per-user conversation settings. Muting suppresses push/email for that
+// thread while messages still arrive in-app; archiving hides it from the
+// main Chats list.
+model ChatPreference {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation("ChatPreferences", fields: [userId], references: [id], onDelete: Cascade)
+  partnerId  String
+  mutedUntil DateTime?
+  archived   Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, partnerId])
+  @@index([userId])
+}
+
 // Group chat. Kept separate from 1:1 Message rows so the existing DM inbox
 // stays exactly as it is; group threads are their own surface.
 model GroupChat {
-  id        String         @id @default(uuid())
-  name      String
-  ownerId   String
+  id              String  @id @default(uuid())
+  name            String
+  ownerId         String
+  pinnedMessageId String?
   owner     User           @relation("GroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   createdAt DateTime       @default(now())
   members   GroupMember[]

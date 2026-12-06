@@ -679,6 +679,18 @@ export function deleteMessage(id) {
   return request(`/dm/messages/${id}`, { method: "DELETE" });
 }
 
+export function pinMessage(partnerId, messageId) {
+  return request(`/dm/thread/${partnerId}/pin`, { method: "POST", body: JSON.stringify({ messageId }) });
+}
+
+export function unpinMessage(partnerId) {
+  return request(`/dm/thread/${partnerId}/pin`, { method: "DELETE" });
+}
+
+export function setChatPreference(partnerId, prefs) {
+  return request(`/dm/thread/${partnerId}/preferences`, { method: "PATCH", body: JSON.stringify(prefs) });
+}
+
 export function createGroup({ name, memberIds }) {
   return request("/groups", {
     method: "POST",
@@ -707,6 +719,14 @@ export function editGroupMessage(groupId, messageId, content) {
 
 export function deleteGroupMessage(groupId, messageId) {
   return request(`/groups/${groupId}/messages/${messageId}`, { method: "DELETE" });
+}
+
+export function pinGroupMessage(groupId, messageId) {
+  return request(`/groups/${groupId}/pin`, { method: "PATCH", body: JSON.stringify({ messageId }) });
+}
+
+export function unpinGroupMessage(groupId) {
+  return request(`/groups/${groupId}/pin`, { method: "DELETE" });
 }
 
 export function leaveGroup(groupId) {

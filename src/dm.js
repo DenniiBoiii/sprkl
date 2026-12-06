@@ -68,7 +68,7 @@ function open() {
     else if (msg.kind === "error") emit("error", { tempId: msg.tempId, message: msg.message });
     else if (msg.kind === "group-message") emit("group-message", msg);
     else if (typeof msg.kind === "string" && (msg.kind.startsWith("message-request") || msg.kind.startsWith("group-call-") || msg.kind.startsWith("live-"))) emit(msg.kind, msg);
-    else if (typeof msg.kind === "string" && ["message-edited", "message-deleted", "group-message-edited", "group-message-deleted", "typing", "group-typing"].includes(msg.kind)) emit(msg.kind, msg);
+    else if (typeof msg.kind === "string" && ["message-edited", "message-deleted", "group-message-edited", "group-message-deleted", "typing", "group-typing", "group-pinned", "chat-pinned"].includes(msg.kind)) emit(msg.kind, msg);
     else if (typeof msg.kind === "string" && msg.kind.startsWith("call-")) emit(msg.kind, msg);
   };
 
