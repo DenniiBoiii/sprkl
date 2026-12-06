@@ -4616,6 +4616,16 @@ const DEFAULT_POLL_SECONDS = 20
 app.get("/config", async (_req: Request, res: Response) => {
   const row = await prisma.appSetting.findUnique({ where: { key: "pollIntervalSeconds" } })
   const value = Number(row?.value)
+  const stun = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }]
+  const turnUrls = String(process.env.TURN_URL ?? "").split(",").map((url) => url.trim()).filter(Boolean)
+  const iceServers = turnUrls.length
+    ? [...stun, { urls: turnUrls, username: process.env.TURN_USERNAME ?? "", credential: process.env.TURN_CREDENTIAL ?? "" }]
+    : [
+        ...stun,
+        { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+        { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+        { urls: "turns:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      ]
   res.json({
     pollIntervalSeconds: Number.isInteger(value) && value >= 5 && value <= 120 ? value : DEFAULT_POLL_SECONDS,
     mailConfigured: isMailConfigured(),
@@ -4624,6 +4634,7 @@ app.get("/config", async (_req: Request, res: Response) => {
     releaseNotesUrl: `${PUBLIC_BASE_URL}/#changelog`,
     androidUrl: `${PUBLIC_BASE_URL}/downloads/sprkl-android-latest.apk`,
     iosUrl: `${PUBLIC_BASE_URL}/downloads/sprkl-ios-latest.ipa`,
+    iceServers,
   })
 })
 

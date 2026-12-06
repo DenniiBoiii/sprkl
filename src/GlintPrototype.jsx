@@ -7151,7 +7151,9 @@ function CallSheet({ session, onClose }) {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordSheetOpen, setRecordSheetOpen] = useState(false);
   const [partnerRecording, setPartnerRecording] = useState(false);
+  const [blurOn, setBlurOn] = useState(false);
   const screenStreamRef = useRef(null);
+  const effectRef = useRef(null);
   const recordingRef = useRef(null);
   const recordTimerRef = useRef(null);
   const reactionTimerRef = useRef(null);
@@ -7204,6 +7206,13 @@ function CallSheet({ session, onClose }) {
       playCallEndSound();
     }
     if (notify) dm.signal({ kind: "call-end", to: partner.id, callId });
+    const fx = effectRef.current;
+    if (fx) {
+      effectRef.current = null;
+      try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
+      fx.stream?.getTracks().forEach((track) => track.stop());
+      if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
+    }
     const rec = recordingRef.current;
     if (rec) {
       recordingRef.current = null;
@@ -7495,12 +7504,14 @@ function CallSheet({ session, onClose }) {
     const stream = localStreamRef.current;
     if (!stream) return;
     const next = !cameraOn;
+    if (!next && effectRef.current) stopVideoEffect();
     stream.getVideoTracks().forEach((t) => { t.enabled = next; });
     setCameraOn(next);
   };
 
   const flipCallCamera = async () => {
     if (type !== "video" || !localStreamRef.current) return;
+    if (effectRef.current) stopVideoEffect();
     if (screenStreamRef.current) await stopScreenShare();
     const next = facing === "user" ? "environment" : "user";
     try {
@@ -7523,6 +7534,83 @@ function CallSheet({ session, onClose }) {
     } catch {
       toast("Couldn’t switch cameras", { tone: "error" });
     }
+  };
+
+  const stopVideoEffect = () => {
+    const fx = effectRef.current;
+    if (!fx) return;
+    effectRef.current = null;
+    try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
+    fx.stream?.getTracks().forEach((track) => track.stop());
+    if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
+    const cameraTrack = localStreamRef.current?.getVideoTracks?.()[0];
+    const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
+    if (sender && cameraTrack) sender.replaceTrack(cameraTrack).catch(() => {});
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+    setBlurOn(false);
+  };
+
+  const startVideoEffect = () => {
+    if (type !== "video" || !localStreamRef.current || effectRef.current) return;
+    try {
+      const video = document.createElement("video");
+      video.srcObject = localStreamRef.current;
+      video.muted = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.style.cssText = "position:fixed;left:-4px;top:-4px;width:2px;height:2px;opacity:0;pointer-events:none";
+      document.body.appendChild(video);
+      video.play?.().catch(() => {});
+      const canvas = document.createElement("canvas");
+      canvas.width = 720;
+      canvas.height = 1280;
+      const ctx = canvas.getContext("2d");
+      const drawCover = (x, y, w, h) => {
+        if (!video.videoWidth || !video.videoHeight) return;
+        const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
+        const dw = video.videoWidth * scale;
+        const dh = video.videoHeight * scale;
+        ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+      };
+      let raf = 0;
+      const draw = () => {
+        ctx.filter = "none";
+        ctx.fillStyle = "#050807";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.filter = "blur(14px)";
+        drawCover(0, 0, canvas.width, canvas.height);
+        ctx.filter = "none";
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(canvas.width / 2, canvas.height * 0.42, canvas.width * 0.38, canvas.height * 0.42, 0, 0, Math.PI * 2);
+        ctx.clip();
+        drawCover(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+        raf = requestAnimationFrame(draw);
+      };
+      draw();
+      const stream = canvas.captureStream(24);
+      localStreamRef.current.getAudioTracks().forEach((track) => stream.addTrack(track));
+      const newTrack = stream.getVideoTracks()[0];
+      const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
+      if (sender) sender.replaceTrack(newTrack).catch(() => {});
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      effectRef.current = { raf, stream, video };
+      setBlurOn(true);
+    } catch {
+      toast("Couldn’t start background blur", { tone: "error" });
+    }
+  };
+
+  const toggleVideoEffect = () => {
+    if (blurOn) stopVideoEffect();
+    else startVideoEffect();
   };
 
   const stopScreenShare = async () => {
@@ -7760,6 +7848,18 @@ function CallSheet({ session, onClose }) {
             <span className="font-body text-[10px] font-bold">{recording ? `REC ${Math.floor(recordingSeconds / 60)}:${String(recordingSeconds % 60).padStart(2, "0")}` : "Record"}</span>
           </button>
         )}
+        {!minimized && status === "active" && type === "video" && (
+          <button
+            onClick={toggleVideoEffect}
+            aria-label={blurOn ? "Turn off background blur" : "Blur background"}
+            className="absolute top-[86px] left-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full press"
+            style={{ background: blurOn ? "var(--glint-1)" : "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)", color: blurOn ? "var(--void)" : "#fff" }}
+          >
+            <Sparkles size={12} />
+            <span className="font-body text-[10px] font-bold">{blurOn ? "Blur on" : "Blur"}</span>
+          </button>
+        )}
+
         {partnerRecording && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full" style={{ background: "rgba(5,8,7,0.82)", border: "1px solid var(--danger)" }} aria-label="The other person is recording this call">
             <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
@@ -19299,7 +19399,12 @@ export default function GlintPrototype() {
 
   useEffect(() => {
     api.getConfig()
-      .then((config) => setAppConfig({ ...config, pollIntervalSeconds: config?.pollIntervalSeconds ?? 20 }))
+      .then((config) => {
+        setAppConfig({ ...config, pollIntervalSeconds: config?.pollIntervalSeconds ?? 20 });
+        if (Array.isArray(config?.iceServers) && config.iceServers.length) {
+          RTC_ICE_SERVERS.splice(0, RTC_ICE_SERVERS.length, ...config.iceServers);
+        }
+      })
       .catch(() => {});
   }, []);
 

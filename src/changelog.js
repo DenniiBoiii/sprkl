@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.40",
+    date: "2026-12-07",
+    title: "Background blur and TURN",
+    items: [
+      "Portrait-style background blur in 1:1 video calls: a sharp center with a soft-focus background.",
+      "Turn blur off to return to the plain camera without dropping the call.",
+      "TURN is now configurable with TURN_URL, TURN_USERNAME, and TURN_CREDENTIAL. /config serves the ICE list to every call and live.",
+      "Without TURN env settings, the public relay fallback stays in place.",
+    ],
+  },
+  {
     version: "1.2.39",
     date: "2026-12-07",
     title: "Record calls",

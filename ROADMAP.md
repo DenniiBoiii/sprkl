@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: call recording shipped in v1.2.39.**
+**Status: background blur and configurable TURN shipped in v1.2.40.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -165,14 +165,23 @@ Shipped in v1.2.39:
   banner. Video composites both cameras; audio mixes both sides. The file
   downloads when recording stops or the call ends.
 
+Shipped in v1.2.40:
+
+- Portrait-style background blur in 1:1 video calls, with a sharp center and
+  a soft-focus background.
+- TURN is configurable through `TURN_URL`, `TURN_USERNAME`, and
+  `TURN_CREDENTIAL`; `/config` serves the ICE server list to calls and lives.
+  Without env config the public relay fallback stays in place.
+
 Next, in rough priority order:
 
-- **Call controls:** background blur, virtual backgrounds, low-light mode,
-  beauty and filters, voice isolation, and a torch toggle. (Quality indicator
-  shipped in v1.2.36.)
+- **Call controls:** virtual backgrounds, low-light mode, beauty and filters,
+  voice isolation, and a torch toggle. (Quality indicator in v1.2.36;
+  background blur in v1.2.40.)
 - **Group calls:** more host controls and a larger participant cap.
-- **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,
-  call-quality indicator, and a clear "reconnecting" state.
+- **Reliability:** region-aware TURN provisioning, automatic reconnect with
+  an ice-restart, and a clear "reconnecting" state. (TURN config and quality
+  indicator shipped in v1.2.40 and v1.2.36.)
 - **Call handling:** add someone to a call, transfer, scheduled calls,
   call-back, and video voicemail. (Call waiting and switch shipped in v1.2.38.)
 - **Accessibility and safety:** live captions/transcription, sign-language
