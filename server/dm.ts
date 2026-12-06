@@ -49,7 +49,7 @@ type ActiveLive = {
   hostId: string
   title: string
   viewers: Set<string>
-  cohostId: string | null
+  guests: Set<string>
   muted: Set<string>
   kicked: Set<string>
   chat: LiveChatMessage[]
@@ -60,6 +60,7 @@ type ActiveLive = {
 
 const liveRooms = new Map<string, ActiveLive>()
 const MAX_LIVE_CHAT = 200
+const MAX_LIVE_GUESTS = 3
 const MAX_LIVE_TITLE = 80
 const MAX_LIVE_CHAT_LENGTH = 300
 
@@ -69,7 +70,9 @@ function livePayload(kind: string, room: ActiveLive, extra: Record<string, unkno
 
 function broadcastLive(room: ActiveLive, payload: Record<string, unknown>, except?: string) {
   if (room.hostId !== except) sendToUser(room.hostId, payload)
-  if (room.cohostId && room.cohostId !== except) sendToUser(room.cohostId, payload)
+  for (const guest of room.guests) {
+    if (guest !== except) sendToUser(guest, payload)
+  }
   for (const viewer of room.viewers) {
     if (viewer === except) continue
     sendToUser(viewer, payload)
@@ -102,8 +105,7 @@ async function leaveLiveRooms(prisma: PrismaClient, userId: string) {
       await endLiveRoom(prisma, room, userId)
       continue
     }
-    if (room.cohostId === userId) {
-      room.cohostId = null
+    if (room.guests.delete(userId)) {
       sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId }))
       continue
     }
@@ -508,7 +510,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           hostId: userId,
           title,
           viewers: new Set(),
-          cohostId: null,
+          guests: new Set(),
           muted: new Set(),
           kicked: new Set(),
           chat: [],
@@ -594,8 +596,8 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof liveId !== "string" || typeof to !== "string" || to === userId) return
         const room = liveRooms.get(liveId)
         if (!room) return
-        const senderOk = userId === room.hostId || room.cohostId === userId || room.viewers.has(userId)
-        const targetOk = to === room.hostId || room.cohostId === to || room.viewers.has(to)
+        const senderOk = userId === room.hostId || room.guests.has(userId) || room.viewers.has(userId)
+        const targetOk = to === room.hostId || room.guests.has(to) || room.viewers.has(to)
         if (!senderOk || !targetOk) return
         sendToUser(to, { ...msg, from: userId })
         return
@@ -607,8 +609,8 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof liveId !== "string" || !content) return
         const room = liveRooms.get(liveId)
         if (!room) return
-        if (userId !== room.hostId && room.cohostId !== userId && !room.viewers.has(userId)) return
-        if (userId !== room.hostId && userId !== room.cohostId && room.muted.has(userId)) {
+        if (userId !== room.hostId && !room.guests.has(userId) && !room.viewers.has(userId)) return
+        if (userId !== room.hostId && !room.guests.has(userId) && room.muted.has(userId)) {
           return ws.send(JSON.stringify({ kind: "live-muted", liveId, muted: true }))
         }
         const author = await prisma.user.findUnique({
@@ -632,8 +634,8 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
         const room = liveRooms.get(liveId)
         if (!room || room.hostId !== userId) return
-        if (room.cohostId) {
-          return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "This live already has a co-host" }))
+        if (room.guests.size >= MAX_LIVE_GUESTS) {
+          return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "This live already has the maximum guests" }))
         }
         if (room.kicked.has(targetId) || await isBlockedEitherWay(prisma, userId, targetId)) return
         const host = await prisma.user.findUnique({
@@ -650,9 +652,11 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const room = liveRooms.get(liveId)
         if (!room) return ws.send(JSON.stringify({ kind: "live-ended", liveId }))
         if (room.hostId === userId || room.kicked.has(userId)) return
-        if (room.cohostId && room.cohostId !== userId) return
+        if (room.guests.size >= MAX_LIVE_GUESTS && !room.guests.has(userId)) {
+          return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "This live is full" }))
+        }
         if (await isBlockedEitherWay(prisma, userId, room.hostId)) return
-        room.cohostId = userId
+        room.guests.add(userId)
         const cohost = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true },
@@ -670,7 +674,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const liveId = msg.liveId
         if (typeof liveId !== "string") return
         const room = liveRooms.get(liveId)
-        if (!room || room.cohostId !== userId) return
+        if (!room || !room.guests.has(userId)) return
         sendToUser(room.hostId, livePayload("live-cohost-ready", room, { cohostId: userId }))
         return
       }
@@ -690,13 +694,12 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const room = liveRooms.get(liveId)
         if (!room) return
         const isHost = room.hostId === userId
-        const isCohost = room.cohostId === userId
-        if (!isHost && !isCohost) return
-        const cohostId = room.cohostId
-        if (!cohostId) return
-        room.cohostId = null
-        sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId: cohostId }))
-        sendToUser(cohostId, livePayload("live-cohost-ended", room, { by: userId }))
+        const targetId = isHost && typeof msg.userId === "string" ? msg.userId : userId
+        if (targetId === room.hostId || !room.guests.has(targetId)) return
+        if (!isHost && targetId !== userId) return
+        room.guests.delete(targetId)
+        sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId: targetId }))
+        sendToUser(targetId, livePayload("live-cohost-ended", room, { by: userId }))
         return
       }
 
@@ -708,7 +711,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
         const room = liveRooms.get(liveId)
         if (!room || room.hostId !== userId) return
-        if (targetId !== room.cohostId && !room.viewers.has(targetId)) return
+        if (!room.guests.has(targetId) && !room.viewers.has(targetId)) return
         if (msg.kind === "live-mute") room.muted.add(targetId)
         else room.muted.delete(targetId)
         sendToUser(targetId, { kind: msg.kind === "live-mute" ? "live-muted" : "live-unmuted", liveId, muted: msg.kind === "live-mute" })
@@ -722,11 +725,10 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
         const room = liveRooms.get(liveId)
         if (!room || room.hostId !== userId) return
-        if (targetId !== room.cohostId && !room.viewers.has(targetId)) return
+        if (!room.guests.has(targetId) && !room.viewers.has(targetId)) return
         room.kicked.add(targetId)
         room.muted.delete(targetId)
-        if (room.cohostId === targetId) {
-          room.cohostId = null
+        if (room.guests.delete(targetId)) {
           sendToUser(targetId, { kind: "live-cohost-ended", liveId, by: userId })
           sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId: targetId }))
         } else {
@@ -824,7 +826,10 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             })
           }
         } else {
-          sendToUser(to, { kind: "dm", message: serializeMessage(message, userId) })
+          // Serialize from the recipient's point of view. Using the sender id
+          // here marked every live-delivered message as `fromMe` on the
+          // recipient's screen, so it rendered as if they had sent it.
+          sendToUser(to, { kind: "dm", message: serializeMessage(message, to) })
           if (!quiet && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `@${sender.username}` : "New message",

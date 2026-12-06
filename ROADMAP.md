@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-04. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-06. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Now / next
@@ -28,15 +28,24 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: co-hosted live shipped in v1.2.23 (host WebRTC star).**
+**Status: multi-guest live shipped in v1.2.25 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
-moderation, scheduled lives, and one co-host. The co-host publishes to the
-host, who composites picture-in-picture video and mixed audio before fanning
-it out to viewers, so viewers still use one peer connection each. Rooms are
-small by design and there is no relay/TURN, recording, or moderation delay
-yet.
+moderation, scheduled lives, and up to three guests. Each guest publishes to
+the host, who composites the cameras (PiP for one guest, a 2x2 grid for
+two or three) and mixes every microphone before fanning it out to viewers.
+Viewers still use one peer connection each. Live chat folds into a slim pill
+when it goes quiet, so a busy room no longer covers the video.
+
+Next for live:
+
+- Guest requests: let viewers ask to join, with host approve/decline.
+- Guest layout controls: pin, swap, equal grid, and a guest-only view.
+- Live replays and clips, voice-only live, and a live cover image.
+- Slow mode, pinned comments, and a moderator role for guests.
+- End-of-live safety card and a stream health indicator.
+- A larger room needs an SFU, TURN, and recording; that is separate work.
 
 Still open for a public, large-audience version:
 
@@ -52,6 +61,38 @@ Still open for a public, large-audience version:
 
 This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
+
+### Messaging and calls parity
+**Status: basics shipped; parity work starts in v1.2.25.**
+
+The DM side already has text, GIFs/stickers, voice notes, message requests,
+receipts, group messages, 1:1 audio/video calls, small group calls, call
+history, and a country-aware support path. It is missing a lot of what
+WhatsApp, Instagram, Messenger, FaceTime and Telegram treat as basics.
+
+Shipped in v1.2.25:
+
+- Camera flip in 1:1 video calls (front/back, without dropping the call).
+
+Next, in rough priority order:
+
+- **Call controls:** screen share, picture-in-picture/minimise and keep
+  browsing, background blur, virtual backgrounds, low-light mode, beauty and
+  filters, noise suppression/voice isolation, and a torch toggle.
+- **Group calls:** participant grid, pin/spotlight, active-speaker highlight,
+  raise hand, reactions, mute-all, and host controls.
+- **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,
+  call-quality indicator, and a clear "reconnecting" state.
+- **Call handling:** call waiting, switch between calls, add someone to a call,
+  transfer, scheduled calls, call-back, and video voicemail.
+- **Accessibility and safety:** live captions/transcription, sign-language
+  friendly layout, consent prompt for recording, block/report inside a call,
+  and an end-to-end encryption indicator.
+- **Message polish:** edit/delete with tombstones, threads/replies, pinned
+  messages, forwarding, search inside a thread, drag-and-drop attachments,
+  and scheduled send.
+- **Presence and inbox:** typing indicators in groups, per-chat mute/snooze,
+  archive, folder tabs, and a unified unread badge across DMs and requests.
 
 ### Group call follow-ups
 **Status: shipped as a small mesh.**

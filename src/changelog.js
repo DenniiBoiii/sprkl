@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.25",
+    date: "2026-12-06",
+    title: "Group lives, quieter chat, camera flip in calls",
+    items: [
+      "Lives now hold up to three guests. Invite several people from the guest picker; one guest gets picture-in-picture, two or three get a 2x2 grid.",
+      "Each guest has their own mic and camera mixed into the stream, and the host can remove any guest without ending the live.",
+      "Live chat folds into a slim pill when the room goes quiet and only shows the latest messages, so busy chats no longer cover the video.",
+      "Video calls have a flip camera button (front/back) that swaps the track without dropping the call.",
+      "A short network drop or camera swap no longer ends a call instantly; the call gets a few seconds to recover.",
+      "Fixed an intermittent bug where a received DM could appear on your own side of the thread, as if you had sent it.",
+    ],
+  },
+  {
     version: "1.2.24",
     date: "2026-12-06",
     title: "Hear your co-host",
