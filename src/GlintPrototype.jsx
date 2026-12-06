@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -2477,10 +2477,44 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
     try {
       const url = `${window.location.origin}/app/events/${eventId}`;
       await navigator.clipboard.writeText(url);
-      // Could show a toast here
+      toast("Event link copied");
     } catch (err) {
       console.error("Share failed:", err);
     }
+  };
+
+  const handleAddCalendar = (event) => {
+    const stamp = (value) => new Date(value).toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+    const end = event.endsAt
+      ? stamp(event.endsAt)
+      : stamp(new Date(new Date(event.startsAt).getTime() + 60 * 60 * 1000));
+    const ics = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//sprkl//Events//EN",
+      "CALSCALE:GREGORIAN",
+      "BEGIN:VEVENT",
+      `UID:${event.id}@sprkl.site`,
+      `DTSTAMP:${stamp(new Date())}`,
+      `DTSTART:${stamp(event.startsAt)}`,
+      `DTEND:${end}`,
+      `SUMMARY:${String(event.title || "sprkl event").replace(/\n/g, " ")}`,
+      `DESCRIPTION:${String(event.description || "").replace(/\n/g, "\\n")}`,
+      `LOCATION:${String(event.venueName || event.address || event.onlineLink || "").replace(/\n/g, " ")}`,
+      event.onlineLink ? `URL:${event.onlineLink}` : "",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].filter(Boolean).join("\r\n");
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sprkl-${String(event.title || "event").replace(/[^a-z0-9]+/gi, "-").slice(0, 40)}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast("Calendar file downloaded");
   };
 
   return (
@@ -2645,16 +2679,26 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
                   </span>
                 )}
 
-                {/* Share button for published events */}
+                {/* Share + calendar for published events */}
                 {e.status === "PUBLISHED" && (
-                  <button
-                    onClick={(ev) => { ev.stopPropagation(); handleShareEvent(e.id); }}
-                    className="w-full py-2 rounded-full font-body text-sm font-semibold flex items-center justify-center gap-1.5"
-                    style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}
-                  >
-                    <Share2 size={14} />
-                    Share Event
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={(ev) => { ev.stopPropagation(); handleShareEvent(e.id); }}
+                      className="flex-1 py-2 rounded-full font-body text-sm font-semibold flex items-center justify-center gap-1.5"
+                      style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}
+                    >
+                      <Share2 size={14} />
+                      Share
+                    </button>
+                    <button
+                      onClick={(ev) => { ev.stopPropagation(); handleAddCalendar(e); }}
+                      className="flex-1 py-2 rounded-full font-body text-sm font-semibold flex items-center justify-center gap-1.5"
+                      style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}
+                    >
+                      <Calendar size={14} />
+                      Calendar
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
@@ -5428,7 +5472,16 @@ function timeAgo(dateString) {
   return `${Math.round(hours / 24)}d`;
 }
 
-function CommentContent({ comment }) {
+function CommentContent({ comment, hiddenWords = [] }) {
+  const [revealed, setRevealed] = useState(false);
+  const hiddenMatch = comment.type === "TEXT" && hiddenWords.find((word) => word && comment.content?.toLowerCase().includes(word.toLowerCase()));
+  if (hiddenMatch && !revealed) {
+    return (
+      <button onClick={() => setRevealed(true)} className="font-body text-[12px] mt-1 px-2.5 py-1 rounded-full" style={{ background: "var(--surface-2)", color: "var(--text-muted)", border: "1px solid var(--hairline)" }}>
+        Hidden by your word filter · Show
+      </button>
+    );
+  }
   if (comment.type === "GIF") {
     return <img src={comment.content} alt="" className="rounded-xl mt-1 max-w-[160px]" />;
   }
@@ -5731,7 +5784,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
           <span className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>@{c.user.username}{c.user.verifiedAt && <VerifiedBadge size={12} />}</span>
           <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{timeAgo(c.createdAt)}</span>
         </div>
-        <CommentContent comment={c} />
+        <CommentContent comment={c} hiddenWords={currentUser?.hiddenWords ?? []} />
         <div className="flex items-center gap-3 mt-1">
           <button onClick={() => startReply(c)} className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
             Reply
@@ -6227,6 +6280,8 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
         return <CreatorAnalytics />;
       case "about":
         return <AboutYouSettings currentUser={currentUser} onSettingsChange={onSettingsChange} />;
+      case "wellbeing":
+        return <WellbeingSettings currentUser={currentUser} onSettingsChange={onSettingsChange} />;
       case "care-centre":
         return (
           <CareCentreBody
@@ -7478,6 +7533,28 @@ function CreatorAnalytics() {
   }, [days]);
 
   const windowChips = [7, 30, 90];
+  const exportCsv = () => {
+    if (!data) return;
+    const rows = [["section", "key", "value"]];
+    Object.entries(data.totals).forEach(([key, value]) => rows.push(["total", key, value]));
+    data.topPulses.forEach((pulse, index) => rows.push(["topPulse", index + 1, `${pulse.caption || "Untitled"} | views=${pulse.views} likes=${pulse.likesCount} comments=${pulse.commentsCount}`]));
+    data.locations.forEach((row) => rows.push(["location", row.country, row.count]));
+    data.age.forEach((row) => rows.push(["age", row.bucket, row.count]));
+    data.gender.forEach((row) => rows.push(["gender", row.bucket, row.count]));
+    data.activeHours.forEach((row) => rows.push(["activeHour", row.hour, row.count]));
+    data.series.forEach((row) => rows.push(["viewsPerDay", row.date, row.views]));
+    const csv = rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sprkl-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast("Analytics CSV downloaded");
+  };
   const maxSeries = data ? Math.max(1, ...data.series.map((p) => p.views)) : 1;
   const maxHour = data ? Math.max(1, ...data.activeHours.map((h) => h.count)) : 1;
   const maxLocation = data ? Math.max(1, ...data.locations.map((l) => l.count)) : 1;
@@ -7487,10 +7564,11 @@ function CreatorAnalytics() {
 
   return (
     <div className="pb-4">
-      <div className="flex gap-2 mb-4">
+      <div className="flex items-center gap-2 mb-4">
         {windowChips.map((d) => (
           <button key={d} onClick={() => setDays(d)} className={`chip !py-1.5 !text-[12px] ${days === d ? "chip--solid" : ""}`}>{d} days</button>
         ))}
+        <button onClick={exportCsv} disabled={!data} className="chip !py-1.5 !text-[12px] ml-auto" style={{ opacity: data ? 1 : 0.45 }}>Export CSV</button>
       </div>
 
       {loading && !data && <p className="font-body text-xs py-8 text-center" style={{ color: "var(--text-muted)" }}>loading analytics…</p>}
@@ -7824,6 +7902,158 @@ function renderDataSubPage({ downloading, dataGone, mediaDownloading, mediaGone,
   );
 }
 
+const QUIET_PRESETS = [
+  ["Off", "off"],
+  ["1 hour", "1h"],
+  ["8 hours", "8h"],
+  ["Until 7am", "7am"],
+];
+
+function quietUntilFor(preset) {
+  if (preset === "off") return null;
+  const now = new Date();
+  if (preset === "1h") return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+  if (preset === "8h") return new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
+  const seven = new Date(now);
+  seven.setHours(7, 0, 0, 0);
+  if (seven.getTime() <= now.getTime()) seven.setDate(seven.getDate() + 1);
+  return seven.toISOString();
+}
+
+function WellbeingSettings({ currentUser, onSettingsChange }) {
+  const [quietUntil, setQuietUntil] = useState(currentUser?.quietModeUntil ?? null);
+  const [quietPreset, setQuietPreset] = useState(() => {
+    if (!currentUser?.quietModeUntil || new Date(currentUser.quietModeUntil).getTime() <= Date.now()) return "off";
+    return localStorage.getItem("sprkl.quiet.preset") || "custom";
+  });
+  const [screenLimit, setScreenLimit] = useState(currentUser?.dailyScreenTimeMinutes ?? null);
+  const [words, setWords] = useState(currentUser?.hiddenWords ?? []);
+  const [draftWord, setDraftWord] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  const save = async (patch, next) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api.updateSettings(patch);
+      onSettingsChange(patch);
+      if (next) next();
+      setMessage("Saved");
+    } catch (err) {
+      setMessage(err.message || "Couldn’t save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setQuiet = (preset) => {
+    const until = quietUntilFor(preset);
+    setQuietUntil(until);
+    setQuietPreset(preset);
+    localStorage.setItem("sprkl.quiet.preset", preset);
+    save({ quietModeUntil: until });
+  };
+
+  const setLimit = (minutes) => {
+    setScreenLimit(minutes);
+    save({ dailyScreenTimeMinutes: minutes });
+  };
+
+  const addWord = () => {
+    const word = draftWord.trim();
+    if (!word) return;
+    const next = Array.from(new Set([...words, word.slice(0, 40)]));
+    setWords(next);
+    setDraftWord("");
+    save({ hiddenWords: next });
+  };
+
+  const removeWord = (word) => {
+    const next = words.filter((w) => w !== word);
+    setWords(next);
+    save({ hiddenWords: next });
+  };
+
+  const quietActive = quietUntil && new Date(quietUntil).getTime() > Date.now();
+  const quietLabel = quietActive
+    ? `Quiet until ${new Date(quietUntil).toLocaleString([], { hour: "numeric", minute: "2-digit" })}`
+    : "Off";
+
+  return (
+    <>
+      <div className="flex items-center gap-2 mb-1 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
+        <Moon size={14} style={{ color: "var(--text-muted)" }} />
+        <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Wellbeing</p>
+      </div>
+      <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+        Quiet mode pauses push and email while still keeping in-app activity. Screen time and hidden words are local controls.
+      </p>
+
+      <p className="font-body text-[12px] font-semibold mb-1.5" style={{ color: "var(--text-primary)" }}>Quiet mode</p>
+      <div className="flex flex-wrap gap-2 mb-1">
+        {QUIET_PRESETS.map(([label, preset]) => (
+          <button
+            key={preset}
+            onClick={() => setQuiet(preset)}
+            disabled={busy}
+            aria-pressed={quietActive ? quietPreset === preset : preset === "off"}
+            className={`chip !py-1.5 !text-[12px] ${(quietActive ? quietPreset === preset : preset === "off") ? "chip--solid" : ""}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="font-body text-[11px] mb-4" style={{ color: "var(--text-muted)" }}>{quietLabel}</p>
+
+      <p className="font-body text-[12px] font-semibold mb-1.5" style={{ color: "var(--text-primary)" }}>Daily screen time</p>
+      <div className="flex flex-wrap gap-2 mb-4">
+        {[[ "Off", null], ["15m", 15], ["30m", 30], ["1h", 60], ["2h", 120]].map(([label, value]) => (
+          <button
+            key={label}
+            onClick={() => setLimit(value)}
+            disabled={busy}
+            aria-pressed={screenLimit === value}
+            className={`chip !py-1.5 !text-[12px] ${screenLimit === value ? "chip--solid" : ""}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <p className="font-body text-[12px] font-semibold mb-1.5" style={{ color: "var(--text-primary)" }}>Hidden words</p>
+      <p className="font-body text-[11px] mb-2" style={{ color: "var(--text-muted)" }}>
+        Comments containing these words are folded behind a “Hidden by your filter” label. You can still reveal them.
+      </p>
+      <div className="flex gap-2 mb-2">
+        <input
+          value={draftWord}
+          onChange={(e) => setDraftWord(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") addWord(); }}
+          maxLength={40}
+          placeholder="Add a word or phrase"
+          aria-label="Add a hidden word"
+          className="flex-1 min-w-0 rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none"
+          style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+        />
+        <button onClick={addWord} disabled={busy || !draftWord.trim()} className="font-display text-[12px] font-bold px-4 rounded-xl flex-shrink-0" style={{ background: draftWord.trim() ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: draftWord.trim() ? "var(--void)" : "var(--text-muted)" }}>
+          Add
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2 mb-2">
+        {words.length === 0 ? (
+          <p className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>No hidden words yet.</p>
+        ) : words.map((word) => (
+          <button key={word} onClick={() => removeWord(word)} className="chip !py-1 !text-[11px]" style={{ color: "var(--text-primary)" }}>
+            {word} <X size={10} />
+          </button>
+        ))}
+      </div>
+      {message && <p className="font-body text-[11px]" style={{ color: message === "Saved" ? "var(--glint-1)" : "var(--danger)" }}>{message}</p>}
+    </>
+  );
+}
+
 function renderReportsSubPage({ onOpenMyModeration }) {
   return (
     <>
@@ -7860,6 +8090,7 @@ function getSubPageTitle(page) {
     case "reports": return "Reports & appeals";
     case "analytics": return "Creator analytics";
     case "about": return "About you";
+    case "wellbeing": return "Wellbeing";
     case "care-centre": return "Care Centre";
     default: return "Settings";
   }
@@ -8777,6 +9008,7 @@ function CareCentreBody({ onOpenMyModeration, onNavigate, embedded = false }) {
               ["security", KeyRound, "Security", "Two-factor auth, active sessions, QR sign-in"],
               ["privacy", Lock, "Privacy", "Private account, presence, blocked & muted, follower-list search"],
               ["feed", Clock, "Feed & algorithm", "Chronological order, muted topics, hide counts"],
+              ["wellbeing", Moon, "Wellbeing", "Quiet mode, screen time and hidden words"],
               ["data", Download, "Your data", "Download media and account data"],
             ].map(([page, Icon, title, hint]) => (
               <button
@@ -13897,19 +14129,36 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
       {sub === "drafts" ? (
         <div className="grid grid-cols-3 gap-0.5 p-0.5">
           {drafts.map((draft) => (
-            <div key={draft.id} className="relative aspect-square" style={{ background: "linear-gradient(135deg, var(--surface-3), var(--void))" }}>
+            <div key={draft.id} className="relative aspect-square overflow-hidden" style={{ background: "linear-gradient(135deg, var(--surface-3), var(--void))" }}>
               <button
                 onClick={() => onOpenDraft?.(draft)}
                 aria-label={`Resume draft from ${new Date(draft.createdAt).toLocaleString()}`}
-                className="absolute inset-0 flex flex-col items-center justify-center gap-1"
+                className="absolute inset-0"
               >
-                <Video size={18} style={{ color: "var(--text-muted)" }} />
-                <span className="font-body text-[12px] px-1 text-center leading-tight" style={{ color: "var(--text-primary)" }}>
-                  {draft.caption ? draft.caption.slice(0, 24) : "no caption"}
-                </span>
-                <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
-                  {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
-                </span>
+                {draft.poster ? (
+                  <>
+                    <img src={draft.poster} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                    <span className="absolute inset-0" style={{ background: "linear-gradient(0deg, rgba(5,8,7,0.82), rgba(5,8,7,0.05) 62%)" }} />
+                    <span className="absolute left-2 right-2 bottom-2 text-left">
+                      <span className="font-body text-[12px] block leading-tight line-clamp-2" style={{ color: "#fff" }}>
+                        {draft.caption ? draft.caption.slice(0, 48) : "no caption"}
+                      </span>
+                      <span className="font-body text-[10px] block mt-0.5" style={{ color: "rgba(255,255,255,0.7)" }}>
+                        {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
+                      </span>
+                    </span>
+                  </>
+                ) : (
+                  <span className="absolute inset-0 flex flex-col items-center justify-center gap-1">
+                    <Video size={18} style={{ color: "var(--text-muted)" }} />
+                    <span className="font-body text-[12px] px-1 text-center leading-tight" style={{ color: "var(--text-primary)" }}>
+                      {draft.caption ? draft.caption.slice(0, 24) : "no caption"}
+                    </span>
+                    <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
+                      {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
+                    </span>
+                  </span>
+                )}
               </button>
               <button
                 onClick={() => removeDraft(draft.id)}
@@ -16100,6 +16349,64 @@ function UpdateNotice({ currentVersion, latestVersion, updateUrl, onIgnore }) {
   );
 }
 
+function useScreenTimeLimit(limit) {
+  const [breakOpen, setBreakOpen] = useState(false);
+  const dayRef = useRef(new Date().toISOString().slice(0, 10));
+  const baseRef = useRef(0);
+  const startRef = useRef(Date.now());
+
+  useEffect(() => {
+    if (!limit) return undefined;
+    const day = new Date().toISOString().slice(0, 10);
+    dayRef.current = day;
+    const key = `sprkl.screen.${day}`;
+    baseRef.current = Number(localStorage.getItem(key) || 0);
+    startRef.current = Date.now();
+
+    const elapsed = () => {
+      if (document.visibilityState !== "visible") return baseRef.current;
+      return baseRef.current + Math.floor((Date.now() - startRef.current) / 60000);
+    };
+    const tick = () => {
+      const minutes = elapsed();
+      const extra = Number(localStorage.getItem(`${key}.extra`) || 0);
+      if (minutes >= limit + extra && !localStorage.getItem(`${key}.dismissed`)) setBreakOpen(true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        baseRef.current = elapsed();
+        startRef.current = Date.now();
+        localStorage.setItem(key, String(baseRef.current));
+      } else {
+        startRef.current = Date.now();
+        tick();
+      }
+    };
+    const timer = setInterval(tick, 30000);
+    tick();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      localStorage.setItem(key, String(elapsed()));
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [limit]);
+
+  return {
+    breakOpen,
+    addFifteen: () => {
+      const key = `sprkl.screen.${dayRef.current}`;
+      const extra = Number(localStorage.getItem(`${key}.extra`) || 0);
+      localStorage.setItem(`${key}.extra`, String(extra + 15));
+      setBreakOpen(false);
+    },
+    dismissToday: () => {
+      localStorage.setItem(`sprkl.screen.${dayRef.current}.dismissed`, "1");
+      setBreakOpen(false);
+    },
+  };
+}
+
 export default function GlintPrototype() {
   const [tab, setTab] = useState("pulse");
   // Wide screens get the desktop workspace; phones (and tablets, even when
@@ -16151,6 +16458,7 @@ export default function GlintPrototype() {
   const [shareTarget, setShareTarget] = useState(null); // pulseId being shared | null
 
   const [currentUser, setCurrentUser] = useState(null);
+  const screenTime = useScreenTimeLimit(currentUser?.dailyScreenTimeMinutes);
   const [appConfig, setAppConfig] = useState({ pollIntervalSeconds: 20 });
 
   // Lightweight live discovery: the Live pill gets a dot when followed people
@@ -16768,7 +17076,7 @@ export default function GlintPrototype() {
     try {
       // Each recorded segment becomes its own device draft — drafts have no
       // server-side project model yet, so they're resumed as single clips.
-      await Promise.all(deck.map((clip) => saveDraft({ blob: clip.file, mode: captureMode, duration: clip.duration ?? 0 })));
+      await Promise.all(deck.map((clip) => saveDraft({ blob: clip.file, mode: captureMode, duration: clip.duration ?? 0, poster: clip.poster })));
       setCameraOpen(false);
       toast(deck.length > 1 ? `${deck.length} clips saved to drafts` : "Saved to drafts");
     } catch {
@@ -17718,6 +18026,23 @@ export default function GlintPrototype() {
           </>
         )}
       </div>
+      {screenTime.breakOpen && (
+        <div className="fixed inset-0 z-[95] flex flex-col items-center justify-center px-8 text-center" style={{ background: "rgba(5,8,7,0.97)" }}>
+          <div className="w-14 h-14 rounded-full flex items-center justify-center mb-4" style={{ background: "var(--accent-soft)" }}>
+            <Moon size={26} style={{ color: "var(--glint-1)" }} />
+          </div>
+          <p className="font-display text-[24px] font-bold mb-2" style={{ color: "var(--text-primary)" }}>Time for a break</p>
+          <p className="font-body text-[13px] leading-relaxed mb-6" style={{ color: "var(--text-muted)", maxWidth: 300 }}>
+            You’ve reached your daily screen-time limit. The feed will be here when you come back.
+          </p>
+          <button onClick={screenTime.dismissToday} className="w-full max-w-[300px] rounded-full py-3 font-display text-[13px] font-bold" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+            Done for today
+          </button>
+          <button onClick={screenTime.addFifteen} className="mt-3 font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
+            Give me 15 more minutes
+          </button>
+        </div>
+      )}
       {updateAvailable && (
         <UpdateNotice
           currentVersion={APP_VERSION}

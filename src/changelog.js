@@ -4,6 +4,20 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.21",
+    date: "2026-12-06",
+    title: "Wellbeing, better drafts, and calendar links",
+    items: [
+      "Care Centre now has Wellbeing: quiet mode, a daily screen-time limit, and hidden words.",
+      "Quiet mode pauses push and email while keeping in-app activity. You can choose 1 hour, 8 hours, or until 7am.",
+      "Daily screen time shows a calm break screen when you reach your limit, with a 15-minute extension if you need it.",
+      "Hidden words fold matching comments behind a “Hidden by your word filter · Show” label.",
+      "Drafts now show the recording’s poster frame instead of a generic icon.",
+      "Creator analytics has an Export CSV action.",
+      "Events have an Add to Calendar button that downloads an .ics file, including the event’s live link.",
+    ],
+  },
+  {
     version: "1.2.20",
     date: "2026-12-06",
     title: "Quieter live audio, safer email, live moderation",

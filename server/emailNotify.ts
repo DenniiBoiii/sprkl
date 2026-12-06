@@ -62,11 +62,12 @@ export async function sendActivityEmail(
   const [recipient, actor] = await Promise.all([
     prisma.user.findUnique({
       where: { id: o.recipientId },
-      select: { email: true, emailVerifiedAt: true, emailNotifications: true, notificationPrefs: true, username: true },
+      select: { email: true, emailVerifiedAt: true, emailNotifications: true, notificationPrefs: true, username: true, quietModeUntil: true },
     }),
     prisma.user.findUnique({ where: { id: o.actorId }, select: { username: true, displayName: true } }),
   ])
   if (!recipient?.email || !recipient.emailVerifiedAt || !recipient.emailNotifications) return false
+  if (recipient.quietModeUntil && recipient.quietModeUntil.getTime() > Date.now()) return false
   const prefs = (recipient.notificationPrefs as Record<string, boolean> | null) ?? {}
   if (prefs[prefKey] === false) return false
   if (!cooled(`${o.recipientId}:${o.type}`)) return false
@@ -107,11 +108,12 @@ export async function sendDirectMessageEmail(
   const [recipient, sender] = await Promise.all([
     prisma.user.findUnique({
       where: { id: o.recipientId },
-      select: { email: true, emailVerifiedAt: true, emailNotifications: true, notificationPrefs: true },
+      select: { email: true, emailVerifiedAt: true, emailNotifications: true, notificationPrefs: true, quietModeUntil: true },
     }),
     prisma.user.findUnique({ where: { id: o.senderId }, select: { username: true, displayName: true } }),
   ])
   if (!recipient?.email || !recipient.emailVerifiedAt || !recipient.emailNotifications) return false
+  if (recipient.quietModeUntil && recipient.quietModeUntil.getTime() > Date.now()) return false
   const prefs = (recipient.notificationPrefs as Record<string, boolean> | null) ?? {}
   if (prefs.messages === false) return false
   if (!cooled(`${o.recipientId}:MESSAGE`)) return false

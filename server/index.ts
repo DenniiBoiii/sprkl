@@ -107,6 +107,7 @@ const PUBLIC_USER_SELECT = {
   mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true,
   feedMode: true, hideEngagementCounts: true, isPrivate: true,
   genderIdentity: true,
+  quietModeUntil: true, dailyScreenTimeMinutes: true, hiddenWords: true,
   fontDisplay: true, fontBody: true, frame: true, banner: true, bannerUrl: true, feedOrder: true,
   suspendedUntil: true, suspensionReason: true,
   verifiedAt: true, stampCode: true, verifiedBy: true,
@@ -206,7 +207,7 @@ async function notify(
   // absent, so this is safe in local development.
   const [actor, recipient] = await Promise.all([
     prisma.user.findUnique({ where: { id: o.actorId }, select: { username: true } }),
-    prisma.user.findUnique({ where: { id: o.recipientId }, select: { notificationPrefs: true } }),
+    prisma.user.findUnique({ where: { id: o.recipientId }, select: { notificationPrefs: true, quietModeUntil: true } }),
   ])
   if (actor) {
     const prefs = (recipient?.notificationPrefs as Record<string, boolean> | null) ?? {}
@@ -215,7 +216,8 @@ async function notify(
       o.type === NotificationType.LIKED_PULSE || o.type === NotificationType.LIKED_COMMENT ? "likes" :
       o.type === NotificationType.COMMENTED_PULSE || o.type === NotificationType.MENTIONED_IN_COMMENT ? "comments" :
       null
-    if (!prefKey || prefs[prefKey] !== false) {
+    const quiet = recipient?.quietModeUntil && recipient.quietModeUntil.getTime() > Date.now()
+    if (!quiet && (!prefKey || prefs[prefKey] !== false)) {
       const body =
         o.type === NotificationType.FOLLOWED ? `${actor.username} started following you` :
         o.type === NotificationType.FOLLOW_REQUESTED ? `${actor.username} wants to follow you` :
@@ -1963,6 +1965,9 @@ app.get("/me/settings", requireAuth, async (req: Request, res: Response) => {
     banner: req.user!.banner,
     bannerUrl: req.user!.bannerUrl,
     feedOrder: req.user!.feedOrder,
+    quietModeUntil: req.user!.quietModeUntil,
+    dailyScreenTimeMinutes: req.user!.dailyScreenTimeMinutes,
+    hiddenWords: req.user!.hiddenWords,
   })
 })
 
@@ -1973,7 +1978,7 @@ const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/
 // the topic-mute Save button and the instant-apply theme picker can both
 // call this without stomping on fields the other one owns.
 app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
-  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, searchableFollowLists, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications, genderIdentity } = req.body ?? {}
+  const { mutedTopics, themeGlint1, themeGlint2, feedMode, feedOrder, hideEngagementCounts, isPrivate, showOnlineStatus, lastSeenVisibility, searchableFollowLists, fontDisplay, fontBody, frame, banner, bannerUrl, bannerFocus, bannerFocusX, bannerZoom, notificationPrefs, pollIntervalSeconds, emailNotifications, genderIdentity, quietModeUntil, dailyScreenTimeMinutes, hiddenWords } = req.body ?? {}
   const data: Record<string, unknown> = {}
 
   if (mutedTopics !== undefined) {
@@ -2040,6 +2045,34 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: "genderIdentity must be a string of at most 40 characters (or null)" })
     }
     data.genderIdentity = typeof genderIdentity === "string" && genderIdentity.trim() !== "" ? genderIdentity.trim() : null
+  }
+
+  if (quietModeUntil !== undefined) {
+    if (quietModeUntil !== null) {
+      const when = new Date(quietModeUntil)
+      if (Number.isNaN(when.getTime())) return res.status(400).json({ error: "quietModeUntil must be an ISO date or null" })
+      data.quietModeUntil = when
+    } else {
+      data.quietModeUntil = null
+    }
+  }
+
+  if (dailyScreenTimeMinutes !== undefined) {
+    if (dailyScreenTimeMinutes !== null && (!Number.isInteger(dailyScreenTimeMinutes) || dailyScreenTimeMinutes < 0 || dailyScreenTimeMinutes > 1440)) {
+      return res.status(400).json({ error: "dailyScreenTimeMinutes must be 0-1440 or null" })
+    }
+    data.dailyScreenTimeMinutes = dailyScreenTimeMinutes
+  }
+
+  if (hiddenWords !== undefined) {
+    if (!Array.isArray(hiddenWords) || hiddenWords.length > 20) {
+      return res.status(400).json({ error: "hiddenWords must be an array of at most 20 words" })
+    }
+    const clean = hiddenWords
+      .filter((word: unknown) => typeof word === "string")
+      .map((word: string) => word.trim().slice(0, 40))
+      .filter((word: string) => word.length > 0)
+    data.hiddenWords = Array.from(new Set(clean))
   }
 
   // Presence privacy. `showOnlineStatus` hides the live dot; last-seen can be

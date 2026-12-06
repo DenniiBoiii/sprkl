@@ -59,6 +59,12 @@ model User {
   emailVerifiedAt DateTime?
   emailNotifications Boolean @default(true)
   emailUnsubscribedAt DateTime?
+  // Wellbeing controls. Quiet mode stores an absolute instant so it works
+  // across the viewer's timezone; screen time is a daily client-side budget;
+  // hidden words are applied locally to comments and messages.
+  quietModeUntil DateTime?
+  dailyScreenTimeMinutes Int?
+  hiddenWords String[] @default([])
   bio          String?
   avatarUrl    String?
   dateOfBirth  DateTime

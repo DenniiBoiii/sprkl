@@ -709,9 +709,10 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
 
         const [sender, recipientUser] = await Promise.all([
           prisma.user.findUnique({ where: { id: userId }, select: { username: true, displayName: true, avatarUrl: true } }),
-          prisma.user.findUnique({ where: { id: to }, select: { notificationPrefs: true } }),
+          prisma.user.findUnique({ where: { id: to }, select: { notificationPrefs: true, quietModeUntil: true } }),
         ])
         const prefs = (recipientUser?.notificationPrefs as Record<string, boolean> | null) ?? {}
+        const quiet = recipientUser?.quietModeUntil && recipientUser.quietModeUntil.getTime() > Date.now()
         if (requested) {
           sendToUser(to, {
             kind: "message-request",
@@ -722,7 +723,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             },
             message: serializeMessage(message, to),
           })
-          if (prefs.messages !== false) {
+          if (!quiet && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `Message request from @${sender.username}` : "Message request",
               body: content.slice(0, 160),
@@ -731,7 +732,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           }
         } else {
           sendToUser(to, { kind: "dm", message: serializeMessage(message, userId) })
-          if (prefs.messages !== false) {
+          if (!quiet && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `@${sender.username}` : "New message",
               body: content.slice(0, 160),

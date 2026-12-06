@@ -54,7 +54,7 @@ function wrap(request) {
   });
 }
 
-export async function saveDraft({ blob, mode, duration, caption, audioLabel }) {
+export async function saveDraft({ blob, mode, duration, caption, audioLabel, poster }) {
   const db = await openDb();
   const draft = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -64,6 +64,7 @@ export async function saveDraft({ blob, mode, duration, caption, audioLabel }) {
     duration: Number.isFinite(duration) ? duration : 0,
     caption: caption ?? "",
     audioLabel: audioLabel ?? "",
+    poster: poster ?? null,
   };
   await wrap(store(db, "readwrite").put(draft));
   return draft;
