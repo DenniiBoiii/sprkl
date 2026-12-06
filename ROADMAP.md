@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: background blur and configurable TURN shipped in v1.2.40.**
+**Status: call effects and add-participant shipped in v1.2.41.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -173,17 +173,25 @@ Shipped in v1.2.40:
   `TURN_CREDENTIAL`; `/config` serves the ICE server list to calls and lives.
   Without env config the public relay fallback stays in place.
 
+Shipped in v1.2.41:
+
+- Call effects: blur, Aurora and Night backgrounds, low-light boost, torch,
+  and voice isolation.
+- Add someone to an active 1:1 call; it becomes a group call and rings both
+  people.
+- Schedule a call for later and get a device reminder with Call now.
+
 Next, in rough priority order:
 
-- **Call controls:** virtual backgrounds, low-light mode, beauty and filters,
-  voice isolation, and a torch toggle. (Quality indicator in v1.2.36;
-  background blur in v1.2.40.)
+- **Call controls:** beauty and filters. (Quality indicator in v1.2.36;
+  background blur, virtual backgrounds, low-light, voice isolation, and torch
+  in v1.2.40–v1.2.41.)
 - **Group calls:** more host controls and a larger participant cap.
 - **Reliability:** region-aware TURN provisioning, automatic reconnect with
   an ice-restart, and a clear "reconnecting" state. (TURN config and quality
   indicator shipped in v1.2.40 and v1.2.36.)
-- **Call handling:** add someone to a call, transfer, scheduled calls,
-  call-back, and video voicemail. (Call waiting and switch shipped in v1.2.38.)
+- **Call handling:** transfer and video voicemail. (Call waiting, add
+  participant, scheduled calls, and call-back shipped in v1.2.38–v1.2.41.)
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, block/report inside a call, and an end-to-end encryption
   indicator. (Recording consent shipped in v1.2.39.)

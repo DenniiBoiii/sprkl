@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.41",
+    date: "2026-12-07",
+    title: "Call effects, add people, and schedule calls",
+    items: [
+      "Call effects: blur, Aurora and Night backgrounds, low-light boost, torch, and voice isolation.",
+      "Add someone to an active 1:1 call; it becomes a group call and rings both people.",
+      "Schedule a call for 1 hour, 8 hours, tomorrow at 9, or a custom time.",
+      "A device reminder appears when the scheduled call is due, with Call now and Dismiss.",
+    ],
+  },
+  {
     version: "1.2.40",
     date: "2026-12-07",
     title: "Background blur and TURN",

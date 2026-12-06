@@ -3200,6 +3200,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [muteOpen, setMuteOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleCustom, setScheduleCustom] = useState("");
+  const [callScheduleOpen, setCallScheduleOpen] = useState(false);
+  const [callScheduleCustom, setCallScheduleCustom] = useState("");
+  const [callScheduleType, setCallScheduleType] = useState("video");
   const [scheduleListOpen, setScheduleListOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -3623,6 +3626,20 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     }
   };
 
+  const scheduleCall = (when, type) => {
+    if (!thread?.partner?.id) return;
+    const entry = {
+      id: `call-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      partner: thread.partner,
+      type,
+      scheduledAt: when.toISOString(),
+    };
+    writeScheduledCalls([...readScheduledCalls(), entry]);
+    setCallScheduleOpen(false);
+    setCallScheduleCustom("");
+    toast(`Call scheduled for ${when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+  };
+
   const cancelScheduled = async (id) => {
     setThread((t) => (t ? { ...t, scheduled: (t.scheduled ?? []).filter((item) => item.id !== id) } : t));
     try {
@@ -3743,6 +3760,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             </div>
           </div>
           <div className="ml-auto flex items-center gap-1">
+            <button onClick={() => setCallScheduleOpen(true)} aria-label="Schedule call" className="icon-button">
+              <Calendar size={17} style={{ color: "var(--text-primary)" }} />
+            </button>
             <button onClick={() => { setThreadSearchOpen((open) => !open); setThreadSearch(""); }} aria-label="Search this chat" className="icon-button">
               <Search size={17} style={{ color: threadSearchOpen ? "var(--glint-1)" : "var(--text-primary)" }} />
             </button>
@@ -4055,6 +4075,51 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <Trash2 size={15} style={{ color: "var(--danger)" }} />
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {callScheduleOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setCallScheduleOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Schedule a call</p>
+                <button onClick={() => setCallScheduleOpen(false)} aria-label="Close call schedule" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>A reminder appears on this device when it’s time to call.</p>
+              <div className="flex gap-1.5 mb-3">
+                {[["video", "Video"], ["audio", "Audio"]].map(([id, label]) => (
+                  <button key={id} onClick={() => setCallScheduleType(id)} aria-pressed={callScheduleType === id} className={`chip flex-1 !text-[12px] ${callScheduleType === id ? "chip--solid" : ""}`}>{label}</button>
+                ))}
+              </div>
+              {[
+                ["In 1 hour", new Date(Date.now() + 3600 * 1000)],
+                ["In 8 hours", new Date(Date.now() + 8 * 3600 * 1000)],
+                ["Tomorrow at 9", (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; })()],
+              ].map(([label, when]) => (
+                <button key={label} onClick={() => scheduleCall(when, callScheduleType)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{label}</span>
+                  <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                </button>
+              ))}
+              <div className="flex items-center gap-2 mt-1">
+                <input
+                  type="datetime-local"
+                  value={callScheduleCustom}
+                  onChange={(e) => setCallScheduleCustom(e.target.value)}
+                  aria-label="Custom call time"
+                  className="flex-1 rounded-full px-3 py-2.5 font-body text-[12px] outline-none"
+                  style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+                />
+                <button
+                  onClick={() => { const when = new Date(callScheduleCustom); if (!Number.isNaN(when.getTime())) scheduleCall(when, callScheduleType); }}
+                  disabled={!callScheduleCustom}
+                  className="rounded-full px-4 py-2.5 font-display text-[12px] font-bold press"
+                  style={{ background: callScheduleCustom ? "var(--gradient)" : "var(--surface-2)", color: callScheduleCustom ? "var(--void)" : "var(--text-muted)" }}
+                >
+                  Schedule
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -4542,6 +4607,14 @@ const NOTIFICATION_META = {
   MENTIONED_IN_COMMENT: { icon: AtSign, color: "var(--glint-1)", text: (a) => `${a.displayName} mentioned you in a comment` },
   LIKED_COMMENT: { icon: Heart, color: "var(--glint-1)", text: (a) => `${a.displayName} liked your comment` },
 };
+
+const SCHEDULED_CALLS_KEY = "sprkl.scheduledCalls";
+function readScheduledCalls() {
+  try { return JSON.parse(localStorage.getItem(SCHEDULED_CALLS_KEY) || "[]"); } catch { return []; }
+}
+function writeScheduledCalls(list) {
+  try { localStorage.setItem(SCHEDULED_CALLS_KEY, JSON.stringify(list)); } catch { /* storage full/blocked */ }
+}
 
 const RTC_ICE_SERVERS = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -7135,7 +7208,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   );
 }
 
-function CallSheet({ session, onClose }) {
+function CallSheet({ session, onClose, onAddParticipant }) {
   const { callId, partner, type, incoming, offer } = session;
   const [status, setStatus] = useState(incoming ? "ringing" : "calling");
   const [error, setError] = useState(null);
@@ -7151,8 +7224,13 @@ function CallSheet({ session, onClose }) {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordSheetOpen, setRecordSheetOpen] = useState(false);
   const [partnerRecording, setPartnerRecording] = useState(false);
-  const [blurOn, setBlurOn] = useState(false);
+  const [effectMode, setEffectMode] = useState("none");
+  const [lowLight, setLowLight] = useState(false);
+  const [effectSheetOpen, setEffectSheetOpen] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [voiceIsolation, setVoiceIsolation] = useState(false);
   const screenStreamRef = useRef(null);
+  const voiceRef = useRef(null);
   const effectRef = useRef(null);
   const recordingRef = useRef(null);
   const recordTimerRef = useRef(null);
@@ -7206,6 +7284,10 @@ function CallSheet({ session, onClose }) {
       playCallEndSound();
     }
     if (notify) dm.signal({ kind: "call-end", to: partner.id, callId });
+    if (voiceRef.current) {
+      try { voiceRef.current.ctx?.close(); } catch { /* noop */ }
+      voiceRef.current = null;
+    }
     const fx = effectRef.current;
     if (fx) {
       effectRef.current = null;
@@ -7531,30 +7613,37 @@ function CallSheet({ session, onClose }) {
       }
       oldTrack?.stop();
       setFacing(next);
+      setTorchOn(false);
     } catch {
       toast("Couldn’t switch cameras", { tone: "error" });
     }
   };
 
-  const stopVideoEffect = () => {
+  const stopVideoEffect = (reset = true) => {
     const fx = effectRef.current;
-    if (!fx) return;
-    effectRef.current = null;
-    try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
-    fx.stream?.getTracks().forEach((track) => track.stop());
-    if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
-    const cameraTrack = localStreamRef.current?.getVideoTracks?.()[0];
-    const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
-    if (sender && cameraTrack) sender.replaceTrack(cameraTrack).catch(() => {});
-    if (localVideoRef.current && localStreamRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current;
-      localVideoRef.current.play?.().catch(() => {});
+    if (fx) {
+      effectRef.current = null;
+      try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
+      fx.stream?.getTracks().forEach((track) => track.stop());
+      if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
+      const cameraTrack = localStreamRef.current?.getVideoTracks?.()[0];
+      const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
+      if (sender && cameraTrack) sender.replaceTrack(cameraTrack).catch(() => {});
+      if (localVideoRef.current && localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        localVideoRef.current.play?.().catch(() => {});
+      }
     }
-    setBlurOn(false);
+    if (reset) {
+      setEffectMode("none");
+      setLowLight(false);
+    }
   };
 
-  const startVideoEffect = () => {
-    if (type !== "video" || !localStreamRef.current || effectRef.current) return;
+  const applyVideoEffect = (mode, low) => {
+    if (type !== "video" || !localStreamRef.current) return;
+    if (mode === "none" && !low) { stopVideoEffect(true); return; }
+    stopVideoEffect(false);
     try {
       const video = document.createElement("video");
       video.srcObject = localStreamRef.current;
@@ -7568,6 +7657,7 @@ function CallSheet({ session, onClose }) {
       canvas.width = 720;
       canvas.height = 1280;
       const ctx = canvas.getContext("2d");
+      const grade = low ? "brightness(1.32) contrast(1.08)" : "";
       const drawCover = (x, y, w, h) => {
         if (!video.videoWidth || !video.videoHeight) return;
         const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
@@ -7580,15 +7670,38 @@ function CallSheet({ session, onClose }) {
         ctx.filter = "none";
         ctx.fillStyle = "#050807";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.filter = "blur(14px)";
-        drawCover(0, 0, canvas.width, canvas.height);
-        ctx.filter = "none";
-        ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(canvas.width / 2, canvas.height * 0.42, canvas.width * 0.38, canvas.height * 0.42, 0, 0, Math.PI * 2);
-        ctx.clip();
-        drawCover(0, 0, canvas.width, canvas.height);
-        ctx.restore();
+        if (mode === "blur") {
+          ctx.filter = `blur(14px) ${grade}`.trim();
+          drawCover(0, 0, canvas.width, canvas.height);
+          ctx.filter = "none";
+        } else if (mode === "aurora" || mode === "night") {
+          const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+          if (mode === "aurora") {
+            gradient.addColorStop(0, "#163c33");
+            gradient.addColorStop(0.5, "#0d2a24");
+            gradient.addColorStop(1, "#050807");
+          } else {
+            gradient.addColorStop(0, "#0a1630");
+            gradient.addColorStop(0.55, "#111b2e");
+            gradient.addColorStop(1, "#050807");
+          }
+          ctx.fillStyle = gradient;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        } else {
+          ctx.filter = grade || "none";
+          drawCover(0, 0, canvas.width, canvas.height);
+          ctx.filter = "none";
+        }
+        if (mode === "blur" || mode === "aurora" || mode === "night") {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(canvas.width / 2, canvas.height * 0.42, canvas.width * 0.38, canvas.height * 0.42, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.filter = grade || "none";
+          drawCover(0, 0, canvas.width, canvas.height);
+          ctx.filter = "none";
+          ctx.restore();
+        }
         raf = requestAnimationFrame(draw);
       };
       draw();
@@ -7602,15 +7715,59 @@ function CallSheet({ session, onClose }) {
         localVideoRef.current.play?.().catch(() => {});
       }
       effectRef.current = { raf, stream, video };
-      setBlurOn(true);
+      setEffectMode(mode);
+      setLowLight(low);
     } catch {
-      toast("Couldn’t start background blur", { tone: "error" });
+      toast("Couldn’t start that effect", { tone: "error" });
     }
   };
 
-  const toggleVideoEffect = () => {
-    if (blurOn) stopVideoEffect();
-    else startVideoEffect();
+  const toggleVoiceIsolation = async () => {
+    if (voiceRef.current) {
+      const cameraAudio = localStreamRef.current?.getAudioTracks?.()[0];
+      const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "audio");
+      if (sender && cameraAudio) await sender.replaceTrack(cameraAudio).catch(() => {});
+      try { voiceRef.current.ctx?.close(); } catch { /* noop */ }
+      voiceRef.current = null;
+      setVoiceIsolation(false);
+      return;
+    }
+    try {
+      const sourceTrack = localStreamRef.current?.getAudioTracks?.()[0];
+      if (!sourceTrack) return;
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtor();
+      const source = ctx.createMediaStreamSource(new MediaStream([sourceTrack]));
+      const highpass = ctx.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.frequency.value = 110;
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -45;
+      compressor.knee.value = 20;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.25;
+      const dest = ctx.createMediaStreamDestination();
+      source.connect(highpass).connect(compressor).connect(dest);
+      const processed = dest.stream.getAudioTracks()[0];
+      const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "audio");
+      if (sender) await sender.replaceTrack(processed).catch(() => {});
+      voiceRef.current = { ctx, dest };
+      setVoiceIsolation(true);
+    } catch {
+      toast("Couldn’t turn on voice isolation", { tone: "error" });
+    }
+  };
+
+  const toggleTorch = async () => {
+    const track = localStreamRef.current?.getVideoTracks?.()[0];
+    if (!track?.applyConstraints) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torchOn }] });
+      setTorchOn((value) => !value);
+    } catch {
+      toast("Torch isn’t available on this camera", { tone: "error" });
+    }
   };
 
   const stopScreenShare = async () => {
@@ -7850,13 +8007,13 @@ function CallSheet({ session, onClose }) {
         )}
         {!minimized && status === "active" && type === "video" && (
           <button
-            onClick={toggleVideoEffect}
-            aria-label={blurOn ? "Turn off background blur" : "Blur background"}
+            onClick={() => setEffectSheetOpen(true)}
+            aria-label="Call effects"
             className="absolute top-[86px] left-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full press"
-            style={{ background: blurOn ? "var(--glint-1)" : "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)", color: blurOn ? "var(--void)" : "#fff" }}
+            style={{ background: effectMode !== "none" || lowLight ? "var(--glint-1)" : "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)", color: effectMode !== "none" || lowLight ? "var(--void)" : "#fff" }}
           >
             <Sparkles size={12} />
-            <span className="font-body text-[10px] font-bold">{blurOn ? "Blur on" : "Blur"}</span>
+            <span className="font-body text-[10px] font-bold">{effectMode !== "none" || lowLight ? "Effects on" : "Effects"}</span>
           </button>
         )}
 
@@ -7973,6 +8130,65 @@ function CallSheet({ session, onClose }) {
         {(status === "ended" || status === "declined" || status === "error") && !minimized && (
           <div className="absolute inset-x-0 bottom-10 flex items-center justify-center">
             <button onClick={() => cleanup(false)} className="chip chip--solid px-6 h-12">Close</button>
+          </div>
+        )}
+
+        {effectSheetOpen && (
+          <div className="absolute inset-0 z-30 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setEffectSheetOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-3">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Call effects</p>
+                <button onClick={() => setEffectSheetOpen(false)} aria-label="Close call effects" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Background</p>
+              <div className="grid grid-cols-4 gap-1.5 mb-4">
+                {[["none", "Off"], ["blur", "Blur"], ["aurora", "Aurora"], ["night", "Night"]].map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => applyVideoEffect(id, lowLight)}
+                    aria-pressed={effectMode === id}
+                    className="rounded-full py-2 font-display text-[11px] font-bold press"
+                    style={{ background: effectMode === id ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--void)", color: effectMode === id ? "var(--void)" : "var(--text-primary)", border: "1px solid var(--hairline)" }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => applyVideoEffect(effectMode, !lowLight)}
+                aria-pressed={lowLight}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
+                style={{ background: "var(--void)", border: lowLight ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}
+              >
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Low-light boost</span>
+                <span className="font-body text-[11px] font-bold" style={{ color: lowLight ? "var(--glint-1)" : "var(--text-muted)" }}>{lowLight ? "On" : "Off"}</span>
+              </button>
+              <button
+                onClick={toggleVoiceIsolation}
+                aria-pressed={voiceIsolation}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
+                style={{ background: "var(--void)", border: voiceIsolation ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}
+              >
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Voice isolation</span>
+                <span className="font-body text-[11px] font-bold" style={{ color: voiceIsolation ? "var(--glint-1)" : "var(--text-muted)" }}>{voiceIsolation ? "On" : "Off"}</span>
+              </button>
+              {facing === "environment" && (
+                <button
+                  onClick={toggleTorch}
+                  aria-pressed={torchOn}
+                  className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
+                  style={{ background: "var(--void)", border: torchOn ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}
+                >
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Torch</span>
+                  <span className="font-body text-[11px] font-bold" style={{ color: torchOn ? "var(--glint-1)" : "var(--text-muted)" }}>{torchOn ? "On" : "Off"}</span>
+                </button>
+              )}
+              <button onClick={() => { setEffectSheetOpen(false); onAddParticipant?.(); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Add someone to this call</span>
+                <UserPlus size={15} style={{ color: "var(--glint-1)" }} />
+              </button>
+              <button onClick={() => setEffectSheetOpen(false)} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Done</button>
+            </div>
           </div>
         )}
 
@@ -19408,6 +19624,24 @@ export default function GlintPrototype() {
       .catch(() => {});
   }, []);
 
+  // Local scheduled-call reminders. They survive reloads on this device and
+  // surface a Call now banner when they come due.
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    const check = () => {
+      const now = Date.now();
+      const list = readScheduledCalls();
+      const due = list.find((entry) => new Date(entry.scheduledAt).getTime() <= now);
+      if (due) {
+        writeScheduledCalls(list.filter((entry) => entry.id !== due.id));
+        setDueCall(due);
+      }
+    };
+    check();
+    const timer = setInterval(check, 20000);
+    return () => clearInterval(timer);
+  }, [currentUser?.id]);
+
   // A broken avatar or media URL should reveal the gradient/icon fallback
   // behind it, never a browser broken-image glyph. This catches every image in
   // the app, including lists added later.
@@ -19469,6 +19703,9 @@ export default function GlintPrototype() {
   const [dmInitialPartner, setDmInitialPartner] = useState(null); // userId to open DM thread pointed at | null
   const [callSession, setCallSession] = useState(null); // active/incoming WebRTC call | null
   const [waitingCall, setWaitingCall] = useState(null); // second incoming call while already on one
+  const [dueCall, setDueCall] = useState(null); // local scheduled-call reminder that is due
+  const [addToCall, setAddToCall] = useState(null); // 1:1 partner to expand into a group call
+  const [addCallTargets, setAddCallTargets] = useState([]);
   const [groupCallSession, setGroupCallSession] = useState(null); // active/incoming mesh group call | null
 
   // Real liquid-glass refraction on the bottom dock (Chromium) with frosted
@@ -19769,6 +20006,35 @@ export default function GlintPrototype() {
     dm.on("group-call-incoming", onGroupCall);
     return () => dm.off("group-call-incoming", onGroupCall);
   }, []);
+
+  const openAddToCall = async (partner) => {
+    if (!partner) return;
+    setAddToCall(partner);
+    try {
+      const rows = await api.getFollowing(currentUser.id);
+      setAddCallTargets((Array.isArray(rows) ? rows : []).filter((user) => user.id !== currentUser.id && user.id !== partner.id));
+    } catch {
+      toast("Couldn’t load your contacts", { tone: "error" });
+    }
+  };
+
+  const addParticipant = async (target) => {
+    if (!target?.id || !addToCall?.id || !callSession) return;
+    try {
+      const group = await api.createGroup({
+        name: `Call with @${currentUser.username}`,
+        memberIds: [addToCall.id, target.id],
+      });
+      dm.signal({ kind: "call-end", to: callSession.partner.id, callId: callSession.callId });
+      setCallSession(null);
+      setWaitingCall(null);
+      setAddToCall(null);
+      setAddCallTargets([]);
+      handleStartGroupCall(group, callSession.type === "audio" ? "audio" : "video");
+    } catch (err) {
+      toast(err.message || "Couldn’t add that person", { tone: "error" });
+    }
+  };
 
   const acceptWaitingCall = () => {
     const waiting = waitingCall;
@@ -20838,7 +21104,46 @@ export default function GlintPrototype() {
                     />
                   )}
                   {callSession && (
-                    <CallSheet session={callSession} onClose={() => { setCallSession(null); setWaitingCall(null); }} />
+                    <CallSheet session={callSession} onClose={() => { setCallSession(null); setWaitingCall(null); }} onAddParticipant={() => openAddToCall(callSession.partner)} />
+                  )}
+                  {dueCall && (
+                    <div className="fixed top-3 inset-x-3 z-[94] rounded-2xl p-3 flex items-center gap-3" style={{ background: "var(--surface)", border: "1px solid var(--glint-1)", boxShadow: "0 16px 40px rgba(0,0,0,0.45)" }}>
+                      <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(dueCall.partner.id)[0]}, ${gradientFor(dueCall.partner.id)[1]})` }}>
+                        {avatarSrc(dueCall.partner.avatarUrl) && <img src={avatarSrc(dueCall.partner.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--glint-1)" }}>Scheduled call</p>
+                        <p className="font-display text-[13px] font-bold truncate" style={{ color: "var(--text-primary)" }}>@{dueCall.partner.username}</p>
+                      </div>
+                      <button onClick={() => setDueCall(null)} className="rounded-full px-3 py-1.5 font-body text-[11px] font-semibold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Dismiss</button>
+                      <button onClick={() => { const call = dueCall; setDueCall(null); handleStartCall(call.partner, call.type); }} className="rounded-full px-3 py-1.5 font-display text-[11px] font-bold press" style={{ background: "var(--gradient)", color: "var(--void)" }}>Call now</button>
+                    </div>
+                  )}
+                  {addToCall && (
+                    <div className="fixed inset-0 z-[96] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setAddToCall(null)}>
+                      <div className="rounded-t-3xl p-5 max-h-[70%] flex flex-col" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Add to call</p>
+                          <button onClick={() => setAddToCall(null)} aria-label="Close add to call" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+                        </div>
+                        <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>This starts a group call with @{addToCall.username} and the person you pick.</p>
+                        <div className="overflow-y-scroll flex-1 min-h-0" style={{ scrollbarWidth: "none" }}>
+                          {addCallTargets.map((user) => (
+                            <button key={user.id} onClick={() => addParticipant(user)} aria-label={`Add @${user.username} to call`} className="w-full flex items-center gap-3 px-1 py-2.5 press">
+                              <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(user.id)[0]}, ${gradientFor(user.id)[1]})` }}>
+                                {avatarSrc(user.avatarUrl) && <img src={avatarSrc(user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                              </div>
+                              <div className="min-w-0 flex-1 text-left">
+                                <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{user.displayName || user.username}</p>
+                                <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>@{user.username}</p>
+                              </div>
+                              <UserPlus size={15} style={{ color: "var(--glint-1)" }} />
+                            </button>
+                          ))}
+                          {addCallTargets.length === 0 && <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>Follow someone first, then add them here.</p>}
+                        </div>
+                      </div>
+                    </div>
                   )}
                   {waitingCall && (
                     <div className="fixed top-3 inset-x-3 z-[95] rounded-2xl p-3 flex items-center gap-3" style={{ background: "var(--surface)", border: "1px solid var(--glint-1)", boxShadow: "0 16px 40px rgba(0,0,0,0.45)" }}>
