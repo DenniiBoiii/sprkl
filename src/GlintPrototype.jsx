@@ -1,6 +1,7 @@
 import { Fragment, useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
+import { Keyboard } from "@capacitor/keyboard";
 import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
@@ -3039,7 +3040,10 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
                 >
                   {deleted ? "Message deleted" : (
                     <>
-                      {m.mediaKey && m.mediaType === "FILE" && (
+                      {m.mediaKey && m.mediaType === "FILE" && m.fileMime?.startsWith("video/") && (
+                        <video src={api.mediaUrl(m.mediaKey)} controls playsInline className="rounded-xl mb-1.5" style={{ maxWidth: 220 }} />
+                      )}
+                      {m.mediaKey && m.mediaType === "FILE" && !m.fileMime?.startsWith("video/") && (
                         <a href={api.mediaUrl(m.mediaKey)} download={m.fileName || "file"} className="mb-1.5 flex items-center gap-2 rounded-xl px-2 py-2" style={{ background: "rgba(0,0,0,0.12)", color: "inherit" }}>
                           <Paperclip size={15} />
                           <span className="min-w-0">
@@ -4013,7 +4017,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   >
                     {deleted ? "Message deleted" : (
                       <>
-                        {m.mediaKey && m.mediaType === "FILE" && (
+                        {m.mediaKey && m.mediaType === "FILE" && m.fileMime?.startsWith("video/") && (
+                          <video src={api.mediaUrl(m.mediaKey)} controls playsInline className="rounded-xl mb-1.5" style={{ maxWidth: 220 }} />
+                        )}
+                        {m.mediaKey && m.mediaType === "FILE" && !m.fileMime?.startsWith("video/") && (
                           <a href={api.mediaUrl(m.mediaKey)} download={m.fileName || "file"} className="mb-1.5 flex items-center gap-2 rounded-xl px-2 py-2" style={{ background: "rgba(0,0,0,0.12)", color: "inherit" }}>
                             <Paperclip size={15} />
                             <span className="min-w-0">
@@ -4847,7 +4854,7 @@ const RTC_ICE_SERVERS = [
 ]
 
 function GroupCallSheet({ session, currentUser, onClose }) {
-  const { callId, group, type, incoming, fromUser, host } = session;
+  const { callId, group, type, incoming, fromUser, host, handoffTargetId } = session;
   const [status, setStatus] = useState(incoming ? "ringing" : "connecting");
   const [error, setError] = useState(null);
   const [muted, setMuted] = useState(false);
@@ -4868,6 +4875,11 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const membersRef = useRef({});
   const [members, setMembers] = useState({});
   const [peers, setPeers] = useState({});
+  const [isHost, setIsHost] = useState(Boolean(host));
+  const transferLeaveRef = useRef(false);
+  const handoffTimerRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   const localVideoRef = useRef(null);
   const localStreamRef = useRef(null);
   const pcsRef = useRef(new Map());
@@ -4997,7 +5009,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       endSoundPlayedRef.current = true;
       playCallEndSound();
     }
-    if (notify) dm.signal({ kind: host ? "group-call-end" : "group-call-leave", callId });
+    if (notify) dm.signal({ kind: transferLeaveRef.current ? "group-call-leave" : (isHost ? "group-call-end" : "group-call-leave"), callId });
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current = null;
     analysersRef.current.clear();
@@ -5007,8 +5019,8 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     localStreamRef.current = null;
     for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
     pcsRef.current.clear();
-    onClose?.();
-  }, [callId, host, onClose]);
+    onCloseRef.current?.();
+  }, [callId, isHost]);
 
   const createPeer = useCallback((peerId) => {
     const existing = pcsRef.current.get(peerId);
@@ -5102,6 +5114,17 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       if (msg.fromUser) setMembers((prev) => ({ ...prev, [msg.fromUser.id]: msg.fromUser }));
       setStatus("active");
       try { await offerTo(msg.userId); } catch { setError("Couldn’t connect a participant"); }
+      // Warm transfer: once the person taking the call is in the mesh, give
+      // the peer connections a moment to settle, then leave. The server hands
+      // host to the next participant so the other two stay connected.
+      if (handoffTargetId && msg.userId === handoffTargetId && !handoffTimerRef.current) {
+        handoffTimerRef.current = setTimeout(() => {
+          handoffTimerRef.current = null;
+          transferLeaveRef.current = true;
+          toast("Call transferred — you left the call");
+          cleanup(true);
+        }, 5000);
+      }
     };
     const onWelcome = (msg) => {
       if (msg.callId !== callId) return;
@@ -5164,7 +5187,13 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       localStreamRef.current = null;
       for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
       pcsRef.current.clear();
-      onClose?.();
+      onCloseRef.current?.();
+    };
+    const onHost = (msg) => {
+      if (msg.callId !== callId) return;
+      const mine = msg.userId === currentUser.id;
+      setIsHost(mine);
+      if (mine) toast("You’re hosting this call now");
     };
     dm.on("group-call-started", onStarted);
     dm.on("group-call-raise", onRaise);
@@ -5177,6 +5206,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     dm.on("group-call-ice", onIce);
     dm.on("group-call-left", onLeft);
     dm.on("group-call-ended", onEnded);
+    dm.on("group-call-host", onHost);
     return () => {
       dm.off("group-call-started", onStarted);
       dm.off("group-call-raise", onRaise);
@@ -5190,8 +5220,10 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       dm.off("group-call-ice", onIce);
       dm.off("group-call-left", onLeft);
       dm.off("group-call-ended", onEnded);
+      dm.off("group-call-host", onHost);
+      if (handoffTimerRef.current) { clearTimeout(handoffTimerRef.current); handoffTimerRef.current = null; }
     };
-  }, [callId, currentUser.id, createPeer, offerTo, onClose]);
+  }, [callId, currentUser.id, createPeer, offerTo]);
 
   const accept = async () => {
     try {
@@ -5278,7 +5310,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   };
 
   const muteAll = () => {
-    if (!host) return;
+    if (!isHost) return;
     dm.signal({ kind: "group-call-mute-all", callId });
     toast("Everyone else was muted");
   };
@@ -5398,7 +5430,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
             {peerEntries.length + 1} in call{status === "calling" ? " · waiting for others" : ""}
           </p>
         </div>
-        {host && peerEntries.length > 0 && (
+        {isHost && peerEntries.length > 0 && (
           <button onClick={muteAll} aria-label="Mute everyone else" className="rounded-full px-2.5 py-1 font-body text-[10px] font-semibold press" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }}>
             Mute all
           </button>
@@ -7502,7 +7534,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   );
 }
 
-function CallSheet({ session, onClose, onAddParticipant }) {
+function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   const { callId, partner, type, incoming, offer } = session;
   const [status, setStatus] = useState(incoming ? "ringing" : "calling");
   const [error, setError] = useState(null);
@@ -7523,6 +7555,16 @@ function CallSheet({ session, onClose, onAddParticipant }) {
   const [effectSheetOpen, setEffectSheetOpen] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [voiceIsolation, setVoiceIsolation] = useState(false);
+  const [voicemailOpen, setVoicemailOpen] = useState(false);
+  const startedOutgoingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  const [voicemailSeconds, setVoicemailSeconds] = useState(0);
+  const [voicemailBusy, setVoicemailBusy] = useState(false);
+  const voicemailVideoRef = useRef(null);
+  const voicemailRef = useRef(null);
+  const voicemailTimerRef = useRef(null);
+  const voicemailStopRef = useRef(null);
   const screenStreamRef = useRef(null);
   const voiceRef = useRef(null);
   const effectRef = useRef(null);
@@ -7582,6 +7624,13 @@ function CallSheet({ session, onClose, onAddParticipant }) {
       try { voiceRef.current.ctx?.close(); } catch { /* noop */ }
       voiceRef.current = null;
     }
+    const voicemail = voicemailRef.current;
+    if (voicemail) {
+      voicemailRef.current = null;
+      try { voicemail.recorder.stop(); } catch { /* noop */ }
+      voicemail.stream?.getTracks().forEach((track) => track.stop());
+      if (voicemailTimerRef.current) { clearInterval(voicemailTimerRef.current); voicemailTimerRef.current = null; }
+    }
     const fx = effectRef.current;
     if (fx) {
       effectRef.current = null;
@@ -7606,8 +7655,8 @@ function CallSheet({ session, onClose, onAddParticipant }) {
     try { pcRef.current?.close(); } catch { /* already closed */ }
     pcRef.current = null;
     pendingIceRef.current = [];
-    onClose?.();
-  }, [callId, partner.id, onClose]);
+    onCloseRef.current?.();
+  }, [callId, partner.id]);
 
   useEffect(() => {
     const onAnswer = async (msg) => {
@@ -7749,6 +7798,8 @@ function CallSheet({ session, onClose, onAddParticipant }) {
   };
 
   const startOutgoing = async () => {
+    if (startedOutgoingRef.current) return;
+    startedOutgoingRef.current = true;
     hapticSelect();
     try {
       setStatus("calling");
@@ -8211,6 +8262,75 @@ function CallSheet({ session, onClose, onAddParticipant }) {
     }
   };
 
+  const stopVoicemail = (send) => {
+    const session = voicemailRef.current;
+    if (!session) { setVoicemailOpen(false); return; }
+    voicemailRef.current = null;
+    if (voicemailTimerRef.current) { clearInterval(voicemailTimerRef.current); voicemailTimerRef.current = null; }
+    setVoicemailOpen(false);
+    setVoicemailSeconds(0);
+    session.recorder.onstop = async () => {
+      session.stream.getTracks().forEach((track) => track.stop());
+      if (!send) return;
+      setVoicemailBusy(true);
+      try {
+        const blob = new Blob(session.chunks, { type: session.mime.split(";")[0] });
+        const file = new File([blob], "video-message.webm", { type: blob.type });
+        const uploaded = await api.uploadFile(file);
+        const key = uploaded.fileKey;
+        if (!key) throw new Error("The upload didn’t return a video");
+        const tempId = `voicemail-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        dm.send(partner.id, "Video message", tempId, {
+          mediaKey: key,
+          mediaType: "FILE",
+          fileName: "Video message.webm",
+          fileSize: uploaded.size ?? blob.size,
+          fileMime: "video/webm",
+        });
+        toast("Video message sent");
+      } catch (err) {
+        toast(err.message || "Couldn’t send that video message", { tone: "error" });
+      } finally {
+        setVoicemailBusy(false);
+        dm.signal({ kind: "call-reject", to: partner.id, callId });
+        cleanup(false);
+      }
+    };
+    try { if (session.recorder.state !== "inactive") session.recorder.stop(); } catch { /* noop */ }
+  };
+  voicemailStopRef.current = stopVoicemail;
+
+  const startVoicemail = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: facing } });
+      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+        ? "video/webm;codecs=vp9,opus"
+        : (MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "video/mp4");
+      const recorder = new MediaRecorder(stream, { mimeType: mime });
+      const chunks = [];
+      recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+      voicemailRef.current = { recorder, stream, chunks, mime };
+      recorder.start(250);
+      setVoicemailOpen(true);
+      setVoicemailSeconds(0);
+      stopRingtoneSound();
+      voicemailTimerRef.current = setInterval(() => setVoicemailSeconds((value) => value + 1), 1000);
+      setTimeout(() => { if (voicemailRef.current) voicemailStopRef.current?.(true); }, 15_000);
+    } catch (err) {
+      toast(err?.message || "Couldn’t start a video message", { tone: "error" });
+    }
+  };
+
+  useEffect(() => {
+    if (!voicemailOpen) return;
+    const video = voicemailVideoRef.current;
+    const stream = voicemailRef.current?.stream;
+    if (video && stream) {
+      video.srcObject = stream;
+      video.play?.().catch(() => {});
+    }
+  }, [voicemailOpen]);
+
   const rejectIncoming = () => {
     dm.signal({ kind: "call-reject", to: partner.id, callId });
     cleanup(false);
@@ -8362,6 +8482,14 @@ function CallSheet({ session, onClose, onAddParticipant }) {
               >
                 Reply with message
               </button>
+              <button
+                onClick={startVoicemail}
+                aria-label="Record a video message"
+                className="px-4 py-2 rounded-full font-body text-[12px] font-semibold flex items-center gap-1.5"
+                style={{ background: "rgba(255,255,255,0.12)", color: "#fff" }}
+              >
+                <Video size={14} /> Video message
+              </button>
             </div>
           </>
         )}
@@ -8481,7 +8609,32 @@ function CallSheet({ session, onClose, onAddParticipant }) {
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Add someone to this call</span>
                 <UserPlus size={15} style={{ color: "var(--glint-1)" }} />
               </button>
+              {status === "active" && (
+                <button onClick={() => { setEffectSheetOpen(false); onTransfer?.(); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Transfer this call</span>
+                  <PhoneOutgoing size={15} style={{ color: "var(--glint-1)" }} />
+                </button>
+              )}
               <button onClick={() => setEffectSheetOpen(false)} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Done</button>
+            </div>
+          </div>
+        )}
+
+        {voicemailOpen && (
+          <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "#050807" }}>
+            <video ref={voicemailVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+            <div className="absolute inset-0" style={{ background: "linear-gradient(0deg, rgba(5,8,7,0.78), transparent 35%, rgba(5,8,7,0.25))" }} />
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(5,8,7,0.72)", border: "1px solid var(--danger)" }}>
+              <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
+              <span className="font-body text-[12px] font-bold text-white">Video message · {Math.floor(voicemailSeconds / 60)}:{String(voicemailSeconds % 60).padStart(2, "0")}</span>
+            </div>
+            <div className="absolute inset-x-0 bottom-8 flex flex-col items-center gap-3 px-6">
+              <p className="font-body text-[11px] text-center" style={{ color: "rgba(255,255,255,0.72)" }}>Up to 15 seconds. Sending declines the call.</p>
+              <div className="flex items-center gap-3">
+                <button onClick={() => stopVoicemail(false)} className="rounded-full px-5 py-3 font-display text-[13px] font-bold press" style={{ background: "rgba(255,255,255,0.14)", color: "#fff" }}>Cancel</button>
+                <button onClick={() => stopVoicemail(true)} disabled={voicemailBusy} className="rounded-full px-6 py-3 font-display text-[13px] font-bold press" style={{ background: "var(--gradient)", color: "var(--void)", opacity: voicemailBusy ? 0.6 : 1 }}>{voicemailBusy ? "Sending…" : "Send"}</button>
+                <button onClick={() => stopVoicemail(false)} aria-label="Stop video message" className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: "var(--danger)", color: "#fff" }}><PhoneOff size={19} /></button>
+              </div>
             </div>
           </div>
         )}
@@ -20042,6 +20195,8 @@ export default function GlintPrototype() {
   const [dueCall, setDueCall] = useState(null); // local scheduled-call reminder that is due
   const [addToCall, setAddToCall] = useState(null); // 1:1 partner to expand into a group call
   const [addCallTargets, setAddCallTargets] = useState([]);
+  const [transferCallTarget, setTransferCallTarget] = useState(null); // 1:1 partner whose call is being handed off
+  const [transferCallTargets, setTransferCallTargets] = useState([]);
   const [groupCallSession, setGroupCallSession] = useState(null); // active/incoming mesh group call | null
 
   // Real liquid-glass refraction on the bottom dock (Chromium) with frosted
@@ -20248,6 +20403,10 @@ export default function GlintPrototype() {
       if (!msg?.fromUser || !msg.callId) return;
       setCallSession((current) => {
         if (current) {
+          // A duplicate delivery of the same offer (reconnect, or two sockets
+          // briefly open while the DM link swaps) must not look like a second
+          // caller. Ignore it instead of rejecting the call as busy.
+          if (current.callId === msg.callId) return current;
           dm.signal({ kind: "call-reject", to: msg.from, callId: msg.callId, reason: "busy" });
           return current;
         }
@@ -20354,6 +20513,38 @@ export default function GlintPrototype() {
     }
   };
 
+  const openTransferCall = async (partner) => {
+    if (!partner) return;
+    setTransferCallTarget(partner);
+    try {
+      const rows = await api.getFollowing(currentUser.id);
+      setTransferCallTargets((Array.isArray(rows) ? rows : []).filter((user) => user.id !== currentUser.id && user.id !== partner.id));
+    } catch {
+      toast("Couldn’t load your contacts", { tone: "error" });
+    }
+  };
+
+  const transferCall = async (target) => {
+    if (!target?.id || !transferCallTarget?.id || !callSession) return;
+    try {
+      const partner = transferCallTarget;
+      const group = await api.createGroup({
+        name: `Transfer · @${partner.username} & @${target.username}`,
+        memberIds: [partner.id, target.id],
+      });
+      dm.signal({ kind: "call-end", to: partner.id, callId: callSession.callId });
+      const type = callSession.type;
+      setCallSession(null);
+      setWaitingCall(null);
+      setTransferCallTarget(null);
+      setTransferCallTargets([]);
+      handleStartGroupCall(group, type, { handoffTargetId: target.id });
+      toast(`Transferring to @${target.username}…`);
+    } catch (err) {
+      toast(err.message || "Couldn’t transfer that call", { tone: "error" });
+    }
+  };
+
   const addParticipant = async (target) => {
     if (!target?.id || !addToCall?.id || !callSession) return;
     try {
@@ -20403,12 +20594,19 @@ export default function GlintPrototype() {
     setCallSession({ callId, partner, type: type === "video" ? "video" : "audio", incoming: false });
   };
 
-  const handleStartGroupCall = (group, type) => {
+  const handleStartGroupCall = (group, type, options = {}) => {
     hapticSelect();
     const callId = typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : `group-call-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    setGroupCallSession({ callId, group, type: type === "video" ? "video" : "audio", incoming: false, host: true });
+    setGroupCallSession({
+      callId,
+      group,
+      type: type === "video" ? "video" : "audio",
+      incoming: false,
+      host: true,
+      handoffTargetId: options.handoffTargetId ?? null,
+    });
   };
 
   const handleLogout = () => {
@@ -21055,6 +21253,26 @@ export default function GlintPrototype() {
     return false;
   };
 
+  // iOS adds a white input accessory bar (previous/next/done) above the
+  // keyboard for every web input. It looks like a second toolbar on top of the
+  // app, so hide it. The keyboard itself is untouched.
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== "ios") return undefined;
+    Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => {});
+    // With the accessory bar gone there is no system Done button. Tapping any
+    // non-field part of the page closes the keyboard instead.
+    const dismissOnOutsideTap = (event) => {
+      const active = document.activeElement;
+      if (!active) return;
+      const isField = active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable;
+      if (!isField) return;
+      if (event.target === active || active.contains?.(event.target)) return;
+      active.blur();
+    };
+    document.addEventListener("pointerdown", dismissOnOutsideTap, { passive: true });
+    return () => document.removeEventListener("pointerdown", dismissOnOutsideTap);
+  }, []);
+
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined;
     let subscription = null;
@@ -21456,7 +21674,7 @@ export default function GlintPrototype() {
                     />
                   )}
                   {callSession && (
-                    <CallSheet session={callSession} onClose={() => { setCallSession(null); setWaitingCall(null); }} onAddParticipant={() => openAddToCall(callSession.partner)} />
+                    <CallSheet session={callSession} onClose={() => { setCallSession(null); setWaitingCall(null); }} onAddParticipant={() => openAddToCall(callSession.partner)} onTransfer={() => openTransferCall(callSession.partner)} />
                   )}
                   {dueCall && (
                     <div className="fixed top-3 inset-x-3 z-[94] rounded-2xl p-3 flex items-center gap-3" style={{ background: "var(--surface)", border: "1px solid var(--glint-1)", boxShadow: "0 16px 40px rgba(0,0,0,0.45)" }}>
@@ -21493,6 +21711,32 @@ export default function GlintPrototype() {
                             </button>
                           ))}
                           {addCallTargets.length === 0 && <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>Follow someone first, then add them here.</p>}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {transferCallTarget && (
+                    <div className="fixed inset-0 z-[96] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setTransferCallTarget(null)}>
+                      <div className="rounded-t-3xl p-5 max-h-[70%] flex flex-col" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Transfer call</p>
+                          <button onClick={() => setTransferCallTarget(null)} aria-label="Close transfer call" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+                        </div>
+                        <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>We’ll bring @{transferCallTarget.username} and the person you pick into one call, then leave once they connect.</p>
+                        <div className="overflow-y-scroll flex-1 min-h-0" style={{ scrollbarWidth: "none" }}>
+                          {transferCallTargets.map((user) => (
+                            <button key={user.id} onClick={() => transferCall(user)} aria-label={`Transfer call to @${user.username}`} className="w-full flex items-center gap-3 px-1 py-2.5 press">
+                              <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(user.id)[0]}, ${gradientFor(user.id)[1]})` }}>
+                                {avatarSrc(user.avatarUrl) && <img src={avatarSrc(user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                              </div>
+                              <div className="min-w-0 flex-1 text-left">
+                                <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{user.displayName || user.username}</p>
+                                <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>@{user.username}</p>
+                              </div>
+                              <PhoneOutgoing size={15} style={{ color: "var(--glint-1)" }} />
+                            </button>
+                          ))}
+                          {transferCallTargets.length === 0 && <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>Follow someone first, then transfer a call to them.</p>}
                         </div>
                       </div>
                     </div>

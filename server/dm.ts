@@ -581,11 +581,19 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof callId !== "string") return
         const call = groupCalls.get(callId)
         if (!call) return
-        if (msg.kind === "group-call-end" || call.hostId === userId) {
+        const remaining = [...call.participants].filter((id) => id !== userId)
+        // A host who leaves hands the room to the next participant instead of
+        // dropping everyone. That is what makes a warm transfer work: the
+        // caller adds the new person, leaves, and the other two stay connected.
+        if (msg.kind === "group-call-end" || (call.hostId === userId && remaining.length === 0)) {
           await finalizeGroupCall(prisma, callId, call.participants.size)
           groupCalls.delete(callId)
           broadcastGroupCall(call, groupCallPayload("group-call-ended", call, { by: userId }))
           return
+        }
+        if (call.hostId === userId) {
+          call.hostId = remaining[0]
+          broadcastGroupCall(call, groupCallPayload("group-call-host", call, { userId: call.hostId }), userId)
         }
         call.participants.delete(userId)
         await prisma.groupCall.updateMany({

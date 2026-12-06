@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.51",
+    date: "2026-12-07",
+    title: "Just the keyboard, and call transfer",
+    items: [
+      "iOS: the extra white bar above the keyboard (previous, next, check) is gone. The keyboard still works normally, and tapping outside a field closes it.",
+      "Calls: Transfer this call in Call effects. Pick someone, they join with the other person, and you leave once they connect — the call keeps going between them.",
+      "The call host passes to a remaining participant automatically when the host leaves.",
+      "A duplicate or reconnected call offer no longer rejects a live call as busy.",
+    ],
+  },
+  {
     version: "1.2.50",
     date: "2026-12-07",
     title: "Chat options: profile and block",
