@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.32",
+    date: "2026-12-06",
+    title: "Archive chats and active-speaker calls",
+    items: [
+      "Archive a chat from Chat settings. Archived chats move out of Chats and into an Archived list.",
+      "Restore an archived chat from the same settings sheet.",
+      "Group calls highlight the person who is talking.",
+    ],
+  },
+  {
     version: "1.2.31",
     date: "2026-12-06",
     title: "Pinned messages and chat mute",

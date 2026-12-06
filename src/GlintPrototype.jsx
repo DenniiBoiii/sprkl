@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -3088,6 +3088,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [selectedGroupMembers, setSelectedGroupMembers] = useState(() => new Set());
   const [conversationsError, setConversationsError] = useState(null);
   const [inboxMode, setInboxMode] = useState("chats");
+  const [archivedView, setArchivedView] = useState(false);
   const [calls, setCalls] = useState(null);
   const [callsError, setCallsError] = useState(null);
   const [requests, setRequests] = useState([]);
@@ -3096,6 +3097,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [requestBusy, setRequestBusy] = useState(null);
   const inboxSwipeRef = useRef(null);
   const scrollRef = useRef(null);
+  const archivedConversations = (conversations ?? []).filter((c) => c.archived);
+  const activeConversations = (conversations ?? []).filter((c) => !c.archived);
+  const shownConversations = archivedView ? archivedConversations : activeConversations;
 
   const refreshConversations = useCallback(() => {
     Promise.allSettled([api.getConversations(), api.getGroups(), api.getMessageRequests()])
@@ -3410,6 +3414,26 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       toast(mutedUntil ? `Muted for ${hours === 1 ? "1 hour" : hours === 8 ? "8 hours" : "1 week"}` : "Notifications back on");
     } catch (err) {
       toast(err.message || "Couldn’t change this chat’s notifications", { tone: "error" });
+    }
+  };
+
+  const archiveThread = async (archived) => {
+    if (!thread?.partner?.id) return;
+    setMuteOpen(false);
+    setThread((t) => (t ? { ...t, archived } : t));
+    try {
+      await api.setChatPreference(thread.partner.id, { archived });
+      toast(archived ? "Chat archived" : "Chat restored");
+      if (archived) {
+        setArchivedView(true);
+        setOpenUserId(null);
+        setThread(null);
+      } else {
+        setArchivedView(false);
+      }
+      refreshConversations();
+    } catch (err) {
+      toast(err.message || "Couldn’t archive this chat", { tone: "error" });
     }
   };
 
@@ -3742,7 +3766,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMuteOpen(false)}>
             <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-2">
-                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Mute @{partner.username}</p>
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Chat settings</p>
                 <button onClick={() => setMuteOpen(false)} aria-label="Close mute options" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
               <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Messages still arrive in the app. Push and email pause while muted.</p>
@@ -3752,9 +3776,13 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <BellOff size={15} style={{ color: "var(--text-muted)" }} />
                 </button>
               ))}
-              <button onClick={() => muteThread(0)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <button onClick={() => muteThread(0)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-3 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--glint-1)" }}>Turn notifications back on</span>
                 <Bell size={15} style={{ color: "var(--glint-1)" }} />
+              </button>
+              <button onClick={() => archiveThread(!thread.archived)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{thread.archived ? "Restore to chats" : "Archive chat"}</span>
+                <Archive size={15} style={{ color: "var(--text-muted)" }} />
               </button>
             </div>
           </div>
@@ -3941,44 +3969,62 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         }}
       >
         {inboxMode === "chats" ? (
-          conversationsError && conversations.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 px-8 text-center">
-              <AlertTriangle size={26} color="var(--text-muted)" />
-              <p className="font-body text-xs mt-3 leading-relaxed" style={{ color: "var(--text-muted)" }}>{conversationsError}</p>
-              <button onClick={refreshConversations} className="press font-display text-xs font-bold px-4 py-2 rounded-full mt-4" style={{ background: "var(--gradient)", color: "var(--void)" }}>Try again</button>
-            </div>
-          ) : conversations === null ? (
-            <p className="font-body text-xs text-center px-6 py-10" style={{ color: "var(--text-muted)" }}>Loading…</p>
-          ) : conversations.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 px-8">
-              <Send size={28} color="var(--text-muted)" />
-              <p className="font-body text-xs mt-3 text-center leading-relaxed" style={{ color: "var(--text-muted)" }}>No private messages yet. Tap + to start one. Group chats live in their own tab.</p>
-            </div>
-          ) : (
-            <div className="flex-1 overflow-y-scroll" style={{ scrollbarWidth: "none" }}>
-              {conversations.map((c) => (
-                <button key={c.partner.id} onClick={() => openThread(c.partner)} className="list-row">
-                  <div className="relative w-11 h-11 flex-shrink-0">
-                    <div className="w-11 h-11 rounded-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${gradientFor(c.partner.id)[0]}, ${gradientFor(c.partner.id)[1]})` }}>
-                      {avatarSrc(c.partner.avatarUrl) && <img src={avatarSrc(c.partner.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+          <div className="flex-1 min-h-0 flex flex-col">
+            {archivedView && (
+              <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+                <button onClick={() => setArchivedView(false)} aria-label="Back to chats" className="icon-button"><ArrowLeft size={18} style={{ color: "var(--text-primary)" }} /></button>
+                <p className="font-display text-[14px] font-bold flex-1" style={{ color: "var(--text-primary)" }}>Archived</p>
+                <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{archivedConversations.length}</span>
+              </div>
+            )}
+            {conversationsError && conversations.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 px-8 text-center">
+                <AlertTriangle size={26} color="var(--text-muted)" />
+                <p className="font-body text-xs mt-3 leading-relaxed" style={{ color: "var(--text-muted)" }}>{conversationsError}</p>
+                <button onClick={refreshConversations} className="press font-display text-xs font-bold px-4 py-2 rounded-full mt-4" style={{ background: "var(--gradient)", color: "var(--void)" }}>Try again</button>
+              </div>
+            ) : conversations === null ? (
+              <p className="font-body text-xs text-center px-6 py-10" style={{ color: "var(--text-muted)" }}>Loading…</p>
+            ) : shownConversations.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 px-8">
+                {archivedView ? <Archive size={28} color="var(--text-muted)" /> : <Send size={28} color="var(--text-muted)" />}
+                <p className="font-body text-xs mt-3 text-center leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                  {archivedView ? "No archived chats." : "No private messages yet. Tap + to start one. Group chats live in their own tab."}
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-scroll" style={{ scrollbarWidth: "none" }}>
+                {shownConversations.map((c) => (
+                  <button key={c.partner.id} onClick={() => openThread(c.partner)} className="list-row">
+                    <div className="relative w-11 h-11 flex-shrink-0">
+                      <div className="w-11 h-11 rounded-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${gradientFor(c.partner.id)[0]}, ${gradientFor(c.partner.id)[1]})` }}>
+                        {avatarSrc(c.partner.avatarUrl) && <img src={avatarSrc(c.partner.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                      </div>
+                      <PresenceDot online={c.partner.online} size={11} className="presence-dot--avatar" />
                     </div>
-                    <PresenceDot online={c.partner.online} size={11} className="presence-dot--avatar" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{c.partner.displayName || c.partner.username}</p>
-                    <p className="font-body text-[12px] truncate" style={{ color: c.unread > 0 ? "var(--text-primary)" : "var(--text-muted)", fontWeight: c.unread > 0 ? 600 : 400 }}>
-                      {c.lastMessage?.requested && c.lastMessage.fromMe ? "Request sent · " : c.lastMessage?.fromMe ? "You: " : ""}{c.lastMessage?.content || ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                    <span className="font-display text-[12px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>{c.lastMessage ? timeAgo(c.lastMessage.at) : ""}</span>
-                    {c.unread > 0 && <span className="w-2 h-2 rounded-full" style={{ background: "var(--glint-1)" }} />}
-                    {c.mutedUntil && new Date(c.mutedUntil).getTime() > Date.now() && <BellOff size={12} style={{ color: "var(--text-muted)" }} />}
-                  </div>
-                </button>
-              ))}
-            </div>
-          )
+                    <div className="flex-1 min-w-0">
+                      <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{c.partner.displayName || c.partner.username}</p>
+                      <p className="font-body text-[12px] truncate" style={{ color: c.unread > 0 ? "var(--text-primary)" : "var(--text-muted)", fontWeight: c.unread > 0 ? 600 : 400 }}>
+                        {c.lastMessage?.requested && c.lastMessage.fromMe ? "Request sent · " : c.lastMessage?.fromMe ? "You: " : ""}{c.lastMessage?.content || ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                      <span className="font-display text-[12px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>{c.lastMessage ? timeAgo(c.lastMessage.at) : ""}</span>
+                      {c.unread > 0 && <span className="w-2 h-2 rounded-full" style={{ background: "var(--glint-1)" }} />}
+                      {c.mutedUntil && new Date(c.mutedUntil).getTime() > Date.now() && <BellOff size={12} style={{ color: "var(--text-muted)" }} />}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {!archivedView && archivedConversations.length > 0 && (
+              <button onClick={() => setArchivedView(true)} className="flex items-center gap-2 px-4 py-3 border-t press" style={{ borderColor: "var(--hairline)", color: "var(--text-muted)" }}>
+                <Archive size={15} />
+                <span className="font-body text-[12px] font-semibold">Archived</span>
+                <span className="font-body text-[11px]">· {archivedConversations.length}</span>
+              </button>
+            )}
+          </div>
         ) : inboxMode === "groups" ? (
           groups.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 px-8">
@@ -4177,8 +4223,11 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const [reactionNotice, setReactionNotice] = useState(null);
   const [reactionOpen, setReactionOpen] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [activeSpeaker, setActiveSpeaker] = useState(null);
   const screenStreamRef = useRef(null);
   const reactionTimerRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const analysersRef = useRef(new Map());
   const membersRef = useRef({});
   const [members, setMembers] = useState({});
   const [peers, setPeers] = useState({});
@@ -4224,6 +4273,41 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 
   useEffect(() => { membersRef.current = members; }, [members]);
 
+  function attachAnalyser(id, stream) {
+    if (!stream?.getAudioTracks?.().length || analysersRef.current.has(id)) return;
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtxRef.current) audioCtxRef.current = new AudioCtor();
+      const ctx = audioCtxRef.current;
+      ctx.resume?.().catch(() => {});
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      analysersRef.current.set(id, { analyser, data: new Uint8Array(analyser.fftSize) });
+    } catch { /* active-speaker highlighting is best-effort */ }
+  }
+
+  useEffect(() => {
+    if (status !== "active") return undefined;
+    const timer = setInterval(() => {
+      let best = null;
+      let bestLevel = 0.018;
+      for (const [id, { analyser, data }] of analysersRef.current) {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          const value = (data[i] - 128) / 128;
+          sum += value * value;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        if (rms > bestLevel) { bestLevel = rms; best = id; }
+      }
+      setActiveSpeaker((prev) => (prev === best ? prev : best));
+    }, 550);
+    return () => clearInterval(timer);
+  }, [status]);
+
   const getMedia = async () => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -4231,6 +4315,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       video: type === "video" ? { facingMode: facing } : false,
     });
     localStreamRef.current = stream;
+    attachAnalyser("local", stream);
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = stream;
       localVideoRef.current.play?.().catch(() => {});
@@ -4248,6 +4333,9 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     if (notify) dm.signal({ kind: host ? "group-call-end" : "group-call-leave", callId });
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current = null;
+    analysersRef.current.clear();
+    try { audioCtxRef.current?.close(); } catch { /* noop */ }
+    audioCtxRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
     for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
@@ -4268,6 +4356,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     pc.ontrack = (e) => {
       const remote = e.streams[0];
       setPeers((prev) => ({ ...prev, [peerId]: { ...(prev[peerId] ?? {}), stream: remote } }));
+      attachAnalyser(peerId, remote);
       setStatus("active");
     };
     pc.onconnectionstatechange = () => {
@@ -4389,6 +4478,8 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       const pc = pcsRef.current.get(msg.userId);
       if (pc) { try { pc.close(); } catch { /* noop */ } }
       pcsRef.current.delete(msg.userId);
+      analysersRef.current.delete(msg.userId);
+      setActiveSpeaker((prev) => (prev === msg.userId ? null : prev));
       setPeers((prev) => {
         const next = { ...prev };
         delete next[msg.userId];
@@ -4580,6 +4671,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const renderTile = (tile) => {
     const isPinned = pinnedId === tile.key;
     const hand = tile.local ? handRaised : raisedIds.includes(tile.key);
+    const speaking = activeSpeaker === tile.key;
     return (
       <div
         key={tile.key}
@@ -4590,7 +4682,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
         onClick={() => setPinnedId((prev) => (prev === tile.key ? null : tile.key))}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setPinnedId((prev) => (prev === tile.key ? null : tile.key)); }}
         className="relative rounded-2xl overflow-hidden flex items-center justify-center press"
-        style={{ background: "var(--surface)", border: isPinned ? "2px solid var(--glint-1)" : "1px solid transparent", minHeight: 0, height: "100%" }}
+        style={{ background: "var(--surface)", border: isPinned ? "2px solid var(--glint-1)" : speaking ? "2px solid rgba(194,242,119,0.9)" : "1px solid transparent", boxShadow: speaking ? "inset 0 0 0 1px rgba(194,242,119,0.4), 0 0 18px rgba(194,242,119,0.2)" : "none", minHeight: 0, height: "100%" }}
       >
         {type === "video" ? (
           tile.local ? (
@@ -4622,6 +4714,9 @@ function GroupCallSheet({ session, currentUser, onClose }) {
           <span className="absolute left-2 top-2 w-5 h-5 rounded-full flex items-center justify-center" style={{ background: "var(--glint-1)", color: "var(--void)" }}>
             <Pin size={11} />
           </span>
+        )}
+        {speaking && (
+          <span className="absolute right-2 top-2 px-1.5 py-0.5 rounded-full font-body text-[9px] font-bold" style={{ background: "rgba(5,8,7,0.72)", color: "var(--glint-1)" }}>Speaking</span>
         )}
       </div>
     );

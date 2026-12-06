@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.31.**
+**Status: parity work continues in v1.2.32.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -115,11 +115,17 @@ Shipped in v1.2.31:
 - Per-chat mute for 1 hour, 8 hours, or 1 week. Push and email pause;
   in-app messages still arrive.
 
+Shipped in v1.2.32:
+
+- Archive a chat and open the Archived list; restore it from the same
+  settings sheet.
+- Group calls highlight the active speaker.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
   beauty and filters, voice isolation, and a torch toggle.
-- **Group calls:** active-speaker highlight and more host controls.
+- **Group calls:** more host controls and a larger participant cap.
 - **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,
   call-quality indicator, and a clear "reconnecting" state.
 - **Call handling:** call waiting, switch between calls, add someone to a call,
@@ -128,9 +134,9 @@ Next, in rough priority order:
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
 - **Message polish:** threads/replies, drag-and-drop attachments, scheduled
-  send, and archive/folder tabs.
-- **Presence and inbox:** archive, folder tabs, and a unified unread badge
-  across DMs and requests.
+  send, and folder tabs.
+- **Presence and inbox:** folder tabs and a unified unread badge across DMs
+  and requests.
 
 ### Group call follow-ups
 **Status: shipped as a small mesh.**
