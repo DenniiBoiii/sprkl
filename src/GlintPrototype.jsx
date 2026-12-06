@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { Fragment, useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
 import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
@@ -338,7 +338,7 @@ function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange 
         </div>
       )}
       {count > 1 && (
-        <div className="absolute flex items-center gap-1.5" style={{ bottom: "calc(env(safe-area-inset-bottom) + 88px)", left: 0, right: 0, justifyContent: "center", zIndex: 30 }}>
+        <div className="absolute flex items-center gap-1.5" style={{ bottom: "calc(env(safe-area-inset-bottom) + 83px)", left: 0, right: 0, justifyContent: "center", zIndex: 30 }}>
           {photos.map((src, i) => (
             <button
               key={src}
@@ -1391,7 +1391,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       )}
 
       {/* right action rail */}
-      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 84px)" }}>
+      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 79px)" }}>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
           aria-label={`View ${item.user}'s profile`}
@@ -1456,7 +1456,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       </div>
 
       {/* caption block */}
-      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 84px)" }}>
+      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 79px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
@@ -3267,6 +3267,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [callScheduleOpen, setCallScheduleOpen] = useState(false);
   const [callScheduleCustom, setCallScheduleCustom] = useState("");
   const [threadView, setThreadView] = useState(null);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [callScheduleType, setCallScheduleType] = useState("video");
   const [scheduleListOpen, setScheduleListOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
@@ -3832,11 +3833,17 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       : timeline;
     const threadRoot = threadView ? (thread.messages.find((m) => m.id === (threadView.replyTo?.id ?? threadView.id)) ?? threadView) : null;
     const threadReplies = threadRoot ? thread.messages.filter((m) => m.replyTo?.id === threadRoot.id) : [];
+    const lastOutgoingId = [...thread.messages].reverse().find((m) => m.fromMe)?.id ?? null;
+    const sentDivider = (at) => {
+      const date = new Date(at);
+      return `Sent on ${date.toLocaleDateString([], { day: "2-digit", month: "2-digit", year: "2-digit" })} at ${date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+    };
+    let lastDividerAt = null;
     return (
       <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
         <div className="flex items-center gap-1 px-3 pt-3 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
           <button onClick={() => { setOpenUserId(null); setThread(null); refreshConversations(); }} aria-label="Back to inbox" className="icon-button"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="relative w-9 h-9 flex-shrink-0">
               <div className="w-9 h-9 rounded-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${gradientFor(partner.id)[0]}, ${gradientFor(partner.id)[1]})` }}>
                 {avatarSrc(partner.avatarUrl) && <img src={avatarSrc(partner.avatarUrl)} alt="" className="w-full h-full object-cover" />}
@@ -3850,30 +3857,23 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               </p>
             </div>
           </div>
-          <div className="ml-auto flex items-center gap-1">
-            <button onClick={() => setCallScheduleOpen(true)} aria-label="Schedule call" className="icon-button">
-              <Calendar size={17} style={{ color: "var(--text-primary)" }} />
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            <button onClick={() => { setThreadSearchOpen((open) => !open); setThreadSearch(""); }} aria-label="Search this chat" className="icon-button" style={{ width: 36, height: 36 }}>
+              <Search size={16} style={{ color: threadSearchOpen ? "var(--glint-1)" : "var(--text-primary)" }} />
             </button>
-            <button onClick={() => { setThreadSearchOpen((open) => !open); setThreadSearch(""); }} aria-label="Search this chat" className="icon-button">
-              <Search size={17} style={{ color: threadSearchOpen ? "var(--glint-1)" : "var(--text-primary)" }} />
-            </button>
-            <button onClick={() => setMuteOpen(true)} aria-label={threadMuted ? "Unmute chat" : "Mute chat"} className="icon-button">
-              {threadMuted ? <BellOff size={17} style={{ color: "var(--glint-1)" }} /> : <Bell size={17} style={{ color: "var(--text-primary)" }} />}
-            </button>
-            {requestPending || requestDeclined ? (
-              <span className="font-body text-[11px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface)", color: "var(--text-muted)" }}>
-                {requestDeclined ? "Declined" : "Request pending"}
-              </span>
-            ) : (
+            {!requestPending && !requestDeclined && (
               <>
-                <button onClick={() => onStartCall?.(partner, "audio")} aria-label="Start audio call" className="icon-button">
-                  <Phone size={18} style={{ color: "var(--text-primary)" }} />
+                <button onClick={() => onStartCall?.(partner, "audio")} aria-label="Start audio call" className="icon-button" style={{ width: 36, height: 36 }}>
+                  <Phone size={17} style={{ color: "var(--text-primary)" }} />
                 </button>
-                <button onClick={() => onStartCall?.(partner, "video")} aria-label="Start video call" className="icon-button">
-                  <Video size={18} style={{ color: "var(--text-primary)" }} />
+                <button onClick={() => onStartCall?.(partner, "video")} aria-label="Start video call" className="icon-button" style={{ width: 36, height: 36 }}>
+                  <Video size={17} style={{ color: "var(--text-primary)" }} />
                 </button>
               </>
             )}
+            <button onClick={() => setThreadMenuOpen(true)} aria-label="Chat options" className="icon-button" style={{ width: 36, height: 36 }}>
+              <MoreHorizontal size={18} style={{ color: "var(--text-primary)" }} />
+            </button>
           </div>
         </div>
         {requestPending && (
@@ -3932,8 +3932,18 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               const duration = c.durationSeconds
                 ? `${Math.floor(c.durationSeconds / 60)}m ${c.durationSeconds % 60}s`
                 : null;
+              const showDivider = !lastDividerAt || entry.at - lastDividerAt > 30 * 60 * 1000 || new Date(entry.at).toDateString() !== new Date(lastDividerAt).toDateString();
+              if (showDivider) lastDividerAt = entry.at;
               return (
-                <div key={`call-${c.id}`} className="flex justify-center py-1">
+                <Fragment key={`call-${c.id}`}>
+                {showDivider && (
+                  <div className="flex items-center gap-2 py-1.5">
+                    <span className="flex-1 h-px" style={{ background: "var(--hairline)" }} />
+                    <span className="font-body text-[10px] px-2 py-0.5 rounded-full" style={{ background: "var(--surface)", color: "var(--text-muted)", border: "1px solid var(--hairline)" }}>{sentDivider(entry.at)}</span>
+                    <span className="flex-1 h-px" style={{ background: "var(--hairline)" }} />
+                  </div>
+                )}
+                <div className="flex justify-center py-1">
                   <div className="flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
                     {c.type === "VIDEO"
                       ? <Video size={13} style={{ color: c.status === "MISSED" ? "var(--danger)" : "var(--glint-1)" }} />
@@ -3946,12 +3956,23 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                     </span>
                   </div>
                 </div>
+                </Fragment>
               );
             }
             const m = entry.data;
             const deleted = Boolean(m.deletedAt);
+            const showDivider = !lastDividerAt || entry.at - lastDividerAt > 30 * 60 * 1000 || new Date(entry.at).toDateString() !== new Date(lastDividerAt).toDateString();
+            if (showDivider) lastDividerAt = entry.at;
             return (
-              <div key={m.id} className={`flex items-end gap-1 ${m.fromMe ? "justify-end" : "justify-start"}`}>
+              <Fragment key={m.id}>
+              {showDivider && (
+                <div className="flex items-center gap-2 py-1.5">
+                  <span className="flex-1 h-px" style={{ background: "var(--hairline)" }} />
+                  <span className="font-body text-[10px] px-2 py-0.5 rounded-full" style={{ background: "var(--surface)", color: "var(--text-muted)", border: "1px solid var(--hairline)" }}>{sentDivider(entry.at)}</span>
+                  <span className="flex-1 h-px" style={{ background: "var(--hairline)" }} />
+                </div>
+              )}
+              <div className={`flex items-end gap-1 ${m.fromMe ? "justify-end" : "justify-start"}`}>
                 {m.fromMe && !deleted && !m.pending && !m.failed && !String(m.id).startsWith("tmp-") && (
                   <button onClick={() => setMessageMenu(m)} aria-label="Message actions" className="p-1 mb-1 press flex-shrink-0" style={{ color: "var(--text-muted)" }}>
                     <MoreHorizontal size={13} />
@@ -3995,7 +4016,8 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                     )}
                   </div>
                   <p className={`font-body text-[12px] mt-0.5 ${m.fromMe ? "text-right" : ""}`} style={{ color: "var(--text-muted)" }}>
-                    {m.fromMe ? (m.failed ? "Not sent" : m.pending ? "Sending…" : m.readByRecipient ? "Seen" : "Sent") : timeAgo(m.createdAt)}
+                    {timeAgo(m.createdAt)}
+                    {m.fromMe && (m.failed ? " · Not sent" : m.pending ? " · Sending…" : m.id === lastOutgoingId ? (m.readByRecipient ? " · Seen" : " · Sent") : "")}
                     {m.editedAt && !deleted ? " · edited" : ""}
                   </p>
                 </div>
@@ -4005,6 +4027,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   </button>
                 )}
               </div>
+              </Fragment>
             );
           })}
           {searchQuery && visibleTimeline.length === 0 && (
@@ -4099,7 +4122,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         ) : (
           <form
             onSubmit={(e) => { e.preventDefault(); send(); }}
-            className="flex items-center gap-2 px-3 pt-3 border-t"
+            className="flex w-full items-center gap-2 px-3 pt-3 border-t"
             style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
           >
             <input
@@ -4152,7 +4175,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               onChange={(e) => { setInput(e.target.value); notifyTyping(); }}
               placeholder={requestDeclined ? "Request declined" : `Message @${partner.username}…`}
               disabled={requestDeclined}
-              className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
+              className="flex-1 min-w-0 rounded-full px-4 py-3 outline-none font-body text-[13px]"
               style={{ background: "var(--surface)", color: "var(--text-primary)" }}
             />
             <button
@@ -4311,6 +4334,31 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 ))}
                 {threadReplies.length === 0 && <p className="font-body text-[11px] py-4 text-center" style={{ color: "var(--text-muted)" }}>No replies in this thread yet.</p>}
               </div>
+            </div>
+          </div>
+        )}
+
+        {threadMenuOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setThreadMenuOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Chat options</p>
+                <button onClick={() => setThreadMenuOpen(false)} aria-label="Close chat options" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              {!requestPending && !requestDeclined && (
+                <button onClick={() => { setThreadMenuOpen(false); setCallScheduleOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Schedule a call</span>
+                  <Calendar size={15} style={{ color: "var(--text-muted)" }} />
+                </button>
+              )}
+              <button onClick={() => { setThreadMenuOpen(false); setMuteOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{threadMuted ? "Notification settings · muted" : "Notification settings"}</span>
+                {threadMuted ? <BellOff size={15} style={{ color: "var(--glint-1)" }} /> : <Bell size={15} style={{ color: "var(--text-muted)" }} />}
+              </button>
+              <button onClick={() => { setThreadMenuOpen(false); archiveThread(!thread.archived); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{thread.archived ? "Restore to chats" : "Archive chat"}</span>
+                <Archive size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
             </div>
           </div>
         )}
@@ -14417,10 +14465,18 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   };
 
   const splitAtPlayhead = () => {
-    const clip = laidOut.find((c) => currentTime >= c.timelineStart && currentTime < c.timelineStart + c.timelineDuration);
+    const playhead = currentTimeRef.current;
+    const clip = laidOut.find((c) => playhead >= c.timelineStart && playhead < c.timelineStart + c.timelineDuration);
     if (!clip) return;
-    const splitSource = clip.start + (currentTime - clip.timelineStart) * (clip.speed ?? 1);
-    if (splitSource <= clip.start + 0.1 || splitSource >= clip.end - 0.1) return;
+    // Prefer the preview's real frame time. The timeline playhead can be a
+    // fraction ahead while a clip is loading or after a scroll.
+    const splitSource = clip.url === previewUrl && videoRef.current
+      ? videoRef.current.currentTime
+      : clip.start + (playhead - clip.timelineStart) * (clip.speed ?? 1);
+    if (splitSource <= clip.start + 0.1 || splitSource >= clip.end - 0.1) {
+      toast("Move the playhead inside the clip, away from the edges");
+      return;
+    }
     const idA = `${clip.id}-a-${Date.now()}`;
     const idB = `${clip.id}-b-${Date.now()}`;
     commitDeck(deck.flatMap((c) => (c.id === clip.id

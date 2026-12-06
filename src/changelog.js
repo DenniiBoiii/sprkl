@@ -4,6 +4,27 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.49",
+    date: "2026-12-07",
+    title: "Cleaner message threads",
+    items: [
+      "Message headers are decluttered: search, audio, video, and one options menu; the name/status no longer runs under the icons.",
+      "Only the latest outgoing message shows Seen. Older messages show their time.",
+      "Messages sent later are separated with “Sent on DD/MM/YY at 5:50 PM” dividers.",
+      "The send button stays at the right edge and the composer uses the full width.",
+    ],
+  },
+  {
+    version: "1.2.48",
+    date: "2026-12-07",
+    title: "Split where you see the playhead",
+    items: [
+      "Split/Cut now uses the exact preview frame under the playhead, so a 6s clip split at 3.5s becomes 3.5s + 2.5s, not a fixed early cut.",
+      "The feed’s like/comment rail and username/caption now sit 2px above the bottom nav — a micro gap, not a floating one.",
+      "Timeline scrolling keeps the preview and seek head in sync.",
+    ],
+  },
+  {
     version: "1.2.47",
     date: "2026-12-07",
     title: "Smoother editor scrubbing and a tighter feed",
