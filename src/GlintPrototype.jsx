@@ -2721,6 +2721,9 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
   const [editDraft, setEditDraft] = useState("");
   const [pinnedMessage, setPinnedMessage] = useState(null);
   const [replyTarget, setReplyTarget] = useState(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoPct, setPhotoPct] = useState(0);
+  const photoInputRef = useRef(null);
   const [typingIds, setTypingIds] = useState([]);
   const typingSentRef = useRef(0);
   const typingTimersRef = useRef(new Map());
@@ -2861,7 +2864,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
     setSending(true);
     setError(null);
     try {
-      const message = await api.sendGroupMessage(groupId, content, replyTarget?.id ?? null);
+      const message = await api.sendGroupMessage(groupId, content, replyTarget?.id ?? null, null, null);
       setMessages((list) => (list.some((m) => m.id === message.id) ? list : [...list, message]));
       setInput("");
       setReplyTarget(null);
@@ -2870,6 +2873,28 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       setError(err.message || "Couldn’t send that message");
     } finally {
       setSending(false);
+    }
+  };
+
+  const attachPhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || sending) return;
+    setPhotoUploading(true);
+    setPhotoPct(0);
+    try {
+      const uploaded = await api.uploadPhoto(file, (pct) => setPhotoPct(pct));
+      const key = uploaded.photoKey ?? uploaded.key;
+      if (!key) throw new Error("The upload didn’t return a photo");
+      const message = await api.sendGroupMessage(groupId, input.trim(), replyTarget?.id ?? null, key, "PHOTO");
+      setMessages((list) => (list.some((m) => m.id === message.id) ? list : [...list, message]));
+      setInput("");
+      setReplyTarget(null);
+    } catch (err) {
+      toast(err.message || "Couldn’t send that photo", { tone: "error" });
+    } finally {
+      setPhotoUploading(false);
+      setPhotoPct(0);
     }
   };
 
@@ -2966,6 +2991,9 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
                 >
                   {deleted ? "Message deleted" : (
                     <>
+                      {m.mediaKey && (
+                        <img src={api.mediaUrl(m.mediaKey)} alt="Photo attachment" className="rounded-xl mb-1.5 max-h-64 w-full object-cover" style={{ maxWidth: 220 }} />
+                      )}
                       {m.replyTo && (
                         <div className="mb-1.5 pl-2 py-0.5 rounded" style={{ borderLeft: "2px solid currentColor", background: "rgba(0,0,0,0.1)", opacity: 0.9 }}>
                           <p className="font-body text-[10px] font-bold">@{m.replyTo.author}</p>
@@ -2990,6 +3018,19 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       </div>
 
       {error && group && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{error}</p>}
+      {photoUploading && (
+        <div className="mx-3 mt-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+          <div className="flex items-center gap-2">
+            <Loader2 size={14} className="animate-spin" style={{ color: "var(--glint-1)" }} />
+            <p className="font-body text-[11px] flex-1" style={{ color: "var(--text-primary)" }}>Uploading photo…</p>
+            <p className="font-body text-[11px] font-semibold" style={{ color: "var(--glint-1)" }}>{photoPct}%</p>
+          </div>
+          <div className="mt-1.5 h-1 rounded-full overflow-hidden" style={{ background: "var(--surface-3)" }}>
+            <div className="h-full rounded-full" style={{ width: `${photoPct}%`, background: "linear-gradient(90deg,var(--glint-1),var(--glint-2))" }} />
+          </div>
+        </div>
+      )}
+
       {replyTarget && !editingMessage && (
         <div className="mx-3 mt-2 flex items-start gap-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
           <div className="w-0.5 self-stretch rounded-full" style={{ background: "var(--glint-1)" }} />
@@ -3025,6 +3066,24 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
           className="flex items-center gap-2 px-3 pt-3 border-t"
           style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
         >
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={attachPhoto}
+            aria-label="Attach group photo"
+          />
+          <button
+            type="button"
+            onClick={() => photoInputRef.current?.click()}
+            disabled={photoUploading}
+            aria-label="Attach group photo"
+            className="icon-button flex-shrink-0"
+            style={{ width: 44, height: 44, background: "var(--surface)", color: "var(--text-muted)", opacity: photoUploading ? 0.5 : 1 }}
+          >
+            <ImageIcon size={18} />
+          </button>
           <input
             value={input}
             onChange={(e) => { setInput(e.target.value); notifyTyping(); }}
@@ -3782,7 +3841,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             <div className="w-0.5 self-stretch rounded-full" style={{ background: "var(--glint-1)" }} />
             <div className="min-w-0 flex-1">
               <p className="font-body text-[10px] font-bold" style={{ color: "var(--glint-1)" }}>Replying to @{replyTarget.fromMe ? currentUser.username : partner.username}</p>
-              <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{replyTarget.content || "Message deleted"}</p>
+              <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{replyTarget.content || (replyTarget.mediaKey ? "Photo" : "Message deleted")}</p>
             </div>
             <button onClick={() => setReplyTarget(null)} aria-label="Cancel reply" className="p-0.5 press"><X size={13} style={{ color: "var(--text-muted)" }} /></button>
           </div>
@@ -4173,7 +4232,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                       {g.name} <span className="font-normal" style={{ color: "var(--text-muted)" }}>· {g.members?.length ?? 0}</span>
                     </p>
                     <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>
-                      {g.lastMessage ? `${g.lastMessage.senderId === currentUser.id ? "You" : `@${g.lastMessage.sender?.username ?? "member"}`}: ${g.lastMessage.content}` : "Group created"}
+                      {g.lastMessage ? `${g.lastMessage.senderId === currentUser.id ? "You" : `@${g.lastMessage.sender?.username ?? "member"}`}: ${g.lastMessage.content || (g.lastMessage.mediaKey ? "Photo" : "")}` : "Group created"}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5 flex-shrink-0">

@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.34.**
+**Status: parity work continues in v1.2.35.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -131,6 +131,11 @@ Shipped in v1.2.34:
 - Attach a photo in a 1:1 chat. Upload progress, a real image bubble, and the
   photo survives a reload. Replies to a photo show “Photo” as the quote.
 
+Shipped in v1.2.35:
+
+- Photo attachments in group chats, with progress, image bubbles, and a
+  “Photo” preview in the group list.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -143,8 +148,8 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
-- **Message polish:** full threads, group photo/file attachments, scheduled
-  send, and folder tabs.
+- **Message polish:** full threads, file attachments, scheduled send, and
+  folder tabs.
 - **Presence and inbox:** folder tabs and a unified unread badge across DMs
   and requests.
 

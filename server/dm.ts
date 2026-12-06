@@ -1507,11 +1507,13 @@ export function registerDmRoutes(
   const GROUP_INCLUDE = {
     members: { include: { user: { select: GROUP_USER_SELECT } } },
   } as const
-  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; replyToId?: string | null; replyPreview?: string | null; replyAuthor?: string | null; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
+  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; mediaKey?: string | null; mediaType?: string | null; replyToId?: string | null; replyPreview?: string | null; replyAuthor?: string | null; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
     id: m.id,
     groupId: m.groupId,
     senderId: m.senderId,
     content: m.content,
+    mediaKey: m.mediaKey ?? null,
+    mediaType: m.mediaType ?? null,
     replyTo: m.replyToId ? { id: m.replyToId, content: m.replyPreview ?? "", author: m.replyAuthor ?? "" } : null,
     editedAt: m.editedAt ?? null,
     deletedAt: m.deletedAt ?? null,
@@ -1587,7 +1589,9 @@ export function registerDmRoutes(
 
   app.post("/groups/:id/messages", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
     const content = typeof req.body?.content === "string" ? req.body.content.trim() : ""
-    if (!content) return res.status(400).json({ error: "Message can't be empty" })
+    const mediaKey = typeof req.body?.mediaKey === "string" && /^photos\/[A-Za-z0-9._-]+$/.test(req.body.mediaKey) ? req.body.mediaKey : null
+    const mediaType = mediaKey ? "PHOTO" : null
+    if (!content && !mediaKey) return res.status(400).json({ error: "Message can't be empty" })
     if (content.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: "Message is too long" })
     const group = await prisma.groupChat.findFirst({
       where: { id: req.params.id, members: { some: { userId: req.user!.id } } },
@@ -1609,7 +1613,7 @@ export function registerDmRoutes(
       }
     }
     const message = await prisma.groupMessage.create({
-      data: { groupId: group.id, senderId: req.user!.id, content, replyToId, replyPreview, replyAuthor },
+      data: { groupId: group.id, senderId: req.user!.id, content, mediaKey, mediaType, replyToId, replyPreview, replyAuthor },
       include: { sender: { select: GROUP_USER_SELECT } },
     })
     const payload = { kind: "group-message", groupId: group.id, message: serializeGroupMessage(message) }

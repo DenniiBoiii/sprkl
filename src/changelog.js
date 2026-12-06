@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.35",
+    date: "2026-12-06",
+    title: "Photo attachments in groups",
+    items: [
+      "Attach a photo in a group chat.",
+      "Upload progress, image bubbles, and a “Photo” preview in the group list.",
+      "Photos survive a reload and can be replied to.",
+    ],
+  },
+  {
     version: "1.2.34",
     date: "2026-12-06",
     title: "Photo attachments in chats",

@@ -629,6 +629,8 @@ model GroupMessage {
   senderId  String
   sender    User      @relation("GroupMessages", fields: [senderId], references: [id], onDelete: Cascade)
   content      String
+  mediaKey     String?
+  mediaType    String?
   replyToId    String?
   replyPreview String?
   replyAuthor  String?
