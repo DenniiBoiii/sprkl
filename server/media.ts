@@ -111,9 +111,31 @@ export type UploadEffects = {
   flip: boolean
   start: number | null
   end: number | null
+  brightness: number
+  contrast: number
+  saturation: number
+  warmth: number
 }
 
-export const DEFAULT_EFFECTS: UploadEffects = { lens: "none", speed: 1, flip: false, start: null, end: null }
+export const DEFAULT_EFFECTS: UploadEffects = { lens: "none", speed: 1, flip: false, start: null, end: null, brightness: 0, contrast: 0, saturation: 0, warmth: 0 }
+
+function readGrade(value: unknown): number {
+  if (value === undefined || value === null || value === "") return 0
+  const n = Number(value)
+  if (!Number.isFinite(n)) throw new MediaError("colour adjustments must be numbers")
+  return Math.max(-50, Math.min(50, Math.round(n)))
+}
+
+function gradeChain(grade: { brightness: number; contrast: number; saturation: number; warmth: number }): string {
+  const parts: string[] = []
+  if (grade.brightness || grade.contrast || grade.saturation) {
+    parts.push(`eq=brightness=${grade.brightness / 100}:contrast=${1 + grade.contrast / 100}:saturation=${1 + grade.saturation / 100}`)
+  }
+  if (grade.warmth) {
+    parts.push(`colorbalance=rm=${grade.warmth / 500}:bm=${-grade.warmth / 500}`)
+  }
+  return parts.join(",")
+}
 
 // Turn the upload's query string into validated effects. Anything malformed is
 // a 400 with a message the composer can show verbatim.
@@ -144,7 +166,13 @@ export function parseEffects(query: Record<string, unknown>): UploadEffects {
     throw new MediaError("the trim end has to come after the trim start")
   }
 
-  return { lens, speed, flip, start, end }
+  return {
+    lens, speed, flip, start, end,
+    brightness: readGrade(query.brightness),
+    contrast: readGrade(query.contrast),
+    saturation: readGrade(query.saturation),
+    warmth: readGrade(query.warmth),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -439,6 +467,8 @@ export async function transcodeToSpec(
   if (effects.flip) chain.push("hflip")
   const lens = LENS_FILTERS[effects.lens] ?? ""
   if (lens) chain.push(lens)
+  const grade = gradeChain(effects)
+  if (grade) chain.push(grade)
   if (effects.speed !== 1) chain.push(`setpts=PTS/${effects.speed}`)
 
   const args = ["-hide_banner", "-loglevel", "error", "-y"]
@@ -473,6 +503,10 @@ export type ClipEdit = {
   speed: number
   lens: string
   flip: boolean
+  brightness: number
+  contrast: number
+  saturation: number
+  warmth: number
 }
 
 export function parseClipEdits(raw: unknown): ClipEdit[] {
@@ -492,7 +526,13 @@ export function parseClipEdits(raw: unknown): ClipEdit[] {
     }
     if (!SPEED_CHOICES.includes(speed)) throw new MediaError("invalid clip speed")
     const lens = typeof item?.lens === "string" && item.lens in LENS_FILTERS ? item.lens : "none"
-    return { key, start, end, speed, lens, flip: item?.flip === true }
+    return {
+      key, start, end, speed, lens, flip: item?.flip === true,
+      brightness: readGrade(item?.brightness),
+      contrast: readGrade(item?.contrast),
+      saturation: readGrade(item?.saturation),
+      warmth: readGrade(item?.warmth),
+    }
   })
 }
 
@@ -598,6 +638,8 @@ export async function stitchClips(edits: ClipEdit[], dest: string, overlays: Ove
     if (e.flip) video.push("hflip")
     const lens = LENS_FILTERS[e.lens] ?? ""
     if (lens) video.push(lens)
+    const grade = gradeChain(e)
+    if (grade) video.push(grade)
     video.push(NORMALIZE_FILTER)
     chains.push(video.join(",") + `[v${i}]`)
 

@@ -3459,7 +3459,10 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
     },
     // oldest first within each user, so posts navigate in the order they were posted
     orderBy: { createdAt: "asc" },
-    include: { user: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, stampCode: true } } },
+    include: {
+      user: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, stampCode: true } },
+      audience: { select: { id: true, name: true } },
+    },
   })
 
   // Which of these posts has the viewer already watched? Drives both the
@@ -3475,24 +3478,28 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
     string,
     {
       user: (typeof activeStories)[number]["user"]
+      circleName: string | null
       hoursLeft: number
       watched: boolean
-      posts: { pulseId: string; caption: string | null; mediaType: string; photoKeys: string[]; videoKey: string; thumbnailKey: string; createdAt: Date; expiresAt: Date; seen: boolean }[]
+      posts: { pulseId: string; caption: string | null; mediaType: string; photoKeys: string[]; videoKey: string; thumbnailKey: string; createdAt: Date; expiresAt: Date; seen: boolean; audience: { id: string; name: string } | null }[]
     }
   >()
 
   for (const story of activeStories) {
     const hoursLeft = Math.max(0, Math.round((story.expiresAt!.getTime() - now.getTime()) / 3600000))
     const entry = byUser.get(story.userId)
-    const post = { pulseId: story.id, caption: story.caption, mediaType: story.mediaType, photoKeys: story.photoKeys ?? [], videoKey: story.videoKey, thumbnailKey: story.thumbnailKey, createdAt: story.createdAt, expiresAt: story.expiresAt!, seen: seenIds.has(story.id) }
+    const post = { pulseId: story.id, caption: story.caption, mediaType: story.mediaType, photoKeys: story.photoKeys ?? [], videoKey: story.videoKey, thumbnailKey: story.thumbnailKey, createdAt: story.createdAt, expiresAt: story.expiresAt!, seen: seenIds.has(story.id), audience: story.audience ?? null }
 
     if (entry) {
       entry.posts.push(post)
+      // The ring is labelled with the circle the poster chose for their most
+      // recent post, so the top row matches what they set.
+      entry.circleName = story.audience?.name ?? null
       // surface the soonest-expiring post's hoursLeft for the avatar countdown
       entry.hoursLeft = Math.min(entry.hoursLeft, hoursLeft)
       entry.watched = entry.watched && post.seen
     } else {
-      byUser.set(story.userId, { user: story.user, hoursLeft, watched: post.seen, posts: [post] })
+      byUser.set(story.userId, { user: story.user, circleName: story.audience?.name ?? null, hoursLeft, watched: post.seen, posts: [post] })
     }
   }
 
@@ -3508,7 +3515,10 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
         status: PulseStatus.ACTIVE,
       },
       orderBy: { createdAt: "asc" },
-      include: { user: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, stampCode: true } } },
+      include: {
+        user: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true, stampCode: true } },
+        audience: { select: { id: true, name: true } },
+      },
     })
     if (myStories.length > 0) {
       const myStoriesIds = myStories.map((s) => s.id)
@@ -3520,8 +3530,8 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
       )
       ownEntries = myStories.map((story) => {
         const hoursLeft = Math.max(0, Math.round((story.expiresAt!.getTime() - now.getTime()) / 3600000))
-        const post = { pulseId: story.id, caption: story.caption, mediaType: story.mediaType, photoKeys: story.photoKeys ?? [], videoKey: story.videoKey, thumbnailKey: story.thumbnailKey, createdAt: story.createdAt, expiresAt: story.expiresAt!, seen: mySeenIds.has(story.id) }
-        return { user: story.user, hoursLeft, watched: post.seen, posts: [post] }
+        const post = { pulseId: story.id, caption: story.caption, mediaType: story.mediaType, photoKeys: story.photoKeys ?? [], videoKey: story.videoKey, thumbnailKey: story.thumbnailKey, createdAt: story.createdAt, expiresAt: story.expiresAt!, seen: mySeenIds.has(story.id), audience: story.audience ?? null }
+        return { user: story.user, circleName: story.audience?.name ?? null, hoursLeft, watched: post.seen, posts: [post] }
       })
     }
   } catch (err) {

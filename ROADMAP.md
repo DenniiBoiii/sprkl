@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.35.**
+**Status: parity work continues in v1.2.36.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -136,10 +136,20 @@ Shipped in v1.2.35:
 - Photo attachments in group chats, with progress, image bubbles, and a
   “Photo” preview in the group list.
 
+Shipped in v1.2.36:
+
+- Circles ring labels and the story header show the custom circle name the
+  poster chose.
+- Editor colour adjustments: brightness, contrast, saturation, and warmth,
+  with a live preview and the same values baked into the upload.
+- Chats have All / Unread filters with an unread count.
+- 1:1 and group calls show a Good / Fair / Poor quality indicator.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
-  beauty and filters, voice isolation, and a torch toggle.
+  beauty and filters, voice isolation, and a torch toggle. (Quality indicator
+  shipped in v1.2.36.)
 - **Group calls:** more host controls and a larger participant cap.
 - **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,
   call-quality indicator, and a clear "reconnecting" state.
@@ -151,7 +161,7 @@ Next, in rough priority order:
 - **Message polish:** full threads, file attachments, scheduled send, and
   folder tabs.
 - **Presence and inbox:** folder tabs and a unified unread badge across DMs
-  and requests.
+  and requests. (All/Unread tabs shipped in v1.2.36.)
 
 ### Group call follow-ups
 **Status: shipped as a small mesh.**
@@ -191,8 +201,8 @@ Instagram's JumpCut/IGLU editor:
 - A save-draft action from every editor step and select-all/delete-selected.
 - Timeline: ripple delete, split at playhead, multi-track layers, keyframes,
   transitions, audio waveform, beat markers.
-- Colour: LUT/filter packs, brightness/contrast/saturation/temperature/tint/
-  vignette/grain, HSL/curves, auto-enhance, low-light.
+- Colour: LUT/filter packs, tint/vignette/grain, HSL/curves, auto-enhance,
+  low-light. (Brightness/contrast/saturation/warmth shipped in v1.2.36.)
 - Effects: greenscreen/cutout, background blur, stabilisation, beauty/retouch,
   motion text, stickers/GIFs.
 - Audio: beat sync, auto-cut to beat, voice effects, voice translation/dubbing,

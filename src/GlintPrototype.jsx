@@ -1956,8 +1956,8 @@ function StoryViewer({ users, startIndex, onClose, onPostSeen, currentUserId }) 
               {avatarSrc(user.avatarUrl) && <img src={avatarSrc(user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
             </div>
             <div>
-              <p className="font-display text-[13px] font-bold" style={{ color: "var(--text-primary)" }}>{user.user}</p>
-              <p className="font-body text-[12px]" style={{ color: "var(--text-primary)", opacity: 0.75 }}>{post.postedAgo} ago · vanishes in {user.hoursLeft}h</p>
+              <p className="font-display text-[13px] font-bold" style={{ color: "var(--text-primary)" }}>{user.circleName || user.user}</p>
+              <p className="font-body text-[12px]" style={{ color: "var(--text-primary)", opacity: 0.75 }}>{user.circleName ? `@${user.user} · ` : ""}{post.postedAgo} ago · vanishes in {user.hoursLeft}h</p>
             </div>
           </div>
           <button onClick={onClose} className="p-1">
@@ -2049,7 +2049,7 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
                 </span>
               </span>
             </span>
-            <span className="font-body text-[12px] truncate w-full text-center" style={{ color: "var(--text-primary)" }}>{u.user}</span>
+            <span className="font-body text-[12px] truncate w-full text-center" style={{ color: "var(--text-primary)" }}>{u.circleName || u.user}</span>
             <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{u.hoursLeft}h left</span>
           </button>
         ))}
@@ -2068,8 +2068,8 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
                   )}
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="font-body text-[13px] font-semibold truncate block" style={{ color: "var(--text-primary)" }}>{u.user}</span>
-                  <span className="font-body text-[12px] truncate block mt-0.5" style={{ color: "var(--text-muted)" }}>{latest.caption}</span>
+                  <span className="font-body text-[13px] font-semibold truncate block" style={{ color: "var(--text-primary)" }}>{u.circleName || u.user}</span>
+                  <span className="font-body text-[12px] truncate block mt-0.5" style={{ color: "var(--text-muted)" }}>{u.circleName ? `@${u.user} · ${latest.caption}` : latest.caption}</span>
                 </span>
                 <span className="font-display text-[12px] font-semibold flex-shrink-0" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
                   {latest.postedAgo}
@@ -3186,6 +3186,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [conversationsError, setConversationsError] = useState(null);
   const [inboxMode, setInboxMode] = useState("chats");
   const [archivedView, setArchivedView] = useState(false);
+  const [chatFilter, setChatFilter] = useState("all");
   const [calls, setCalls] = useState(null);
   const [callsError, setCallsError] = useState(null);
   const [requests, setRequests] = useState([]);
@@ -3196,7 +3197,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const scrollRef = useRef(null);
   const archivedConversations = (conversations ?? []).filter((c) => c.archived);
   const activeConversations = (conversations ?? []).filter((c) => !c.archived);
-  const shownConversations = archivedView ? archivedConversations : activeConversations;
+  const baseConversations = archivedView ? archivedConversations : activeConversations;
+  const shownConversations = chatFilter === "unread" ? baseConversations.filter((c) => c.unread > 0) : baseConversations;
+  const unreadConversationCount = activeConversations.filter((c) => c.unread > 0).length;
 
   const refreshConversations = useCallback(() => {
     Promise.allSettled([api.getConversations(), api.getGroups(), api.getMessageRequests()])
@@ -4159,6 +4162,13 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       >
         {inboxMode === "chats" ? (
           <div className="flex-1 min-h-0 flex flex-col">
+            {!archivedView && (
+              <div className="flex items-center gap-1.5 px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+                {[["all", "All"], ["unread", `Unread${unreadConversationCount ? ` ${unreadConversationCount}` : ""}`]].map(([id, label]) => (
+                  <button key={id} onClick={() => setChatFilter(id)} aria-pressed={chatFilter === id} className={`chip !py-1 !text-[11px] ${chatFilter === id ? "chip--solid" : ""}`}>{label}</button>
+                ))}
+              </div>
+            )}
             {archivedView && (
               <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
                 <button onClick={() => setArchivedView(false)} aria-label="Back to chats" className="icon-button"><ArrowLeft size={18} style={{ color: "var(--text-primary)" }} /></button>
@@ -4178,7 +4188,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               <div className="flex flex-col items-center justify-center py-16 px-8">
                 {archivedView ? <Archive size={28} color="var(--text-muted)" /> : <Send size={28} color="var(--text-muted)" />}
                 <p className="font-body text-xs mt-3 text-center leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                  {archivedView ? "No archived chats." : "No private messages yet. Tap + to start one. Group chats live in their own tab."}
+                  {archivedView ? "No archived chats." : chatFilter === "unread" ? "You’re all caught up." : "No private messages yet. Tap + to start one. Group chats live in their own tab."}
                 </p>
               </div>
             ) : (
@@ -4413,6 +4423,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const [reactionOpen, setReactionOpen] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
   const [activeSpeaker, setActiveSpeaker] = useState(null);
+  const [groupQuality, setGroupQuality] = useState(null);
   const screenStreamRef = useRef(null);
   const reactionTimerRef = useRef(null);
   const audioCtxRef = useRef(null);
@@ -4495,6 +4506,36 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       setActiveSpeaker((prev) => (prev === best ? prev : best));
     }, 550);
     return () => clearInterval(timer);
+  }, [status]);
+
+  useEffect(() => {
+    if (status !== "active") return undefined;
+    let cancelled = false;
+    const poll = async () => {
+      let rtt = null;
+      let lost = 0;
+      let received = 0;
+      for (const pc of pcsRef.current.values()) {
+        try {
+          const stats = await pc.getStats();
+          stats.forEach((report) => {
+            if (report.type === "candidate-pair" && (report.state === "succeeded" || report.nominated) && Number.isFinite(report.currentRoundTripTime)) {
+              rtt = Math.max(rtt ?? 0, report.currentRoundTripTime);
+            }
+            if (report.type === "inbound-rtp") {
+              lost += report.packetsLost ?? 0;
+              received += report.packetsReceived ?? 0;
+            }
+          });
+        } catch { /* best-effort */ }
+      }
+      const loss = received + lost > 0 ? lost / (received + lost) : 0;
+      const quality = (rtt !== null && (rtt > 0.45 || loss > 0.08)) ? "Poor" : (rtt !== null && (rtt > 0.25 || loss > 0.03)) || loss > 0.02 ? "Fair" : "Good";
+      if (!cancelled && pcsRef.current.size > 0) setGroupQuality(quality);
+    };
+    poll();
+    const timer = setInterval(poll, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, [status]);
 
   const getMedia = async () => {
@@ -4924,6 +4965,12 @@ function GroupCallSheet({ session, currentUser, onClose }) {
           <button onClick={muteAll} aria-label="Mute everyone else" className="rounded-full px-2.5 py-1 font-body text-[10px] font-semibold press" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }}>
             Mute all
           </button>
+        )}
+        {groupQuality && (
+          <span className="flex items-center gap-1 font-body text-[10px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }} aria-label={`Call quality: ${groupQuality}`}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: groupQuality === "Good" ? "var(--glint-1)" : groupQuality === "Fair" ? "#FFC24B" : "var(--danger)" }} />
+            {groupQuality}
+          </span>
         )}
         <span className="font-body text-[11px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
           {type === "video" ? "Video" : "Voice"}
@@ -6867,6 +6914,7 @@ function CallSheet({ session, onClose }) {
   const [screenSharing, setScreenSharing] = useState(false);
   const [reactionOpen, setReactionOpen] = useState(false);
   const [reactionNotice, setReactionNotice] = useState(null);
+  const [callQuality, setCallQuality] = useState(null);
   const screenStreamRef = useRef(null);
   const reactionTimerRef = useRef(null);
   const [silenced, setSilenced] = useState(false);
@@ -7128,6 +7176,38 @@ function CallSheet({ session, onClose }) {
     }
   }, [minimized, status, screenSharing]);
 
+  // A lightweight call-quality read from WebRTC stats: round-trip time and
+  // packet loss. It only ever labels the call; reconnection stays automatic.
+  useEffect(() => {
+    if (status !== "active") return undefined;
+    let cancelled = false;
+    const poll = async () => {
+      const pc = pcRef.current;
+      if (!pc) return;
+      try {
+        const stats = await pc.getStats();
+        let rtt = null;
+        let lost = 0;
+        let received = 0;
+        stats.forEach((report) => {
+          if (report.type === "candidate-pair" && (report.state === "succeeded" || report.nominated) && Number.isFinite(report.currentRoundTripTime)) {
+            rtt = Math.max(rtt ?? 0, report.currentRoundTripTime);
+          }
+          if (report.type === "inbound-rtp") {
+            lost += report.packetsLost ?? 0;
+            received += report.packetsReceived ?? 0;
+          }
+        });
+        const loss = received + lost > 0 ? lost / (received + lost) : 0;
+        const quality = (rtt !== null && (rtt > 0.45 || loss > 0.08)) ? "Poor" : (rtt !== null && (rtt > 0.25 || loss > 0.03)) || loss > 0.02 ? "Fair" : "Good";
+        if (!cancelled) setCallQuality(quality);
+      } catch { /* stats are best-effort */ }
+    };
+    poll();
+    const timer = setInterval(poll, 4000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [status]);
+
   // The default ringtone is handled by callSounds. Vibration stays separate
   // and best-effort because some browsers ignore it.
   useEffect(() => {
@@ -7296,6 +7376,13 @@ function CallSheet({ session, onClose }) {
             className={minimized ? "absolute top-2 right-2 w-10 h-14 rounded-lg object-cover" : "absolute top-4 right-4 w-24 h-32 rounded-2xl object-cover"}
             style={{ background: "#000", border: "1px solid rgba(255,255,255,0.18)" }}
           />
+        )}
+
+        {!minimized && callQuality && status === "active" && (
+          <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-full" style={{ background: "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)" }} aria-label={`Call quality: ${callQuality}`}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: callQuality === "Good" ? "var(--glint-1)" : callQuality === "Fair" ? "#FFC24B" : "var(--danger)" }} />
+            <span className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>{callQuality}</span>
+          </div>
         )}
 
         {reactionNotice && (
@@ -13148,6 +13235,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   // transcode (see api.uploadVideo). The preview applies the same look in CSS
   // so the user is looking at roughly what will be posted.
   const [lens, setLens] = useState("none");
+  const [adjust, setAdjust] = useState({ brightness: 0, contrast: 0, saturation: 0, warmth: 0 });
   const [speed, setSpeed] = useState(1);
   const [flip, setFlip] = useState(false);
   const [trimOpen, setTrimOpen] = useState(false);
@@ -13226,6 +13314,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
         url: track.file ? URL.createObjectURL(track.file) : track.url,
       })));
       setLens(initialProject.lens || "none");
+      setAdjust({ brightness: 0, contrast: 0, saturation: 0, warmth: 0, ...(initialProject.adjust ?? {}) });
       setFlip(Boolean(initialProject.flip));
       setCaption(initialProject.caption ?? initialCaption ?? "");
       setAudioLabel(initialProject.audioLabel ?? initialAudioLabel ?? "");
@@ -13618,11 +13707,24 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     lens,
     speed,
     flip,
+    brightness: adjust.brightness || 0,
+    contrast: adjust.contrast || 0,
+    saturation: adjust.saturation || 0,
+    warmth: adjust.warmth || 0,
     // Only sent when the user actually trimmed — an untrimmed clip needs no
     // start/end at all, which keeps the upload URL honest.
     start: trimmed ? Math.round(start * 100) / 100 : null,
     end: trimmed ? Math.round(end * 100) / 100 : null,
   };
+
+  const adjustParts = [
+    `brightness(${1 + adjust.brightness / 100})`,
+    `contrast(${1 + adjust.contrast / 100})`,
+    `saturate(${1 + adjust.saturation / 100})`,
+  ];
+  if (adjust.warmth > 0) adjustParts.push(`sepia(${(adjust.warmth / 100) * 0.28}) saturate(${1 + adjust.warmth / 220})`);
+  else if (adjust.warmth < 0) adjustParts.push(`hue-rotate(${adjust.warmth / 8}deg)`);
+  const previewFilter = `${lensCss(lens) === "none" ? "" : `${lensCss(lens)} `}${adjustParts.join(" ")}`;
 
   // MediaRecorder output and some container variants report duration as
   // Infinity until they've been seeked, which is why the camera hands us its
@@ -13776,6 +13878,10 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
         speed: c.speed ?? 1,
         lens,
         flip,
+        brightness: adjust.brightness || 0,
+        contrast: adjust.contrast || 0,
+        saturation: adjust.saturation || 0,
+        warmth: adjust.warmth || 0,
       })), overlayEdits, audioEdits);
       setUploadPct(100);
       onReady?.(uploaded, {
@@ -13807,6 +13913,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       gain: track.gain, duck: track.duck,
     })),
     lens,
+    adjust,
     flip,
     caption,
     audioLabel,
@@ -13859,7 +13966,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                 onPlay={() => setPreviewPlaying(true)}
                 onPause={() => setPreviewPlaying(false)}
                 className="absolute inset-0 w-full h-full object-cover"
-                style={{ filter: lensCss(lens), transform: flip ? "scaleX(-1)" : undefined }}
+                style={{ filter: previewFilter, transform: flip ? "scaleX(-1)" : undefined }}
               />
               {/* Text/stickers are drawn in the same 720×1280 space as the
                   baked overlay, then get invisible drag targets on top. */}
@@ -14214,29 +14321,66 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
             </div>
 
             {editorTool === "looks" && (
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 pt-1">
-                {LENSES.map((l) => {
-                  const active = l.id === lens;
-                  return (
+              <>
+                <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 pt-1">
+                  {LENSES.map((l) => {
+                    const active = l.id === lens;
+                    return (
+                      <button
+                        key={l.id}
+                        onClick={() => setLens(l.id)}
+                        disabled={busy}
+                        aria-pressed={active}
+                        aria-label={`${l.label} look`}
+                        className="press flex flex-col items-center gap-1.5 flex-shrink-0"
+                        style={{ width: 56, opacity: busy ? 0.5 : 1 }}
+                      >
+                        <span className="w-12 h-12 rounded-full block" style={{
+                          background: "linear-gradient(150deg,#9fd8b4 0%,#4a8f7c 45%,#e8b96a 100%)",
+                          filter: l.css,
+                          boxShadow: active ? "0 0 0 2px var(--glint-1)" : "0 0 0 1px var(--hairline-strong)",
+                        }} />
+                        <span className="font-body text-[12px]" style={{ color: active ? "var(--text-primary)" : "var(--text-muted)" }}>{l.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 rounded-xl px-3 py-2" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Adjust</p>
                     <button
-                      key={l.id}
-                      onClick={() => setLens(l.id)}
+                      onClick={() => setAdjust({ brightness: 0, contrast: 0, saturation: 0, warmth: 0 })}
                       disabled={busy}
-                      aria-pressed={active}
-                      aria-label={`${l.label} look`}
-                      className="press flex flex-col items-center gap-1.5 flex-shrink-0"
-                      style={{ width: 56, opacity: busy ? 0.5 : 1 }}
+                      className="font-body text-[11px] press"
+                      style={{ color: "var(--glint-1)" }}
                     >
-                      <span className="w-12 h-12 rounded-full block" style={{
-                        background: "linear-gradient(150deg,#9fd8b4 0%,#4a8f7c 45%,#e8b96a 100%)",
-                        filter: l.css,
-                        boxShadow: active ? "0 0 0 2px var(--glint-1)" : "0 0 0 1px var(--hairline-strong)",
-                      }} />
-                      <span className="font-body text-[12px]" style={{ color: active ? "var(--text-primary)" : "var(--text-muted)" }}>{l.label}</span>
+                      Reset
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+                  {[
+                    ["brightness", "Brightness"],
+                    ["contrast", "Contrast"],
+                    ["saturation", "Saturation"],
+                    ["warmth", "Warmth"],
+                  ].map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-2 py-0.5">
+                      <span className="font-body text-[11px] flex-shrink-0" style={{ color: "var(--text-muted)", width: 64 }}>{label}</span>
+                      <input
+                        type="range"
+                        min="-50"
+                        max="50"
+                        step="1"
+                        value={adjust[key]}
+                        disabled={busy}
+                        onChange={(e) => setAdjust((prev) => ({ ...prev, [key]: Number(e.target.value) }))}
+                        aria-label={`${label} adjustment`}
+                        className="flex-1 accent-[var(--glint-1)]"
+                      />
+                      <span className="font-body text-[11px] tabular-nums text-right flex-shrink-0" style={{ color: "var(--text-primary)", width: 28 }}>{adjust[key]}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
             )}
 
             {editorTool === "speed" && (
@@ -18873,6 +19017,7 @@ export default function GlintPrototype() {
       const uiCircles = fetchedCircles.map((c) => ({
         id: c.user.id,
         user: c.user.username,
+        circleName: c.circleName ?? null,
         avatarUrl: c.user.avatarUrl,
         gradient: gradientFor(c.user.id),
         hoursLeft: c.hoursLeft,

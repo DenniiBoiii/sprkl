@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.36",
+    date: "2026-12-06",
+    title: "Circle names, colour controls, and call quality",
+    items: [
+      "Circles now label the top row with the custom circle name the poster chose, and the story header shows it too.",
+      "The editor has brightness, contrast, saturation, and warmth sliders with a live preview.",
+      "Colour adjustments are baked into the upload and saved with project drafts.",
+      "Chats have All and Unread filters, with the unread count on the tab.",
+      "1:1 and group calls show a Good, Fair, or Poor connection indicator.",
+    ],
+  },
+  {
     version: "1.2.35",
     date: "2026-12-06",
     title: "Photo attachments in groups",

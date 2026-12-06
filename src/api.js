@@ -334,6 +334,9 @@ export function uploadVideo(file, { onProgress, effects } = {}) {
     if (effects.flip) params.set("flip", "1");
     if (Number.isFinite(effects.start) && effects.start > 0) params.set("start", String(effects.start));
     if (Number.isFinite(effects.end)) params.set("end", String(effects.end));
+    for (const key of ["brightness", "contrast", "saturation", "warmth"]) {
+      if (Number.isFinite(effects[key]) && effects[key] !== 0) params.set(key, String(effects[key]));
+    }
   }
   const query = params.toString();
 
