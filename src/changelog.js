@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.29",
+    date: "2026-12-06",
+    title: "Draft box, chat search, and forwarding",
+    items: [
+      "The drafts box now has search, sort by newest/oldest/largest, total storage used, and clear all.",
+      "Search inside a conversation to jump to an older message.",
+      "Forward a message to a DM or a group from its action menu.",
+    ],
+  },
+  {
     version: "1.2.28",
     date: "2026-12-06",
     title: "Group call controls",

@@ -3035,6 +3035,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [editingMessage, setEditingMessage] = useState(null);
   const [editDraft, setEditDraft] = useState("");
   const [typingUntil, setTypingUntil] = useState(0);
+  const [threadSearchOpen, setThreadSearchOpen] = useState(false);
+  const [threadSearch, setThreadSearch] = useState("");
+  const [forwardOpen, setForwardOpen] = useState(false);
   const typingSentRef = useRef(0);
   const typingClearRef = useRef(null);
   const [composeOpen, setComposeOpen] = useState(false);
@@ -3237,6 +3240,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setEditingMessage(null);
     setEditDraft("");
     setTypingUntil(0);
+    setThreadSearchOpen(false);
+    setThreadSearch("");
+    setForwardOpen(false);
     try {
       const data = await api.getThread(user.id);
       setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null });
@@ -3310,6 +3316,29 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       toast("Copied");
     } catch {
       toast("Couldn’t copy that message", { tone: "error" });
+    }
+  };
+
+  const forwardToUser = (partner) => {
+    const target = messageMenu;
+    if (!target?.content || !partner?.id) return;
+    setForwardOpen(false);
+    setMessageMenu(null);
+    const tempId = `tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    dm.send(partner.id, target.content, tempId);
+    toast(`Forwarded to @${partner.username}`);
+  };
+
+  const forwardToGroup = async (group) => {
+    const target = messageMenu;
+    if (!target?.content || !group?.id) return;
+    setForwardOpen(false);
+    setMessageMenu(null);
+    try {
+      await api.sendGroupMessage(group.id, target.content);
+      toast(`Forwarded to ${group.name}`);
+    } catch (err) {
+      toast(err.message || "Couldn’t forward that message", { tone: "error" });
     }
   };
 
@@ -3399,6 +3428,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       ...thread.messages.map((m) => ({ kind: "message", at: new Date(m.createdAt).getTime(), data: m })),
       ...(thread.calls || []).map((c) => ({ kind: "call", at: new Date(c.startedAt).getTime(), data: c })),
     ].sort((a, b) => a.at - b.at);
+    const searchQuery = threadSearch.trim().toLowerCase();
+    const visibleTimeline = searchQuery
+      ? timeline.filter((entry) => entry.kind === "message" && (entry.data.content ?? "").toLowerCase().includes(searchQuery))
+      : timeline;
     return (
       <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
         <div className="flex items-center gap-1 px-3 pt-3 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
@@ -3418,6 +3451,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             </div>
           </div>
           <div className="ml-auto flex items-center gap-1">
+            <button onClick={() => { setThreadSearchOpen((open) => !open); setThreadSearch(""); }} aria-label="Search this chat" className="icon-button">
+              <Search size={17} style={{ color: threadSearchOpen ? "var(--glint-1)" : "var(--text-primary)" }} />
+            </button>
             {requestPending || requestDeclined ? (
               <span className="font-body text-[11px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface)", color: "var(--text-muted)" }}>
                 {requestDeclined ? "Declined" : "Request pending"}
@@ -3448,9 +3484,28 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             </p>
           </div>
         )}
+        {threadSearchOpen && (
+          <div className="px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+            <div className="flex items-center gap-2 px-3 py-2 rounded-full" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+              <Search size={14} style={{ color: "var(--text-muted)" }} />
+              <input
+                autoFocus
+                value={threadSearch}
+                onChange={(e) => setThreadSearch(e.target.value)}
+                placeholder="Search this chat"
+                aria-label="Search this chat"
+                className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px]"
+                style={{ color: "var(--text-primary)" }}
+              />
+              {threadSearch && (
+                <button onClick={() => setThreadSearch("")} aria-label="Clear chat search" className="p-0.5"><X size={12} style={{ color: "var(--text-muted)" }} /></button>
+              )}
+            </div>
+          </div>
+        )}
 
         <div ref={scrollRef} className="flex-1 overflow-y-scroll px-4 py-3 space-y-2" style={{ scrollbarWidth: "none" }}>
-          {timeline.map((entry) => {
+          {visibleTimeline.map((entry) => {
             if (entry.kind === "call") {
               const c = entry.data;
               const out = c.callerId === currentUser.id;
@@ -3509,6 +3564,12 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               </div>
             );
           })}
+          {searchQuery && visibleTimeline.length === 0 && (
+            <div className="py-10 text-center">
+              <Search size={24} color="var(--text-muted)" />
+              <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>No messages match “{threadSearch}”.</p>
+            </div>
+          )}
         </div>
 
         {sendError && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{sendError}</p>}
@@ -3570,6 +3631,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <Pencil size={15} style={{ color: "var(--text-muted)" }} />
                 </button>
               )}
+              <button onClick={() => setForwardOpen(true)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Forward</span>
+                <Share2 size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
               <button onClick={copyMessage} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Copy text</span>
                 <Copy size={15} style={{ color: "var(--text-muted)" }} />
@@ -3580,6 +3645,46 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <Trash2 size={15} style={{ color: "var(--danger)" }} />
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {forwardOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setForwardOpen(false)}>
+            <div className="rounded-t-3xl p-5 max-h-[70%] flex flex-col" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-3">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Forward to</p>
+                <button onClick={() => setForwardOpen(false)} aria-label="Close forward" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <div className="overflow-y-scroll flex-1 min-h-0" style={{ scrollbarWidth: "none" }}>
+                {(conversations ?? []).map((c) => (
+                  <button key={c.partner.id} onClick={() => forwardToUser(c.partner)} className="w-full flex items-center gap-3 px-1 py-2.5 press" aria-label={`Forward to @${c.partner.username}`}>
+                    <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(c.partner.id)[0]}, ${gradientFor(c.partner.id)[1]})` }}>
+                      {avatarSrc(c.partner.avatarUrl) && <img src={avatarSrc(c.partner.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                    </div>
+                    <div className="min-w-0 flex-1 text-left">
+                      <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{c.partner.displayName || c.partner.username}</p>
+                      <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>@{c.partner.username}</p>
+                    </div>
+                    <Send size={14} style={{ color: "var(--glint-1)" }} />
+                  </button>
+                ))}
+                {groups.map((g) => (
+                  <button key={g.id} onClick={() => forwardToGroup(g)} className="w-full flex items-center gap-3 px-1 py-2.5 press" aria-label={`Forward to ${g.name}`}>
+                    <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: "linear-gradient(135deg, var(--glint-1), var(--glint-2))" }}>
+                      <Users size={16} color="var(--void)" />
+                    </div>
+                    <div className="min-w-0 flex-1 text-left">
+                      <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{g.name}</p>
+                      <p className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>Group · {g.memberCount ?? "members"}</p>
+                    </div>
+                    <Send size={14} style={{ color: "var(--glint-1)" }} />
+                  </button>
+                ))}
+                {(conversations ?? []).length === 0 && groups.length === 0 && (
+                  <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>Start a conversation first, then forward messages into it.</p>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -15428,6 +15533,9 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
   const [drafts, setDrafts] = useState([]);
   const [draftsLoaded, setDraftsLoaded] = useState(false);
   const [draftsError, setDraftsError] = useState(null);
+  const [draftQuery, setDraftQuery] = useState("");
+  const [draftSort, setDraftSort] = useState("newest");
+  const [draftClearOpen, setDraftClearOpen] = useState(false);
   // The profile grid is server-authoritative. The global feed can be filtered
   // by a feedprint lens or a page limit, so it is not a safe source for "my
   // uploads" — a post can exist and still be missing from `pulses`. Merge the
@@ -15492,6 +15600,54 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
       await deleteDraft(id);
     } catch {
       toast("Couldn’t delete that draft", { tone: "error" });
+      refreshDrafts();
+    }
+  };
+
+  const draftBytes = (draft) => {
+    const seen = new Set();
+    let total = 0;
+    const add = (file) => {
+      if (!file || seen.has(file)) return;
+      seen.add(file);
+      if (Number.isFinite(file.size)) total += file.size;
+    };
+    add(draft.blob);
+    (draft.segments ?? []).forEach((segment) => add(segment.file));
+    (draft.project?.clips ?? []).forEach((clip) => add(clip.file));
+    (draft.project?.audioTracks ?? []).forEach((track) => add(track.file));
+    return total;
+  };
+
+  const formatBytes = (bytes) => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+    if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${Math.round(bytes)} B`;
+  };
+
+  const filteredDrafts = drafts
+    .filter((draft) => {
+      const query = draftQuery.trim().toLowerCase();
+      if (!query) return true;
+      return `${draft.caption ?? ""} ${draft.audioLabel ?? ""} ${draft.mode ?? ""}`.toLowerCase().includes(query);
+    })
+    .sort((a, b) => {
+      if (draftSort === "oldest") return a.createdAt - b.createdAt;
+      if (draftSort === "largest") return draftBytes(b) - draftBytes(a);
+      return b.createdAt - a.createdAt;
+    });
+  const totalDraftBytes = drafts.reduce((sum, draft) => sum + draftBytes(draft), 0);
+
+  const clearAllDrafts = async () => {
+    const ids = drafts.map((draft) => draft.id);
+    setDrafts([]);
+    setDraftClearOpen(false);
+    try {
+      await Promise.all(ids.map((id) => deleteDraft(id)));
+      toast("Drafts cleared");
+    } catch {
+      toast("Couldn’t clear every draft", { tone: "error" });
       refreshDrafts();
     }
   };
@@ -15725,8 +15881,40 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
       </div>
 
       {sub === "drafts" ? (
-        <div className="grid grid-cols-3 gap-0.5 p-0.5">
-          {drafts.map((draft) => (
+        <div>
+          {draftsLoaded && drafts.length > 0 && (
+            <div className="px-3 pt-2 pb-2">
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 px-3 py-2 rounded-full flex-1" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+                  <Search size={14} style={{ color: "var(--text-muted)" }} />
+                  <input
+                    value={draftQuery}
+                    onChange={(e) => setDraftQuery(e.target.value)}
+                    placeholder="Search drafts"
+                    aria-label="Search drafts"
+                    className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px]"
+                    style={{ color: "var(--text-primary)" }}
+                  />
+                </div>
+                <span className="font-body text-[11px] flex-shrink-0" style={{ color: "var(--text-muted)" }}>{formatBytes(totalDraftBytes)}</span>
+              </div>
+              <div className="flex items-center gap-1.5 mt-2">
+                {[["newest", "Newest"], ["oldest", "Oldest"], ["largest", "Largest"]].map(([id, label]) => (
+                  <button key={id} onClick={() => setDraftSort(id)} aria-pressed={draftSort === id} className={`chip !py-1 !text-[11px] ${draftSort === id ? "chip--solid" : ""}`}>{label}</button>
+                ))}
+                <button onClick={() => setDraftClearOpen((open) => !open)} className="chip !py-1 !text-[11px] ml-auto" style={{ color: "var(--danger)" }}>Clear all</button>
+              </div>
+              {draftClearOpen && (
+                <div className="flex items-center gap-2 mt-2 rounded-xl px-3 py-2" style={{ background: "rgba(255,90,95,0.1)", border: "1px solid rgba(255,90,95,0.3)" }}>
+                  <p className="font-body text-[11px] flex-1" style={{ color: "var(--text-primary)" }}>Delete all {drafts.length} drafts?</p>
+                  <button onClick={() => setDraftClearOpen(false)} className="chip !py-1 !text-[11px]">Cancel</button>
+                  <button onClick={clearAllDrafts} className="chip !py-1 !text-[11px] chip--solid" style={{ background: "var(--danger)", color: "#fff", borderColor: "transparent" }}>Delete</button>
+                </div>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-3 gap-0.5 p-0.5">
+          {filteredDrafts.map((draft) => (
             <div key={draft.id} className="relative aspect-square overflow-hidden" style={{ background: "linear-gradient(135deg, var(--surface-3), var(--void))" }}>
               <button
                 onClick={() => onOpenDraft?.(draft)}
@@ -15787,6 +15975,13 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
               </p>
             </div>
           )}
+          {draftsLoaded && !draftsError && drafts.length > 0 && filteredDrafts.length === 0 && (
+            <div className="col-span-3 flex flex-col items-center justify-center py-16">
+              <Search size={26} color="var(--text-muted)" />
+              <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>No drafts match “{draftQuery}”.</p>
+            </div>
+          )}
+          </div>
         </div>
       ) : (
       <div className="grid grid-cols-3 gap-0.5 p-0.5">

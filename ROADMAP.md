@@ -98,6 +98,12 @@ Shipped in v1.2.28:
   reactions, share your screen, and (as host) mute everyone else.
 - 1:1 calls: reactions.
 
+Shipped in v1.2.29:
+
+- Search inside a conversation.
+- Forward a message to a DM or a group.
+- The drafts box has search, sort, storage size, and clear all.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -110,8 +116,8 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
-- **Message polish:** threads/replies, pinned messages, forwarding, search
-  inside a thread, drag-and-drop attachments, and scheduled send.
+- **Message polish:** threads/replies, pinned messages, drag-and-drop
+  attachments, and scheduled send.
 - **Presence and inbox:** typing indicators in groups, per-chat mute/snooze,
   archive, folder tabs, and a unified unread badge across DMs and requests.
 
@@ -143,11 +149,14 @@ Next, in rough priority order:
 save together: clips, trim, speed, text/sticker layers, music/voice tracks,
 caption, topics and hashtags all reopen in the same state.
 
+**Draft box shipped in v1.2.29:** search, sort by newest/oldest/largest,
+device storage size, and clear all. The editor also saves from inside the
+timeline.
+
 Next editor improvements, learned from TikTok's NLE/CutSame editor and
 Instagram's JumpCut/IGLU editor:
 
-- Draft box (search, sort, select all, storage size) and a save-draft action
-  from every editor step.
+- A save-draft action from every editor step and select-all/delete-selected.
 - Timeline: ripple delete, split at playhead, multi-track layers, keyframes,
   transitions, audio waveform, beat markers.
 - Colour: LUT/filter packs, brightness/contrast/saturation/temperature/tint/
