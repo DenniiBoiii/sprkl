@@ -199,6 +199,7 @@ const AUDIO_DIR = path.join(MEDIA_DIR, "audio")
 const STAMP_DIR = path.join(MEDIA_DIR, "stamps")
 const COVER_DIR = path.join(MEDIA_DIR, "covers")
 const PHOTO_DIR = path.join(MEDIA_DIR, "photos")
+const FILE_DIR = path.join(MEDIA_DIR, "files")
 export const TMP_DIR = path.join(MEDIA_DIR, "tmp")
 
 // Default raised from 200MB alongside the 15s→120s duration limit: a 120s
@@ -210,7 +211,7 @@ export const MAX_UPLOAD_BYTES = Number(process.env.GLINT_MAX_UPLOAD_MB ?? 500) *
 // Keys are one of exactly three shapes: a video, a thumbnail, or a banner image
 // — each a 32-hex-char id. Because the pattern allows no "/" beyond the
 // namespace and no "..", a validated key can never escape MEDIA_DIR.
-export const MEDIA_KEY_PATTERN = /^(videos\/[a-f0-9]{32}\.mp4|thumbs\/[a-f0-9]{32}\.jpg|photos\/[a-f0-9]{32}\.jpg|banners\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|avatars\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|clips\/[a-f0-9]{32}\.(mp4|webm)|overlays\/[a-f0-9]{32}\.png|audio\/[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|webm)|stamps\/[a-f0-9]{32}\.png|covers\/[a-f0-9]{32}\.png)$/
+export const MEDIA_KEY_PATTERN = /^(videos\/[a-f0-9]{32}\.mp4|thumbs\/[a-f0-9]{32}\.jpg|photos\/[a-f0-9]{32}\.jpg|banners\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|avatars\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|clips\/[a-f0-9]{32}\.(mp4|webm)|overlays\/[a-f0-9]{32}\.png|audio\/[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|webm)|stamps\/[a-f0-9]{32}\.png|covers\/[a-f0-9]{32}\.png|files\/[a-f0-9]{32}\.[A-Za-z0-9]{1,10})$/
 
 // Banner images (profile header) — GIF/JPEG/PNG/WebP, kept modestly sized.
 export const MAX_BANNER_BYTES = 8 * 1024 * 1024
@@ -241,7 +242,7 @@ export function existsKey(key: unknown): boolean {
 }
 
 export function ensureMediaDirs(): void {
-  for (const dir of [MEDIA_DIR, VIDEO_DIR, THUMB_DIR, PHOTO_DIR, BANNER_DIR, AVATAR_DIR, CLIPS_DIR, OVERLAY_DIR, AUDIO_DIR, STAMP_DIR, COVER_DIR, TMP_DIR]) {
+  for (const dir of [MEDIA_DIR, VIDEO_DIR, THUMB_DIR, PHOTO_DIR, BANNER_DIR, AVATAR_DIR, CLIPS_DIR, OVERLAY_DIR, AUDIO_DIR, STAMP_DIR, COVER_DIR, FILE_DIR, TMP_DIR]) {
     fs.mkdirSync(dir, { recursive: true })
   }
 }
@@ -294,6 +295,7 @@ export function audioExtForMime(mime: string): string | null {
   return AUDIO_EXT_BY_MIME[mime.toLowerCase()] ?? null
 }
 export const MAX_AUDIO_BYTES = 20 * 1024 * 1024
+export const MAX_FILE_BYTES = 50 * 1024 * 1024
 
 export function saveAudio(buffer: Buffer, ext: string): string {
   ensureMediaDirs()

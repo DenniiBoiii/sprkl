@@ -4,6 +4,7 @@ import cors from "cors"
 import fs from "node:fs"
 import fsp from "node:fs/promises"
 import crypto from "node:crypto"
+import path from "node:path"
 import archiver from "archiver"
 import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
@@ -45,6 +46,7 @@ import {
   audioExtForMime,
   saveAudio,
   MAX_AUDIO_BYTES,
+  MAX_FILE_BYTES,
   saveStampDesign,
   saveCover,
   DEFAULT_EFFECTS,
@@ -2794,6 +2796,54 @@ app.post("/media/photo", requireAuth, (req: Request, res: Response) => {
   req.on("error", () => {
     aborted = true
     if (!res.headersSent) res.status(500).json({ error: "couldn't save the photo" })
+  })
+})
+
+// POST /media/file — a generic chat attachment. Raw bytes in, stored as-is
+// under files/ with the original name in the message row. No transcoding: a
+// PDF or ZIP should come back byte-for-byte.
+app.post("/media/file", requireAuth, (req: Request, res: Response) => {
+  let rawName = String(req.headers["x-file-name"] ?? "file")
+  try { rawName = decodeURIComponent(rawName) } catch { /* keep raw */ }
+  const name = rawName.slice(0, 140).replace(/[^\w.\- ]+/g, "_") || "file"
+  const mime = String(req.headers["x-file-mime"] ?? req.headers["content-type"] ?? "application/octet-stream").slice(0, 120)
+  const declared = Number(req.headers["content-length"])
+  if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
+    return res.status(413).json({ error: "files must be under 50MB" })
+  }
+  const chunks: Buffer[] = []
+  let size = 0
+  let aborted = false
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length
+    if (size > MAX_FILE_BYTES) {
+      aborted = true
+      req.unpipe()
+      req.destroy()
+      if (!res.headersSent) res.status(413).json({ error: "files must be under 50MB" })
+      return
+    }
+    chunks.push(chunk)
+  })
+  req.on("end", async () => {
+    if (aborted) return
+    if (size === 0) return res.status(400).json({ error: "the upload was empty" })
+    try {
+      const id = crypto.randomUUID().replace(/-/g, "")
+      const extMatch = /\.([A-Za-z0-9]{1,10})$/.exec(name)
+      const ext = extMatch ? `.${extMatch[1].toLowerCase()}` : ""
+      const key = `files/${id}${ext}`
+      await fsp.mkdir(path.dirname(keyPath(key)), { recursive: true })
+      await fsp.writeFile(keyPath(key), Buffer.concat(chunks))
+      res.status(201).json({ fileKey: key, name, size, mime })
+    } catch (err) {
+      console.error("file upload failed:", err)
+      res.status(500).json({ error: "couldn't save that file" })
+    }
+  })
+  req.on("error", () => {
+    aborted = true
+    if (!res.headersSent) res.status(500).json({ error: "couldn't save that file" })
   })
 })
 

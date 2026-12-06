@@ -547,6 +547,9 @@ model Message {
   content         String
   mediaKey        String?
   mediaType       String?
+  fileName        String?
+  fileSize        Int?
+  fileMime        String?
   readByRecipient Boolean  @default(false)
   // True while this message belongs to an unaccepted stranger thread. The
   // recipient sees it under Requests; accepting flips the whole thread.
@@ -631,6 +634,9 @@ model GroupMessage {
   content      String
   mediaKey     String?
   mediaType    String?
+  fileName     String?
+  fileSize     Int?
+  fileMime     String?
   replyToId    String?
   replyPreview String?
   replyAuthor  String?

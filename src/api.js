@@ -720,10 +720,15 @@ export function getGroup(groupId) {
   return request(`/groups/${groupId}`);
 }
 
-export function sendGroupMessage(groupId, content, replyToId = null, mediaKey = null, mediaType = null) {
+export function sendGroupMessage(groupId, content, replyToId = null, mediaKey = null, mediaType = null, fileMeta = null) {
   return request(`/groups/${groupId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ content, ...(replyToId ? { replyToId } : {}), ...(mediaKey ? { mediaKey, mediaType } : {}) }),
+    body: JSON.stringify({
+      content,
+      ...(replyToId ? { replyToId } : {}),
+      ...(mediaKey ? { mediaKey, mediaType } : {}),
+      ...(fileMeta ? { fileName: fileMeta.name, fileSize: fileMeta.size, fileMime: fileMeta.mime } : {}),
+    }),
   });
 }
 
@@ -902,6 +907,29 @@ export function adminSetStamp(userId, enabled, code) {
   return request(`/admin/users/${userId}/stamp`, {
     method: "POST",
     body: JSON.stringify({ enabled, code }),
+  });
+}
+
+export function uploadFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/media/file`);
+    const token = getToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name || "file"));
+    xhr.setRequestHeader("X-File-Mime", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let body = {};
+      try { body = JSON.parse(xhr.responseText); } catch { /* ignore */ }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
+      reject(new Error(body.error || `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("Upload failed — check your connection"));
+    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    xhr.send(file);
   });
 }
 

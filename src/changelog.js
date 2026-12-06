@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.43",
+    date: "2026-12-07",
+    title: "File attachments in chats",
+    items: [
+      "Attach any file up to 50MB in a 1:1 or group chat.",
+      "File bubbles show the original name and size and download the file.",
+      "Files survive reloads; replies quote “File”.",
+      "The inbox and group list preview the file name.",
+    ],
+  },
+  {
     version: "1.2.42",
     date: "2026-12-07",
     title: "Centred tabs and new editor looks",

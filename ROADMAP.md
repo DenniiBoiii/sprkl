@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: UI polish and new editor looks shipped in v1.2.42.**
+**Status: chat file attachments shipped in v1.2.43.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -187,6 +187,11 @@ Shipped in v1.2.42:
 - Care Centre tabs are centred and spaced for larger screens.
 - New editor looks: Sunset, Forest, Cyber, and Film, baked server-side.
 
+Shipped in v1.2.43:
+
+- Attach any file up to 50MB in 1:1 and group chats. The bubble shows the
+  name and size, downloads from the original file, and survives reloads.
+
 Next, in rough priority order:
 
 - **Call controls:** beauty and filters. (Quality indicator in v1.2.36;
@@ -201,7 +206,7 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, block/report inside a call, and an end-to-end encryption
   indicator. (Recording consent shipped in v1.2.39.)
-- **Message polish:** full threads, file attachments, and folder tabs.
+- **Message polish:** full threads and folder tabs.
 - **Presence and inbox:** folder tabs and a unified unread badge across DMs
   and requests. (All/Unread tabs shipped in v1.2.36.)
 

@@ -202,6 +202,9 @@ type SerializedMessage = {
   content: string
   mediaKey: string | null
   mediaType: string | null
+  fileName: string | null
+  fileSize: number | null
+  fileMime: string | null
   readByRecipient: boolean
   requested: boolean
   replyTo: { id: string; content: string; author: string } | null
@@ -218,6 +221,9 @@ const serializeMessage = (m: Message, viewerId: string): SerializedMessage => ({
   content: m.content,
   mediaKey: m.mediaKey ?? null,
   mediaType: m.mediaType ?? null,
+  fileName: m.fileName ?? null,
+  fileSize: m.fileSize ?? null,
+  fileMime: m.fileMime ?? null,
   readByRecipient: m.readByRecipient,
   requested: m.requested,
   replyTo: m.replyToId ? { id: m.replyToId, content: m.replyPreview ?? "", author: m.replyAuthor ?? "" } : null,
@@ -994,8 +1000,11 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const to = msg.to
         const tempId = msg.tempId
         const content = typeof msg.content === "string" ? (msg.content as string).trim() : ""
-        const mediaKey = typeof msg.mediaKey === "string" && /^photos\/[A-Za-z0-9._-]+$/.test(msg.mediaKey) ? msg.mediaKey : null
-        const mediaType = mediaKey ? "PHOTO" : null
+        const mediaKey = typeof msg.mediaKey === "string" && /^(photos|files)\/[A-Za-z0-9._-]+$/.test(msg.mediaKey) ? msg.mediaKey : null
+        const mediaType = mediaKey ? (mediaKey.startsWith("files/") ? "FILE" : "PHOTO") : null
+        const fileName = mediaType === "FILE" && typeof msg.fileName === "string" ? msg.fileName.slice(0, 140) : null
+        const fileSize = mediaType === "FILE" && Number.isFinite(Number(msg.fileSize)) ? Math.max(0, Math.round(Number(msg.fileSize))) : null
+        const fileMime = mediaType === "FILE" && typeof msg.fileMime === "string" ? msg.fileMime.slice(0, 120) : null
 
         if (typeof to !== "string" || to === userId) {
           return ws.send(JSON.stringify({ kind: "error", tempId, message: "You can't message that person" }))
@@ -1061,12 +1070,12 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           const inThread = ref && ((ref.senderId === userId && ref.recipientId === to) || (ref.senderId === to && ref.recipientId === userId))
           if (inThread && !ref.deletedAt) {
             replyToId = ref.id
-            replyPreview = ref.content ? ref.content.slice(0, 140) : ref.mediaKey ? "Photo" : ""
+            replyPreview = ref.content ? ref.content.slice(0, 140) : ref.mediaKey ? (ref.mediaKey.startsWith("files/") ? "File" : "Photo") : ""
             replyAuthor = ref.sender.username
           }
         }
         const message = await prisma.message.create({
-          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), mediaKey, mediaType, requested, replyToId, replyPreview, replyAuthor },
+          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), mediaKey, mediaType, fileName, fileSize, fileMime, requested, replyToId, replyPreview, replyAuthor },
         })
 
         const [sender, recipientUser, chatPref] = await Promise.all([
@@ -1090,7 +1099,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           if (!quiet && !chatMuted && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `Message request from @${sender.username}` : "Message request",
-              body: content ? content.slice(0, 160) : "Photo",
+              body: content ? content.slice(0, 160) : mediaType === "FILE" ? (fileName || "File") : "Photo",
               data: { kind: "dm", from: userId },
             })
           }
@@ -1102,7 +1111,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           if (!quiet && !chatMuted && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `@${sender.username}` : "New message",
-              body: content ? content.slice(0, 160) : "Photo",
+              body: content ? content.slice(0, 160) : mediaType === "FILE" ? (fileName || "File") : "Photo",
               data: { kind: "dm", from: userId },
             })
           }
@@ -1269,7 +1278,7 @@ export function registerDmRoutes(
       where: { OR: [{ senderId: me }, { recipientId: me }] },
       orderBy: { createdAt: "desc" },
       take: 500,
-      select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, fileName: true, fileSize: true, fileMime: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const blocked = await blockedUserIds(prisma, me)
@@ -1317,7 +1326,7 @@ export function registerDmRoutes(
           unread: t.unread,
           mutedUntil: pref?.mutedUntil ?? null,
           archived: pref?.archived ?? false,
-          lastMessage: t.last ? { content: t.last.content, mediaKey: t.last.mediaKey, mediaType: t.last.mediaType, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
+          lastMessage: t.last ? { content: t.last.content, mediaKey: t.last.mediaKey, mediaType: t.last.mediaType, fileName: t.last.fileName, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
         }
       })
       .filter((c) => c.partner !== null)
@@ -1418,7 +1427,7 @@ export function registerDmRoutes(
       ? await prisma.message.findMany({
           where: { recipientId: me, requested: true, senderId: { in: senderIds } },
           orderBy: { createdAt: "desc" },
-          select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
+          select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, fileName: true, fileSize: true, fileMime: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
         })
       : []
     const latest = new Map<string, (typeof messages)[number]>()
@@ -1492,7 +1501,7 @@ export function registerDmRoutes(
         ],
       },
       orderBy: { createdAt: "asc" },
-      select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, fileName: true, fileSize: true, fileMime: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const calls = await prisma.call.findMany({
@@ -1681,13 +1690,16 @@ export function registerDmRoutes(
   const GROUP_INCLUDE = {
     members: { include: { user: { select: GROUP_USER_SELECT } } },
   } as const
-  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; mediaKey?: string | null; mediaType?: string | null; replyToId?: string | null; replyPreview?: string | null; replyAuthor?: string | null; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
+  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; mediaKey?: string | null; mediaType?: string | null; fileName?: string | null; fileSize?: number | null; fileMime?: string | null; replyToId?: string | null; replyPreview?: string | null; replyAuthor?: string | null; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
     id: m.id,
     groupId: m.groupId,
     senderId: m.senderId,
     content: m.content,
     mediaKey: m.mediaKey ?? null,
     mediaType: m.mediaType ?? null,
+    fileName: m.fileName ?? null,
+    fileSize: m.fileSize ?? null,
+    fileMime: m.fileMime ?? null,
     replyTo: m.replyToId ? { id: m.replyToId, content: m.replyPreview ?? "", author: m.replyAuthor ?? "" } : null,
     editedAt: m.editedAt ?? null,
     deletedAt: m.deletedAt ?? null,
@@ -1763,8 +1775,11 @@ export function registerDmRoutes(
 
   app.post("/groups/:id/messages", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
     const content = typeof req.body?.content === "string" ? req.body.content.trim() : ""
-    const mediaKey = typeof req.body?.mediaKey === "string" && /^photos\/[A-Za-z0-9._-]+$/.test(req.body.mediaKey) ? req.body.mediaKey : null
-    const mediaType = mediaKey ? "PHOTO" : null
+    const mediaKey = typeof req.body?.mediaKey === "string" && /^(photos|files)\/[A-Za-z0-9._-]+$/.test(req.body.mediaKey) ? req.body.mediaKey : null
+    const mediaType = mediaKey ? (mediaKey.startsWith("files/") ? "FILE" : "PHOTO") : null
+    const fileName = mediaType === "FILE" && typeof req.body?.fileName === "string" ? req.body.fileName.slice(0, 140) : null
+    const fileSize = mediaType === "FILE" && Number.isFinite(Number(req.body?.fileSize)) ? Math.max(0, Math.round(Number(req.body.fileSize))) : null
+    const fileMime = mediaType === "FILE" && typeof req.body?.fileMime === "string" ? req.body.fileMime.slice(0, 120) : null
     if (!content && !mediaKey) return res.status(400).json({ error: "Message can't be empty" })
     if (content.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: "Message is too long" })
     const group = await prisma.groupChat.findFirst({
@@ -1787,7 +1802,7 @@ export function registerDmRoutes(
       }
     }
     const message = await prisma.groupMessage.create({
-      data: { groupId: group.id, senderId: req.user!.id, content, mediaKey, mediaType, replyToId, replyPreview, replyAuthor },
+      data: { groupId: group.id, senderId: req.user!.id, content, mediaKey, mediaType, fileName, fileSize, fileMime, replyToId, replyPreview, replyAuthor },
       include: { sender: { select: GROUP_USER_SELECT } },
     })
     const payload = { kind: "group-message", groupId: group.id, message: serializeGroupMessage(message) }
