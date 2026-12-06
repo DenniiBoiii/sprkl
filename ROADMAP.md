@@ -52,7 +52,7 @@ Shipped in v1.2.30:
 Next for live:
 
 - Live replays and clips, and a live cover image.
-- A moderator role for guests, slow-mode countdown in chat, and stream health.
+- Slow-mode countdown in chat and more live moderation tools.
 - A larger room needs an SFU, TURN, and recording; that is separate work.
 
 Still open for a public, large-audience version:
@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.37.**
+**Status: live moderators and call waiting shipped in v1.2.38.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -151,6 +151,14 @@ Shipped in v1.2.37:
   time. A scheduled strip shows pending sends and lets you cancel them.
 - Search inside a group chat.
 
+Shipped in v1.2.38:
+
+- Live guest moderators: the host can promote a guest, and moderators can
+  mute, kick, and report viewers.
+- Live stream health shows Strong / Fair / Weak to the host.
+- Call waiting: a second caller gets a waiting banner. Switch ends the
+  current call and answers the new one; decline sends busy.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -159,8 +167,8 @@ Next, in rough priority order:
 - **Group calls:** more host controls and a larger participant cap.
 - **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,
   call-quality indicator, and a clear "reconnecting" state.
-- **Call handling:** call waiting, switch between calls, add someone to a call,
-  transfer, scheduled calls, call-back, and video voicemail.
+- **Call handling:** add someone to a call, transfer, scheduled calls,
+  call-back, and video voicemail. (Call waiting and switch shipped in v1.2.38.)
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.

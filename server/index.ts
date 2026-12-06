@@ -3747,7 +3747,8 @@ app.post("/live/:id/report", requireAuth, async (req: Request, res: Response) =>
   const live = getLiveInfo(req.params.id)
   if (!live) return res.status(404).json({ error: "live not found" })
   const isModerator = req.user!.role === "MODERATOR" || req.user!.role === "ADMIN"
-  if (live.hostId !== req.user!.id && !isModerator) {
+  const isLiveModerator = Array.isArray((live as any).moderators) && (live as any).moderators.includes(req.user!.id)
+  if (live.hostId !== req.user!.id && !isModerator && !isLiveModerator) {
     return res.status(403).json({ error: "only the host can report someone in this live" })
   }
   const { userId, message } = req.body ?? {}

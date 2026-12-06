@@ -29,6 +29,24 @@ type ActiveGroupCall = {
 }
 const groupCalls = new Map<string, ActiveGroupCall>()
 
+// One active 1:1 call per user. A second caller gets a call-waiting offer
+// instead of ringing over the current call.
+const activeCalls = new Map<string, { callId: string; partnerId: string }>()
+
+function clearActiveCall(userId: string, callId: string) {
+  const entry = activeCalls.get(userId)
+  if (entry?.callId === callId) activeCalls.delete(userId)
+  const partner = entry ? activeCalls.get(entry.partnerId) : null
+  if (partner?.callId === callId) activeCalls.delete(entry!.partnerId)
+}
+
+function leaveActiveCall(userId: string) {
+  const entry = activeCalls.get(userId)
+  if (!entry) return
+  clearActiveCall(userId, entry.callId)
+  sendToUser(entry.partnerId, { kind: "call-end", callId: entry.callId, from: userId })
+}
+
 // ---------------------------------------------------------------------------
 // Live rooms. Host-only WebRTC star: the host publishes one camera/mic stream
 // and opens a peer connection to each viewer. Viewers are receive-only. The
@@ -52,6 +70,7 @@ type ActiveLive = {
   viewers: Set<string>
   guests: Set<string>
   guestRequests: Set<string>
+  moderators: Set<string>
   slowSeconds: number
   lastChatAt: Map<string, number>
   pinned: LiveChatMessage | null
@@ -70,7 +89,7 @@ const MAX_LIVE_TITLE = 80
 const MAX_LIVE_CHAT_LENGTH = 300
 
 function livePayload(kind: string, room: ActiveLive, extra: Record<string, unknown> = {}) {
-  return { kind, liveId: room.id, title: room.title, hostId: room.hostId, voiceOnly: room.voiceOnly, viewerCount: room.viewers.size, ...extra }
+  return { kind, liveId: room.id, title: room.title, hostId: room.hostId, voiceOnly: room.voiceOnly, moderators: [...room.moderators], viewerCount: room.viewers.size, ...extra }
 }
 
 function broadcastLive(room: ActiveLive, payload: Record<string, unknown>, except?: string) {
@@ -102,7 +121,7 @@ async function endLiveRoom(prisma: PrismaClient, room: ActiveLive, by: string) {
 
 export function getLiveInfo(liveId: string) {
   const room = liveRooms.get(liveId)
-  return room ? { id: room.id, hostId: room.hostId, title: room.title } : null
+  return room ? { id: room.id, hostId: room.hostId, title: room.title, moderators: [...room.moderators] } : null
 }
 
 export function getLiveViewerCounts(): Record<string, number> {
@@ -118,6 +137,7 @@ async function leaveLiveRooms(prisma: PrismaClient, userId: string) {
       continue
     }
     if (room.guests.delete(userId)) {
+      room.moderators.delete(userId)
       sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId }))
       continue
     }
@@ -359,6 +379,30 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             return
           }
         }
+        if (msg.kind === "call-offer") {
+          const busy = activeCalls.get(to)
+          if (busy && busy.callId !== callId) {
+            const fromUser = await prisma.user.findUnique({
+              where: { id: userId },
+              select: { id: true, username: true, displayName: true, avatarUrl: true },
+            })
+            sendToUser(to, {
+              kind: "call-waiting",
+              callId,
+              from: userId,
+              fromUser,
+              callType: msg.callType === "video" ? "video" : "audio",
+              sdp: msg.sdp,
+            })
+            const callType = msg.callType === "video" ? CallType.VIDEO : CallType.AUDIO
+            await prisma.call.upsert({
+              where: { callId },
+              update: {},
+              create: { callId, callerId: userId, calleeId: to, type: callType, status: CallStatus.RINGING },
+            }).catch(() => {})
+            return
+          }
+        }
         const payload: Record<string, unknown> = { ...msg, from: userId }
         if (msg.kind === "call-offer") {
           payload.fromUser = await prisma.user.findUnique({
@@ -379,11 +423,14 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             }).catch(() => {})
           }, 45_000)
         } else if (msg.kind === "call-answer") {
+          activeCalls.set(userId, { callId, partnerId: to })
+          activeCalls.set(to, { callId, partnerId: userId })
           await prisma.call.updateMany({
             where: { callId },
             data: { status: CallStatus.ANSWERED, answeredAt: new Date() },
           }).catch(() => {})
         } else if (msg.kind === "call-end") {
+          clearActiveCall(userId, callId)
           const call = await prisma.call.findUnique({ where: { callId } }).catch(() => null)
           if (call) {
             const now = new Date()
@@ -397,6 +444,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             }).catch(() => {})
           }
         } else if (msg.kind === "call-reject") {
+          clearActiveCall(userId, callId)
           await prisma.call.updateMany({
             where: { callId },
             data: { status: CallStatus.REJECTED, endedAt: new Date() },
@@ -584,6 +632,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           viewers: new Set(),
           guests: new Set(),
           guestRequests: new Set(),
+          moderators: new Set(),
           slowSeconds: 0,
           lastChatAt: new Map(),
           pinned: null,
@@ -709,6 +758,19 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         room.chat.push(chat)
         if (room.chat.length > MAX_LIVE_CHAT) room.chat.splice(0, room.chat.length - MAX_LIVE_CHAT)
         broadcastLive(room, livePayload("live-chat", room, { message: chat }))
+        return
+      }
+
+      if (msg.kind === "live-moderator") {
+        const liveId = msg.liveId
+        const targetId = msg.userId
+        if (typeof liveId !== "string" || typeof targetId !== "string") return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId) return
+        if (!room.guests.has(targetId)) return
+        if (msg.enabled === false) room.moderators.delete(targetId)
+        else room.moderators.add(targetId)
+        broadcastLive(room, livePayload("live-moderator-changed", room, { moderators: [...room.moderators] }))
         return
       }
 
@@ -885,7 +947,11 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const targetId = msg.userId
         if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
         const room = liveRooms.get(liveId)
-        if (!room || room.hostId !== userId) return
+        if (!room) return
+        const isHost = room.hostId === userId
+        const isModerator = room.moderators.has(userId)
+        if (!isHost && !isModerator) return
+        if (!isHost && !room.viewers.has(targetId)) return
         if (!room.guests.has(targetId) && !room.viewers.has(targetId)) return
         if (msg.kind === "live-mute") room.muted.add(targetId)
         else room.muted.delete(targetId)
@@ -899,11 +965,16 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const targetId = msg.userId
         if (typeof liveId !== "string" || typeof targetId !== "string" || targetId === userId) return
         const room = liveRooms.get(liveId)
-        if (!room || room.hostId !== userId) return
+        if (!room) return
+        const isHost = room.hostId === userId
+        const isModerator = room.moderators.has(userId)
+        if (!isHost && !isModerator) return
+        if (!isHost && !room.viewers.has(targetId)) return
         if (!room.guests.has(targetId) && !room.viewers.has(targetId)) return
         room.kicked.add(targetId)
         room.muted.delete(targetId)
         room.guestRequests.delete(targetId)
+        room.moderators.delete(targetId)
         if (room.guests.delete(targetId)) {
           sendToUser(targetId, { kind: "live-cohost-ended", liveId, by: userId })
           sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId: targetId }))
@@ -1071,13 +1142,19 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
       removeSocket(userId, ws)
       leaveGroupCalls()
       void leaveLiveRooms(prisma, userId)
-      if (!isUserOnline(userId)) void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+      if (!isUserOnline(userId)) {
+        leaveActiveCall(userId)
+        void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+      }
     })
     ws.on("error", () => {
       removeSocket(userId, ws)
       leaveGroupCalls()
       void leaveLiveRooms(prisma, userId)
-      if (!isUserOnline(userId)) void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+      if (!isUserOnline(userId)) {
+        leaveActiveCall(userId)
+        void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
+      }
     })
   })
 

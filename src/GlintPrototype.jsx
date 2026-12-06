@@ -5225,6 +5225,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   const [mutedUsers, setMutedUsers] = useState(() => new Set());
   const [muted, setMuted] = useState(false);
   const [guests, setGuests] = useState([]); // host side: everyone publishing in
+  const [moderators, setModerators] = useState([]); // guests allowed to moderate chat
+  const [streamHealth, setStreamHealth] = useState(null);
   const [guestRequests, setGuestRequests] = useState([]); // host side: viewers asking to join
   const [joinRequested, setJoinRequested] = useState(false); // viewer side
   const [guestStreams, setGuestStreams] = useState({}); // host side: id -> MediaStream
@@ -5280,6 +5282,39 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     const timer = setInterval(() => setSlowWait((value) => Math.max(0, value - 1)), 1000);
     return () => clearInterval(timer);
   }, [slowWait]);
+
+  const isModerator = moderators.includes(currentUser?.id);
+
+  useEffect(() => {
+    if (mode !== "host" || status !== "live") return undefined;
+    let cancelled = false;
+    const poll = async () => {
+      let rtt = null;
+      let loss = 0;
+      let samples = 0;
+      for (const pc of pcsRef.current.values()) {
+        try {
+          const stats = await pc.getStats();
+          stats.forEach((report) => {
+            if (report.type === "candidate-pair" && (report.state === "succeeded" || report.nominated) && Number.isFinite(report.currentRoundTripTime)) {
+              rtt = Math.max(rtt ?? 0, report.currentRoundTripTime);
+            }
+            if (report.type === "remote-inbound-rtp" && Number.isFinite(report.fractionLost)) {
+              loss += report.fractionLost;
+              samples += 1;
+            }
+          });
+        } catch { /* best-effort */ }
+      }
+      const lossRate = samples ? loss / samples : 0;
+      if (!cancelled && pcsRef.current.size > 0) {
+        setStreamHealth((rtt !== null && (rtt > 0.5 || lossRate > 0.08)) ? "Weak" : (rtt !== null && (rtt > 0.25 || lossRate > 0.03)) ? "Fair" : "Strong");
+      }
+    };
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [mode, status]);
 
   const loadRooms = useCallback(() => {
     setLoading(true);
@@ -5523,6 +5558,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     guestStreamsRef.current.clear();
     viewerWelcomeRef.current = false;
     setGuests([]);
+    setModerators([]);
+    setStreamHealth(null);
     setGuestRequests([]);
     setJoinRequested(false);
     setGuestStreams({});
@@ -5755,6 +5792,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       });
     };
 
+    const onModeratorChanged = (m) => {
+      if (!owns(m)) return;
+      if (Array.isArray(m.moderators)) setModerators(m.moderators);
+    };
     const onSlowMode = (m) => {
       if (!owns(m)) return;
       setSlowSeconds(m.seconds ?? 0);
@@ -5812,6 +5853,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       setViewerCount(m.viewerCount ?? 0);
       setSlowSeconds(m.slowSeconds ?? 0);
       setPinnedMessage(m.pinned ?? null);
+      if (Array.isArray(m.moderators)) setModerators(m.moderators);
       setStatus("live");
       publishCohostOffer(m.liveId, m.host?.id);
     };
@@ -5833,6 +5875,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       if (pc) { try { pc.close(); } catch { /* noop */ } }
       pcsRef.current.delete(id);
       setGuests((prev) => prev.filter((guest) => guest.id !== id));
+      setModerators((prev) => prev.filter((value) => value !== id));
       setGuestStreams((prev) => { const next = { ...prev }; delete next[id]; return next; });
       setInvitedIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
       if (roleRef.current === "host") {
@@ -5852,6 +5895,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
 
     dm.on("open", onSocketOpen);
     dm.on("live-started", onStarted);
+    dm.on("live-moderator-changed", onModeratorChanged);
     dm.on("live-slow-mode", onSlowMode);
     dm.on("live-pinned", onPinned);
     dm.on("live-slow", onSlow);
@@ -5882,6 +5926,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     return () => {
       dm.off("open", onSocketOpen);
       dm.off("live-started", onStarted);
+      dm.off("live-moderator-changed", onModeratorChanged);
       dm.off("live-slow-mode", onSlowMode);
       dm.off("live-pinned", onPinned);
       dm.off("live-slow", onSlow);
@@ -5960,6 +6005,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       guestIdsRef.current.clear();
       guestStreamsRef.current.clear();
       setGuests([]);
+      setModerators([]);
+      setStreamHealth(null);
       setGuestRequests([]);
       setJoinRequested(false);
       setGuestStreams({});
@@ -6087,6 +6134,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   const removeCohost = (guestId) => {
     if (!liveIdRef.current || !guestId) return;
     dm.signal({ kind: "live-cohost-remove", liveId: liveIdRef.current, userId: guestId });
+  };
+
+  const toggleModerator = (guestId, enabled) => {
+    if (!liveIdRef.current || !guestId) return;
+    dm.signal({ kind: "live-moderator", liveId: liveIdRef.current, userId: guestId, enabled });
+    setModerators((prev) => (enabled ? (prev.includes(guestId) ? prev : [...prev, guestId]) : prev.filter((id) => id !== guestId)));
   };
 
   const acceptGuestRequest = (user) => {
@@ -6381,6 +6434,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     setSlowSeconds(0);
     setSlowWait(0);
     setPinnedMessage(null);
+    setModerators([]);
     setRecap(null);
     setError(null);
     setStatus("connecting");
@@ -6448,6 +6502,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       <h2 className="font-display text-base font-bold flex-1 min-w-0 truncate" style={{ color: "var(--text-primary)" }}>
         {mode === "list" ? "Live centre" : room?.title || "Live"}
       </h2>
+      {mode === "host" && streamHealth && (
+        <span className="flex items-center gap-1 font-body text-[10px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }} aria-label={`Stream health: ${streamHealth}`}>
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: streamHealth === "Strong" ? "var(--glint-1)" : streamHealth === "Fair" ? "#FFC24B" : "var(--danger)" }} />
+          {streamHealth}
+        </span>
+      )}
       {mode !== "list" && (
         <span className="font-body text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full flex items-center gap-1.5" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--glint-1)" }} /> live
@@ -6542,7 +6602,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
                 <p className="font-body text-[12px] leading-snug min-w-0 flex-1" style={{ color: "var(--text-primary)" }}>
                   <span className="font-semibold" style={{ color: "var(--glint-1)" }}>@{m.username}</span> {m.content}
                 </p>
-                {mode === "host" && m.userId !== currentUser?.id && (
+                {(mode === "host" || isModerator) && m.userId !== currentUser?.id && (
                   <button
                     onClick={(e) => { e.stopPropagation(); setModerating(m); }}
                     aria-label={`Moderate ${m.username}`}
@@ -6596,6 +6656,28 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
           <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Live tools</p>
           <button onClick={() => setLiveToolsOpen(false)} aria-label="Close live tools" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
         </div>
+
+        {guests.length > 0 && (
+          <>
+            <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Guests & moderators</p>
+            <div className="space-y-1 mb-4">
+              {guests.map((guest) => {
+                const mod = moderators.includes(guest.id);
+                return (
+                  <div key={guest.id} className="flex items-center gap-2 px-2 py-1.5 rounded-xl" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                    <div className="w-7 h-7 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(guest.id)[0]}, ${gradientFor(guest.id)[1]})` }}>
+                      {avatarSrc(guest.avatarUrl) && <img src={avatarSrc(guest.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                    </div>
+                    <p className="font-body text-[12px] font-semibold flex-1 min-w-0 truncate" style={{ color: "var(--text-primary)" }}>@{guest.username}</p>
+                    <button onClick={() => toggleModerator(guest.id, !mod)} className="rounded-full px-2.5 py-1 font-body text-[10px] font-semibold press" style={{ background: mod ? "var(--accent-soft)" : "var(--surface-2)", color: mod ? "var(--glint-1)" : "var(--text-primary)" }}>
+                      {mod ? "Moderator" : "Make moderator"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Camera layout</p>
         <div className="flex gap-1.5 mb-4">
@@ -6680,7 +6762,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     </div>
   ) : null;
 
-  const moderationSheet = moderating && mode === "host" ? (
+  const moderationSheet = moderating && (mode === "host" || isModerator) ? (
     <div className="absolute inset-0 z-[80] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setModerating(null)}>
       <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-2">
@@ -6812,6 +6894,11 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
                   {pinnedGuestId === guest.id && (
                     <span className="absolute left-1 top-1 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: "var(--glint-1)", color: "var(--void)" }}>
                       <Pin size={9} />
+                    </span>
+                  )}
+                  {moderators.includes(guest.id) && (
+                    <span className="absolute top-1 right-7 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: "rgba(5,8,7,0.78)", color: "var(--glint-1)" }} aria-label={`@${guest.username} is a moderator`}>
+                      <ShieldCheck size={9} />
                     </span>
                   )}
                   <button onClick={(e) => { e.stopPropagation(); removeCohost(guest.id); }} aria-label={`Remove @${guest.username}`} className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center press" style={{ background: "rgba(5,8,7,0.78)" }}>
@@ -7073,6 +7160,7 @@ function CallSheet({ session, onClose }) {
   const remoteStreamRef = useRef(null);
   const pendingIceRef = useRef([]);
   const endedRef = useRef(false);
+  const autoAnsweredRef = useRef(false);
   const connectedHapticRef = useRef(false);
   const endSoundPlayedRef = useRef(false);
 
@@ -7288,6 +7376,14 @@ function CallSheet({ session, onClose }) {
 
   useEffect(() => {
     if (!incoming) startOutgoing();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (incoming && session.autoAnswer && !autoAnsweredRef.current) {
+      autoAnsweredRef.current = true;
+      acceptIncoming();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -19108,6 +19204,7 @@ export default function GlintPrototype() {
   const [notificationsUnread, setNotificationsUnread] = useState(0);
   const [dmInitialPartner, setDmInitialPartner] = useState(null); // userId to open DM thread pointed at | null
   const [callSession, setCallSession] = useState(null); // active/incoming WebRTC call | null
+  const [waitingCall, setWaitingCall] = useState(null); // second incoming call while already on one
   const [groupCallSession, setGroupCallSession] = useState(null); // active/incoming mesh group call | null
 
   // Real liquid-glass refraction on the bottom dock (Chromium) with frosted
@@ -19326,13 +19423,19 @@ export default function GlintPrototype() {
         };
       });
     };
+    const onCallWaiting = (msg) => {
+      if (!msg?.fromUser || !msg.callId) return;
+      setWaitingCall(msg);
+    };
     dm.on("call-offer", onCallOffer);
+    dm.on("call-waiting", onCallWaiting);
     return () => {
       dm.off("message", refreshUnread);
       dm.off("notify", refreshNotifications);
       dm.off("open", refreshUnread);
       dm.off("open", refreshNotifications);
       dm.off("call-offer", onCallOffer);
+      dm.off("call-waiting", onCallWaiting);
       dmDisconnect();
     };
   }, [currentUser, refreshUnread, refreshNotifications]);
@@ -19402,6 +19505,29 @@ export default function GlintPrototype() {
     dm.on("group-call-incoming", onGroupCall);
     return () => dm.off("group-call-incoming", onGroupCall);
   }, []);
+
+  const acceptWaitingCall = () => {
+    const waiting = waitingCall;
+    if (!waiting) return;
+    if (callSession) {
+      dm.signal({ kind: "call-end", to: callSession.partner.id, callId: callSession.callId });
+    }
+    setWaitingCall(null);
+    setCallSession({
+      callId: waiting.callId,
+      partner: waiting.fromUser,
+      type: waiting.callType === "video" ? "video" : "audio",
+      incoming: true,
+      offer: waiting.sdp,
+      autoAnswer: true,
+    });
+  };
+
+  const declineWaitingCall = () => {
+    if (!waitingCall) return;
+    dm.signal({ kind: "call-reject", to: waitingCall.from, callId: waitingCall.callId, reason: "busy" });
+    setWaitingCall(null);
+  };
 
   const handleStartCall = (partner, type) => {
     hapticSelect();
@@ -20448,7 +20574,20 @@ export default function GlintPrototype() {
                     />
                   )}
                   {callSession && (
-                    <CallSheet session={callSession} onClose={() => setCallSession(null)} />
+                    <CallSheet session={callSession} onClose={() => { setCallSession(null); setWaitingCall(null); }} />
+                  )}
+                  {waitingCall && (
+                    <div className="fixed top-3 inset-x-3 z-[95] rounded-2xl p-3 flex items-center gap-3" style={{ background: "var(--surface)", border: "1px solid var(--glint-1)", boxShadow: "0 16px 40px rgba(0,0,0,0.45)" }}>
+                      <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(waitingCall.fromUser.id)[0]}, ${gradientFor(waitingCall.fromUser.id)[1]})` }}>
+                        {avatarSrc(waitingCall.fromUser.avatarUrl) && <img src={avatarSrc(waitingCall.fromUser.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--glint-1)" }}>Call waiting</p>
+                        <p className="font-display text-[13px] font-bold truncate" style={{ color: "var(--text-primary)" }}>@{waitingCall.fromUser.username}</p>
+                      </div>
+                      <button onClick={declineWaitingCall} className="rounded-full px-3 py-1.5 font-body text-[11px] font-semibold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Decline</button>
+                      <button onClick={acceptWaitingCall} className="rounded-full px-3 py-1.5 font-display text-[11px] font-bold press" style={{ background: "var(--gradient)", color: "var(--void)" }}>Switch</button>
+                    </div>
                   )}
                   {groupCallSession && (
                     <GroupCallSheet session={groupCallSession} currentUser={currentUser} onClose={() => setGroupCallSession(null)} />

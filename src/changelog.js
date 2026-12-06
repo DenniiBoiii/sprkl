@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.38",
+    date: "2026-12-07",
+    title: "Live moderators, stream health, and call waiting",
+    items: [
+      "Live hosts can promote a guest to moderator. Moderators can mute, kick, and report viewers.",
+      "Moderator guests show a shield on their tile.",
+      "Live hosts see a Strong, Fair, or Weak stream-health badge.",
+      "Call waiting: if someone calls you during a call, a waiting banner appears. Switch ends the current call and answers the new one; Decline sends busy.",
+    ],
+  },
+  {
     version: "1.2.37",
     date: "2026-12-07",
     title: "Scheduled messages and group search",
