@@ -54,17 +54,21 @@ function wrap(request) {
   });
 }
 
-export async function saveDraft({ blob, mode, duration, caption, audioLabel, poster }) {
+export async function saveDraft({ blob, segments, mode, duration, caption, audioLabel, poster, project }) {
   const db = await openDb();
   const draft = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     createdAt: Date.now(),
-    blob,
+    // `blob` stays for older single-clip drafts; `segments` preserves the
+    // whole camera deck so a multi-clip project reopens as one timeline.
+    blob: blob ?? segments?.[0]?.file ?? null,
+    segments: Array.isArray(segments) ? segments : null,
     mode: mode === "circle" ? "circle" : "pulse",
     duration: Number.isFinite(duration) ? duration : 0,
     caption: caption ?? "",
     audioLabel: audioLabel ?? "",
-    poster: poster ?? null,
+    poster: poster ?? segments?.[0]?.poster ?? null,
+    project: project ?? null,
   };
   await wrap(store(db, "readwrite").put(draft));
   return draft;

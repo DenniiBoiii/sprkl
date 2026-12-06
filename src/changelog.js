@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.22",
+    date: "2026-12-06",
+    title: "Drafts remember the whole edit",
+    items: [
+      "Save draft from inside the editor now keeps the full project: clips, trim, speed, text and sticker layers, music and voiceover tracks, caption, topics and hashtags.",
+      "Reopening a project draft restores the same editor state instead of a single flattened clip.",
+      "A multi-clip camera session is saved as one draft, not one draft per clip.",
+      "Draft cards keep the poster frame and show the clip count and duration.",
+    ],
+  },
+  {
     version: "1.2.21",
     date: "2026-12-06",
     title: "Wellbeing, better drafts, and calendar links",

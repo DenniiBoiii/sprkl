@@ -72,6 +72,31 @@ capacity plan before it ships.
 - Last-seen granularity controls (now / recently / hidden).
 - Presence in group member lists.
 
+## Editor
+
+**Project drafts shipped in v1.2.22.** The camera deck and the editor project
+save together: clips, trim, speed, text/sticker layers, music/voice tracks,
+caption, topics and hashtags all reopen in the same state.
+
+Next editor improvements, learned from TikTok's NLE/CutSame editor and
+Instagram's JumpCut/IGLU editor:
+
+- Draft box (search, sort, select all, storage size) and a save-draft action
+  from every editor step.
+- Timeline: ripple delete, split at playhead, multi-track layers, keyframes,
+  transitions, audio waveform, beat markers.
+- Colour: LUT/filter packs, brightness/contrast/saturation/temperature/tint/
+  vignette/grain, HSL/curves, auto-enhance, low-light.
+- Effects: greenscreen/cutout, background blur, stabilisation, beauty/retouch,
+  motion text, stickers/GIFs.
+- Audio: beat sync, auto-cut to beat, voice effects, voice translation/dubbing,
+  ducking, waveform.
+- Templates: CapCut-style templates, JumpCut-style smart edit, long-clip
+  highlight detection.
+- Captions: auto captions, translation, styled captions, text-to-speech.
+- Publish: edit posted video, publish preview, cloud drafts.
+- Collaboration: stitch/duet/remix and co-authored posts.
+
 ## Self-host and network
 
 - One-command self-host installer (Docker Compose bundle).

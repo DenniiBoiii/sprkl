@@ -10980,7 +10980,7 @@ function SoundPicker({ current, currentUser, onSelect, onClose }) {
   );
 }
 
-function CreateComposer({ mode, initialClips, initialCaption, initialAudioLabel, currentUser, onClose, onReady, background = false, onBackground, onUploadError }) {
+function CreateComposer({ mode, initialClips, initialProject, initialCaption, initialAudioLabel, currentUser, onClose, onReady, onSaveDraft, background = false, onBackground, onUploadError }) {
   const isCircle = mode === "circle";
   const [file, setFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
@@ -11096,28 +11096,47 @@ function CreateComposer({ mode, initialClips, initialCaption, initialAudioLabel,
   // two object URLs for the same clip.
   const initialLoadedRef = useRef(false);
   useEffect(() => {
-    if (initialLoadedRef.current || !initialClips?.length) return;
+    if (initialLoadedRef.current) return;
+    const projectClips = initialProject?.clips;
+    const sourceClips = projectClips?.length ? projectClips : initialClips;
+    if (!sourceClips?.length) return;
     initialLoadedRef.current = true;
-    const items = initialClips.map((clip, i) => ({
-      id: `${Date.now()}-${i}-${Math.random()}`,
-      file: clip.file,
-      url: URL.createObjectURL(clip.file),
-      poster: clip.poster || null,
-      duration: Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : null,
-      start: 0,
-      end: Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : null,
-      speed: 1,
-    }));
+    const items = sourceClips.map((clip, i) => {
+      const duration = Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : null;
+      return {
+        id: `${Date.now()}-${i}-${Math.random()}`,
+        file: clip.file,
+        url: URL.createObjectURL(clip.file),
+        poster: clip.poster || null,
+        duration,
+        start: Number.isFinite(clip.start) ? clip.start : 0,
+        end: Number.isFinite(clip.end) ? clip.end : duration,
+        speed: Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1,
+      };
+    });
     setDeck(items);
     const first = items[0];
     setSelectedId(first.id);
     setFile(first.file);
     setPreviewUrl(first.url);
     setSourceSeconds(first.duration);
-    setWindowStart(0);
+    setWindowStart(first.start ?? 0);
     setWindowEnd(first.end);
+    if (initialProject) {
+      setLayers(Array.isArray(initialProject.layers) ? initialProject.layers : []);
+      setAudioTracks((Array.isArray(initialProject.audioTracks) ? initialProject.audioTracks : []).map((track) => ({
+        ...track,
+        url: track.file ? URL.createObjectURL(track.file) : track.url,
+      })));
+      setLens(initialProject.lens || "none");
+      setFlip(Boolean(initialProject.flip));
+      setCaption(initialProject.caption ?? initialCaption ?? "");
+      setAudioLabel(initialProject.audioLabel ?? initialAudioLabel ?? "");
+      setTopics(Array.isArray(initialProject.topics) ? initialProject.topics : []);
+      setHashtags(Array.isArray(initialProject.hashtags) ? initialProject.hashtags : []);
+    }
     if (items.length > 1) setNotice(`${items.length} clips in your timeline — trim and reorder them below`);
-  }, [initialClips]);
+  }, [initialClips, initialProject]);
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
@@ -11682,10 +11701,31 @@ function CreateComposer({ mode, initialClips, initialCaption, initialAudioLabel,
     : phase === "saving" ? "Posting…"
     : "Done";
 
+  const buildProject = () => ({
+    clips: deck.map((clip) => ({ file: clip.file, duration: clip.duration, start: clip.start, end: clip.end, speed: clip.speed, poster: clip.poster })),
+    layers,
+    audioTracks: audioTracks.map((track) => ({
+      id: track.id, kind: track.kind, name: track.name, file: track.file,
+      duration: track.duration, sourceStart: track.sourceStart, timelineStart: track.timelineStart,
+      gain: track.gain, duck: track.duck,
+    })),
+    lens,
+    flip,
+    caption,
+    audioLabel,
+    topics,
+    hashtags,
+  });
+
   return (
     <div className="absolute inset-0 z-40 flex flex-col" style={{ background: "var(--void)", display: background ? "none" : undefined }}>
       <div className="flex items-center justify-between px-3 pt-3 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
-        <button onClick={busy ? undefined : onClose} aria-label="Close" className="icon-button" style={{ opacity: busy ? 0.4 : 1 }}><X size={20} style={{ color: "var(--text-primary)" }} /></button>
+        <div className="flex items-center gap-1">
+          <button onClick={busy ? undefined : onClose} aria-label="Close" className="icon-button" style={{ opacity: busy ? 0.4 : 1 }}><X size={20} style={{ color: "var(--text-primary)" }} /></button>
+          <button onClick={() => onSaveDraft?.(buildProject())} disabled={busy || !deck.length} aria-label="Save draft" className="icon-button" style={{ opacity: busy || !deck.length ? 0.4 : 1 }}>
+            <Bookmark size={18} style={{ color: "var(--text-primary)" }} />
+          </button>
+        </div>
         <h2 className="font-display text-[18px] font-bold" style={{ color: "var(--text-primary)", letterSpacing: "-0.01em" }}>{isCircle ? "New circle post" : "New pulse"}</h2>
         <button
           onClick={handleDone}
@@ -14144,7 +14184,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
                         {draft.caption ? draft.caption.slice(0, 48) : "no caption"}
                       </span>
                       <span className="font-body text-[10px] block mt-0.5" style={{ color: "rgba(255,255,255,0.7)" }}>
-                        {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
+                        {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.segments?.length > 1 ? ` · ${draft.segments.length} clips` : ""}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
                       </span>
                     </span>
                   </>
@@ -14155,7 +14195,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
                       {draft.caption ? draft.caption.slice(0, 24) : "no caption"}
                     </span>
                     <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
-                      {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
+                      {draft.mode === "circle" ? "Circle" : "Pulse"}{draft.segments?.length > 1 ? ` · ${draft.segments.length} clips` : ""}{draft.duration ? ` · ${Math.round(draft.duration)}s` : ""}
                     </span>
                   </span>
                 )}
@@ -16452,6 +16492,7 @@ export default function GlintPrototype() {
   const [draftId, setDraftId] = useState(null); // draft being resumed, deleted only once it actually posts
   const [draftCaption, setDraftCaption] = useState("");
   const [draftAudio, setDraftAudio] = useState("");
+  const [draftProject, setDraftProject] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [composerMode, setComposerMode] = useState(null); // 'pulse' | 'circle' | 'event' | null
   const [profileUserId, setProfileUserId] = useState(null); // another user's profile | null
@@ -17033,6 +17074,7 @@ export default function GlintPrototype() {
     setDraftId(null);
     setDraftCaption("");
     setDraftAudio("");
+    setDraftProject(null);
     setBackgroundUpload(false);
     setUploadingPost(false);
   };
@@ -17060,10 +17102,16 @@ export default function GlintPrototype() {
   // once the post actually succeeds (see handleCreated), so abandoning the
   // composer leaves the draft intact.
   const handleOpenDraft = (draft) => {
-    if (draft?.blob) setCapturedClips([{ file: draft.blob, duration: draft?.duration || null }]);
+    const clips = Array.isArray(draft?.segments) && draft.segments.length
+      ? draft.segments.map((segment) => ({ file: segment.file, duration: segment.duration ?? null, poster: segment.poster ?? null }))
+      : draft?.blob
+        ? [{ file: draft.blob, duration: draft?.duration || null, poster: draft?.poster ?? null }]
+        : [];
+    if (clips.length) setCapturedClips(clips);
     setDraftId(draft?.id ?? null);
     setDraftCaption(draft?.caption ?? "");
     setDraftAudio(draft?.audioLabel ?? "");
+    setDraftProject(draft?.project ?? null);
     setCaptureMode(draft?.mode === "circle" ? "circle" : "pulse");
     setPanelOpen(null);
     setComposerMode(draft?.mode === "circle" ? "circle" : "pulse");
@@ -17074,13 +17122,47 @@ export default function GlintPrototype() {
   // take isn’t lost — the user can still hit Next.
   const handleDraftSaved = async (deck) => {
     try {
-      // Each recorded segment becomes its own device draft — drafts have no
-      // server-side project model yet, so they're resumed as single clips.
-      await Promise.all(deck.map((clip) => saveDraft({ blob: clip.file, mode: captureMode, duration: clip.duration ?? 0, poster: clip.poster })));
+      const clips = deck.map((clip) => ({ file: clip.file, duration: clip.duration ?? 0, poster: clip.poster ?? null }));
+      const total = clips.reduce((sum, clip) => sum + (clip.duration || 0), 0);
+      await saveDraft({
+        blob: clips[0]?.file ?? null,
+        segments: clips,
+        mode: captureMode,
+        duration: total,
+        poster: clips[0]?.poster ?? null,
+      });
       setCameraOpen(false);
-      toast(deck.length > 1 ? `${deck.length} clips saved to drafts` : "Saved to drafts");
+      toast(deck.length > 1 ? `${deck.length} clips saved as one draft` : "Saved to drafts");
     } catch {
       toast("Couldn’t save to drafts — post it instead?", { tone: "error" });
+    }
+  };
+
+  // Saving from inside the editor keeps the whole project: timeline clips,
+  // trim/speed, text and sticker layers, music and voiceover tracks, caption,
+  // topics and hashtags. Reopening it restores the same editor state.
+  const handleComposerDraft = async (project) => {
+    try {
+      const clips = (project.clips ?? []).map((clip) => ({ file: clip.file, duration: clip.duration ?? 0, poster: clip.poster ?? null }));
+      const total = (project.clips ?? []).reduce((sum, clip) => {
+        const end = Number.isFinite(clip.end) ? clip.end : (clip.duration || 0);
+        const start = Number.isFinite(clip.start) ? clip.start : 0;
+        return sum + Math.max(0, (end - start) / (clip.speed || 1));
+      }, 0);
+      await saveDraft({
+        blob: clips[0]?.file ?? null,
+        segments: clips,
+        mode: composerMode === "circle" ? "circle" : "pulse",
+        duration: total,
+        caption: project.caption ?? "",
+        audioLabel: project.audioLabel ?? "",
+        poster: clips[0]?.poster ?? null,
+        project,
+      });
+      toast("Saved to drafts");
+      closeComposer();
+    } catch {
+      toast("Couldn’t save this draft", { tone: "error" });
     }
   };
 
@@ -17950,6 +18032,7 @@ export default function GlintPrototype() {
                       <CreateComposer
                         mode={composerMode}
                         initialClips={capturedClips}
+                        initialProject={draftProject}
                         initialCaption={draftCaption}
                         initialAudioLabel={draftAudio}
                         currentUser={currentUser}
@@ -17957,6 +18040,7 @@ export default function GlintPrototype() {
                         onBackground={handleBackgroundUpload}
                         onUploadError={handleUploadError}
                         onClose={closeComposer}
+                        onSaveDraft={handleComposerDraft}
                         onReady={(media, meta) => {
                           setPostDraft({ ...media, ...meta });
                           setComposerMode(null);
