@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -3665,6 +3665,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const [error, setError] = useState(null);
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(type === "video");
+  const [facing, setFacing] = useState("user");
   const [members, setMembers] = useState({});
   const [peers, setPeers] = useState({});
   const localVideoRef = useRef(null);
@@ -3710,7 +3711,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const getMedia = async () => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
+      audio: { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true } },
       video: type === "video" ? { facingMode: facing } : false,
     });
     localStreamRef.current = stream;
@@ -3920,6 +3921,33 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     localStreamRef.current?.getVideoTracks().forEach((t) => { t.enabled = next; });
   };
 
+  const flipCamera = async () => {
+    if (type !== "video" || !localStreamRef.current) return;
+    const next = facing === "user" ? "environment" : "user";
+    try {
+      const video = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
+      const newTrack = video.getVideoTracks()[0];
+      const old = localStreamRef.current;
+      const oldTrack = old.getVideoTracks()[0];
+      for (const pc of pcsRef.current.values()) {
+        const sender = pc.getSenders().find((item) => item.track === oldTrack)
+          ?? pc.getSenders().find((item) => item.track?.kind === "video");
+        if (sender) await sender.replaceTrack(newTrack).catch(() => {});
+      }
+      newTrack.enabled = cameraOn;
+      const combined = new MediaStream([newTrack, ...(old.getAudioTracks() ?? [])]);
+      localStreamRef.current = combined;
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = combined;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      oldTrack?.stop();
+      setFacing(next);
+    } catch {
+      toast("Couldn’t switch cameras", { tone: "error" });
+    }
+  };
+
   if (incoming && status === "ringing") {
     return (
       <div className="absolute inset-0 z-[75] flex flex-col items-center justify-center px-6" style={{ background: "#050807" }}>
@@ -4006,6 +4034,11 @@ function GroupCallSheet({ session, currentUser, onClose }) {
             {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
           </button>
         )}
+        {type === "video" && (
+          <button onClick={flipCamera} aria-label="Flip group camera" className="icon-button" style={{ width: 48, height: 48, background: "var(--surface-3)", color: "var(--text-primary)" }}>
+            <SwitchCamera size={20} />
+          </button>
+        )}
         <button onClick={() => cleanup(true)} aria-label="Leave group call" className="icon-button" style={{ width: 56, height: 56, background: "var(--danger)", color: "#fff" }}>
           <PhoneOff size={22} />
         </button>
@@ -4040,6 +4073,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const [mutedUsers, setMutedUsers] = useState(() => new Set());
   const [muted, setMuted] = useState(false);
   const [guests, setGuests] = useState([]); // host side: everyone publishing in
+  const [guestRequests, setGuestRequests] = useState([]); // host side: viewers asking to join
+  const [joinRequested, setJoinRequested] = useState(false); // viewer side
   const [guestStreams, setGuestStreams] = useState({}); // host side: id -> MediaStream
   const [hostRemoteStream, setHostRemoteStream] = useState(null);
   const [cohostPickerOpen, setCohostPickerOpen] = useState(false);
@@ -4294,6 +4329,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     guestStreamsRef.current.clear();
     viewerWelcomeRef.current = false;
     setGuests([]);
+    setGuestRequests([]);
+    setJoinRequested(false);
     setGuestStreams({});
     setInvitedIds(new Set());
     setHostRemoteStream(null);
@@ -4521,8 +4558,28 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       if (!id) return;
       guestIdsRef.current.add(id);
       if (guest) setGuests((prev) => (prev.some((item) => item.id === id) ? prev : [...prev, guest]));
+      setGuestRequests((prev) => prev.filter((user) => user.id !== id));
       setInvitedIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
       toast(`@${guest?.username ?? "a guest"} joined`);
+    };
+    const onGuestRequest = (m) => {
+      if (!owns(m) || roleRef.current !== "host" || !m.user) return;
+      setGuestRequests((prev) => (prev.some((user) => user.id === m.user.id) ? prev : [...prev, m.user]));
+      toast(`@${m.user.username} wants to join`);
+    };
+    const onGuestRequestCancelled = (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      setGuestRequests((prev) => prev.filter((user) => user.id !== m.userId));
+    };
+    const onGuestDeclined = (m) => {
+      if (!owns(m) || roleRef.current !== "viewer") return;
+      setJoinRequested(false);
+      toast("The host declined your request");
+    };
+    const onGuestDenied = (m) => {
+      if (!owns(m) || roleRef.current !== "viewer") return;
+      setJoinRequested(false);
+      toast(m.message || "You can’t join this live right now", { tone: "error" });
     };
     const onCohostWelcome = (m) => {
       if (!owns(m) || roleRef.current !== "cohost") return;
@@ -4569,6 +4626,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
 
     dm.on("open", onSocketOpen);
     dm.on("live-started", onStarted);
+    dm.on("live-guest-request", onGuestRequest);
+    dm.on("live-guest-request-cancelled", onGuestRequestCancelled);
+    dm.on("live-guest-declined", onGuestDeclined);
+    dm.on("live-guest-denied", onGuestDenied);
     dm.on("live-cohost-joined", onCohostJoined);
     dm.on("live-cohost-welcome", onCohostWelcome);
     dm.on("live-cohost-ready", onCohostReady);
@@ -4592,6 +4653,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     return () => {
       dm.off("open", onSocketOpen);
       dm.off("live-started", onStarted);
+      dm.off("live-guest-request", onGuestRequest);
+      dm.off("live-guest-request-cancelled", onGuestRequestCancelled);
+      dm.off("live-guest-declined", onGuestDeclined);
+      dm.off("live-guest-denied", onGuestDenied);
       dm.off("live-cohost-joined", onCohostJoined);
       dm.off("live-cohost-welcome", onCohostWelcome);
       dm.off("live-cohost-ready", onCohostReady);
@@ -4650,6 +4715,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       guestIdsRef.current.clear();
       guestStreamsRef.current.clear();
       setGuests([]);
+      setGuestRequests([]);
+      setJoinRequested(false);
       setGuestStreams({});
       setInvitedIds(new Set());
       setMode("host");
@@ -4768,6 +4835,37 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const removeCohost = (guestId) => {
     if (!liveIdRef.current || !guestId) return;
     dm.signal({ kind: "live-cohost-remove", liveId: liveIdRef.current, userId: guestId });
+  };
+
+  const acceptGuestRequest = (user) => {
+    if (!liveIdRef.current || !user?.id) return;
+    if (guestIdsRef.current.size + invitedIds.size >= MAX_LIVE_GUESTS) {
+      toast(`Lives hold up to ${MAX_LIVE_GUESTS} guests`, { tone: "error" });
+      return;
+    }
+    dm.signal({ kind: "live-cohost-invite", liveId: liveIdRef.current, to: user.id });
+    setGuestRequests((prev) => prev.filter((item) => item.id !== user.id));
+    setInvitedIds((prev) => new Set(prev).add(user.id));
+    toast(`Invite sent to @${user.username}`);
+  };
+
+  const declineGuestRequest = (user) => {
+    if (!liveIdRef.current || !user?.id) return;
+    dm.signal({ kind: "live-guest-request-decline", liveId: liveIdRef.current, userId: user.id });
+    setGuestRequests((prev) => prev.filter((item) => item.id !== user.id));
+  };
+
+  const askToJoin = () => {
+    if (!liveIdRef.current) return;
+    if (joinRequested) {
+      dm.signal({ kind: "live-guest-request-cancel", liveId: liveIdRef.current });
+      setJoinRequested(false);
+      toast("Join request cancelled");
+      return;
+    }
+    dm.signal({ kind: "live-guest-request", liveId: liveIdRef.current });
+    setJoinRequested(true);
+    toast("Asked to join this live");
   };
 
   // Reacquire the host camera after a call, lock screen, or app switch. The
@@ -4992,6 +5090,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
 
   const joinLive = (r) => {
     viewerWelcomeRef.current = false;
+    setJoinRequested(false);
     setError(null);
     setStatus("connecting");
     setRoom(r);
@@ -5302,6 +5401,26 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
               ))}
             </div>
           )}
+          {isHost && guestRequests.length > 0 && (
+            <div className="absolute top-3 left-3 flex flex-col gap-2 w-[210px]">
+              {guestRequests.map((user) => (
+                <div key={user.id} className="rounded-xl p-2" style={{ background: "rgba(8,11,10,0.88)", border: "1px solid var(--hairline)" }}>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <div className="w-7 h-7 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(user.id)[0]}, ${gradientFor(user.id)[1]})` }}>
+                      {avatarSrc(user.avatarUrl) && <img src={avatarSrc(user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                    </div>
+                    <p className="font-body text-[11px] leading-tight min-w-0 flex-1" style={{ color: "#fff" }}>
+                      <span className="font-semibold" style={{ color: "var(--glint-1)" }}>@{user.username}</span> wants to join
+                    </p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button onClick={() => acceptGuestRequest(user)} className="flex-1 rounded-full py-1.5 font-display text-[10px] font-bold press" style={{ background: "var(--glint-1)", color: "var(--void)" }}>Accept</button>
+                    <button onClick={() => declineGuestRequest(user)} className="flex-1 rounded-full py-1.5 font-display text-[10px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Decline</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {isCohost && (
             <div className="absolute top-3 right-3 w-24 rounded-xl overflow-hidden" style={{ aspectRatio: "3 / 4", border: "1px solid rgba(255,255,255,0.8)", background: "#050807" }}>
               <video ref={hostRemoteVideoRef} autoPlay playsInline className="w-full h-full object-cover" />
@@ -5370,7 +5489,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
                 <button onClick={leaveLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>Leave</button>
               </div>
             ) : (
-              <div className="flex items-center justify-center">
+              <div className="flex items-center justify-center gap-2">
+                {status === "live" && !mutedByHost && (
+                  <button onClick={askToJoin} className="rounded-full px-4 h-11 font-display text-[12px] font-bold press" style={{ background: joinRequested ? "rgba(8,11,10,0.78)" : "linear-gradient(135deg,var(--glint-1),var(--glint-2))", border: joinRequested ? "1px solid var(--hairline)" : "none", color: joinRequested ? "var(--glint-1)" : "var(--void)" }}>
+                    {joinRequested ? "Request sent · cancel" : "Ask to join"}
+                  </button>
+                )}
                 <button onClick={leaveLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "rgba(8,11,10,0.78)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>Leave live</button>
               </div>
             )}
@@ -5497,6 +5621,9 @@ function CallSheet({ session, onClose }) {
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(type === "video");
   const [facing, setFacing] = useState("user");
+  const [minimized, setMinimized] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const screenStreamRef = useRef(null);
   const [silenced, setSilenced] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState("Can’t talk right now — call you back?");
@@ -5545,6 +5672,8 @@ function CallSheet({ session, onClose }) {
       playCallEndSound();
     }
     if (notify) dm.signal({ kind: "call-end", to: partner.id, callId });
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
     remoteStreamRef.current = null;
@@ -5667,8 +5796,8 @@ function CallSheet({ session, onClose }) {
   const getMedia = async () => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: type === "video" ? { facingMode: "user" } : false,
+      audio: { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true } },
+      video: type === "video" ? { facingMode: facing } : false,
     });
     localStreamRef.current = stream;
     if (localVideoRef.current) {
@@ -5725,6 +5854,26 @@ function CallSheet({ session, onClose }) {
     if (a?.srcObject) a.play?.().catch(() => {});
   }, [status]);
 
+  // Re-attach media when the sheet expands or the call becomes active. The
+  // minimized card reuses the same video and audio elements, so swapping
+  // layouts never drops playback.
+  useEffect(() => {
+    const local = localStreamRef.current;
+    if (localVideoRef.current && local && !screenSharing) {
+      if (localVideoRef.current.srcObject !== local) localVideoRef.current.srcObject = local;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+    const remote = remoteStreamRef.current;
+    if (remoteVideoRef.current && remote) {
+      if (remoteVideoRef.current.srcObject !== remote) remoteVideoRef.current.srcObject = remote;
+      remoteVideoRef.current.play?.().catch(() => {});
+    }
+    if (remoteAudioRef.current && remote) {
+      if (remoteAudioRef.current.srcObject !== remote) remoteAudioRef.current.srcObject = remote;
+      remoteAudioRef.current.play?.().catch(() => {});
+    }
+  }, [minimized, status, screenSharing]);
+
   // The default ringtone is handled by callSounds. Vibration stays separate
   // and best-effort because some browsers ignore it.
   useEffect(() => {
@@ -5756,6 +5905,7 @@ function CallSheet({ session, onClose }) {
 
   const flipCallCamera = async () => {
     if (type !== "video" || !localStreamRef.current) return;
+    if (screenStreamRef.current) await stopScreenShare();
     const next = facing === "user" ? "environment" : "user";
     try {
       const video = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
@@ -5779,6 +5929,42 @@ function CallSheet({ session, onClose }) {
     }
   };
 
+  const stopScreenShare = async () => {
+    const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
+    const cameraTrack = localStreamRef.current?.getVideoTracks?.()[0];
+    if (sender && cameraTrack) await sender.replaceTrack(cameraTrack).catch(() => {});
+    screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+    screenStreamRef.current = null;
+    setScreenSharing(false);
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    if (type !== "video") return;
+    if (screenStreamRef.current) { await stopScreenShare(); return; }
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Screen sharing isn’t available on this device");
+      const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const track = display.getVideoTracks()[0];
+      if (!track) throw new Error("No screen was shared");
+      const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
+      if (sender) await sender.replaceTrack(track);
+      screenStreamRef.current = display;
+      setScreenSharing(true);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = display;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      track.addEventListener("ended", () => { void stopScreenShare(); }, { once: true });
+    } catch (err) {
+      toast(err?.message || "Couldn’t share your screen", { tone: "error" });
+    }
+  };
+
+
   const rejectIncoming = () => {
     dm.signal({ kind: "call-reject", to: partner.id, callId });
     cleanup(false);
@@ -5797,8 +5983,8 @@ function CallSheet({ session, onClose }) {
   const showRemoteVideo = type === "video" && status === "active";
 
   return (
-    <div className="absolute inset-0 z-[70] flex flex-col" style={{ background: "#050807" }}>
-      <div className="relative flex-1 overflow-hidden">
+    <div className={minimized ? "fixed bottom-24 right-3 z-[70] w-36 rounded-2xl overflow-hidden shadow-2xl" : "absolute inset-0 z-[70] flex flex-col"} style={{ background: "#050807", border: minimized ? "1px solid rgba(255,255,255,0.18)" : undefined }}>
+      <div className={minimized ? "relative w-36 h-48" : "relative flex-1 overflow-hidden"}>
         <video
           ref={remoteVideoRef}
           autoPlay
@@ -5813,7 +5999,7 @@ function CallSheet({ session, onClose }) {
           style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
         />
 
-        {!showRemoteVideo && (
+        {!showRemoteVideo && !minimized && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <div className="relative">
               {status === "ringing" && !silenced && (
@@ -5845,9 +6031,20 @@ function CallSheet({ session, onClose }) {
             autoPlay
             playsInline
             muted
-            className="absolute top-4 right-4 w-24 h-32 rounded-2xl object-cover"
+            className={minimized ? "absolute top-2 right-2 w-10 h-14 rounded-lg object-cover" : "absolute top-4 right-4 w-24 h-32 rounded-2xl object-cover"}
             style={{ background: "#000", border: "1px solid rgba(255,255,255,0.18)" }}
           />
+        )}
+
+        {minimized && !showRemoteVideo && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
+            <div className="w-10 h-10 rounded-full overflow-hidden mb-1" style={{ background: `linear-gradient(135deg, ${gradientFor(partner.id)[0]}, ${gradientFor(partner.id)[1]})` }}>
+              {avatar ? <img src={avatar} alt="" className="w-full h-full object-cover" /> : <User size={18} color="var(--void)" />}
+            </div>
+            <p className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>
+              {status === "calling" ? "Calling…" : status === "connecting" ? "Connecting…" : status === "ended" ? "Call ended" : status === "declined" ? "Declined" : status === "error" ? "Call failed" : "@" + partner.username}
+            </p>
+          </div>
         )}
 
         {status === "ringing" && (
@@ -5880,7 +6077,7 @@ function CallSheet({ session, onClose }) {
           </>
         )}
 
-        {status !== "ringing" && status !== "ended" && status !== "declined" && status !== "error" && (
+        {!minimized && status !== "ringing" && status !== "ended" && status !== "declined" && status !== "error" && (
           <div className="absolute inset-x-0 bottom-8 flex items-center justify-center gap-4">
             <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
               {muted ? <MicOff size={22} color="#fff" /> : <Mic size={22} color="#fff" />}
@@ -5895,13 +6092,35 @@ function CallSheet({ session, onClose }) {
                 <SwitchCamera size={22} color="#fff" />
               </button>
             )}
+            {type === "video" && Boolean(navigator.mediaDevices?.getDisplayMedia) && (
+              <button onClick={toggleScreenShare} aria-label={screenSharing ? "Stop sharing screen" : "Share screen"} className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: screenSharing ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
+                <MonitorSmartphone size={22} color={screenSharing ? "var(--void)" : "#fff"} />
+              </button>
+            )}
+            <button onClick={() => setMinimized(true)} aria-label="Minimize call" className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
+              <Minimize2 size={22} color="#fff" />
+            </button>
             <button onClick={end} aria-label="End call" className="w-16 h-16 rounded-full flex items-center justify-center" style={{ background: "#FF5A5F" }}>
               <PhoneOff size={24} color="#fff" />
             </button>
           </div>
         )}
 
-        {(status === "ended" || status === "declined" || status === "error") && (
+        {minimized && (
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 p-1.5" style={{ background: "linear-gradient(0deg, rgba(5,8,7,0.92), transparent)" }}>
+            <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: muted ? "var(--danger)" : "rgba(255,255,255,0.18)" }}>
+              {muted ? <MicOff size={14} color="#fff" /> : <Mic size={14} color="#fff" />}
+            </button>
+            <button onClick={() => setMinimized(false)} aria-label="Expand call" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.18)" }}>
+              <Maximize2 size={14} color="#fff" />
+            </button>
+            <button onClick={end} aria-label="End call" className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: "#FF5A5F" }}>
+              <PhoneOff size={14} color="#fff" />
+            </button>
+          </div>
+        )}
+
+        {(status === "ended" || status === "declined" || status === "error") && !minimized && (
           <div className="absolute inset-x-0 bottom-10 flex items-center justify-center">
             <button onClick={() => cleanup(false)} className="chip chip--solid px-6 h-12">Close</button>
           </div>

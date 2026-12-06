@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.26",
+    date: "2026-12-06",
+    title: "Ask to join lives, minimize calls, share your screen",
+    items: [
+      "Viewers can ask to join a live. The host sees the request on the video and can accept or decline; accepting sends a normal guest invite.",
+      "Group video calls start reliably again and now have a camera flip button.",
+      "1:1 video calls can be minimized into a floating card so you can keep browsing and messaging while the call stays connected.",
+      "Screen share is available in 1:1 video calls on browsers that support it. Stop sharing or flip the camera to return to your camera.",
+      "Calls request echo cancellation, noise suppression, and automatic gain by default.",
+      "Calls and group calls now wait briefly through a network drop instead of ending immediately.",
+    ],
+  },
+  {
     version: "1.2.25",
     date: "2026-12-06",
     title: "Group lives, quieter chat, camera flip in calls",

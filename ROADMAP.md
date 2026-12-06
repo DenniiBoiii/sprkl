@@ -28,7 +28,7 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: multi-guest live shipped in v1.2.25 (host WebRTC star).**
+**Status: guest requests shipped in v1.2.26 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
@@ -36,11 +36,11 @@ moderation, scheduled lives, and up to three guests. Each guest publishes to
 the host, who composites the cameras (PiP for one guest, a 2x2 grid for
 two or three) and mixes every microphone before fanning it out to viewers.
 Viewers still use one peer connection each. Live chat folds into a slim pill
-when it goes quiet, so a busy room no longer covers the video.
+when it goes quiet, so a busy room no longer covers the video. Viewers can
+ask to join; the host sees the request on the video and accepts or declines.
 
 Next for live:
 
-- Guest requests: let viewers ask to join, with host approve/decline.
 - Guest layout controls: pin, swap, equal grid, and a guest-only view.
 - Live replays and clips, voice-only live, and a live cover image.
 - Slow mode, pinned comments, and a moderator role for guests.
@@ -63,7 +63,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: basics shipped; parity work starts in v1.2.25.**
+**Status: parity work continues in v1.2.26.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -74,11 +74,19 @@ Shipped in v1.2.25:
 
 - Camera flip in 1:1 video calls (front/back, without dropping the call).
 
+Shipped in v1.2.26:
+
+- 1:1 calls minimize into a floating card so you can keep using the app.
+- Screen share in 1:1 video calls on supported browsers.
+- Echo cancellation, noise suppression, and auto gain are requested by
+  default.
+- Group video calls start reliably again, with camera flip and a short
+  network-drop grace period.
+
 Next, in rough priority order:
 
-- **Call controls:** screen share, picture-in-picture/minimise and keep
-  browsing, background blur, virtual backgrounds, low-light mode, beauty and
-  filters, noise suppression/voice isolation, and a torch toggle.
+- **Call controls:** background blur, virtual backgrounds, low-light mode,
+  beauty and filters, voice isolation, and a torch toggle.
 - **Group calls:** participant grid, pin/spotlight, active-speaker highlight,
   raise hand, reactions, mute-all, and host controls.
 - **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,

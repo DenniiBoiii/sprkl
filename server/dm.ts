@@ -50,6 +50,7 @@ type ActiveLive = {
   title: string
   viewers: Set<string>
   guests: Set<string>
+  guestRequests: Set<string>
   muted: Set<string>
   kicked: Set<string>
   chat: LiveChatMessage[]
@@ -108,6 +109,9 @@ async function leaveLiveRooms(prisma: PrismaClient, userId: string) {
     if (room.guests.delete(userId)) {
       sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId }))
       continue
+    }
+    if (room.guestRequests.delete(userId)) {
+      sendToUser(room.hostId, livePayload("live-guest-request-cancelled", room, { userId }))
     }
     if (room.viewers.delete(userId)) {
       await prisma.liveStream.updateMany({
@@ -511,6 +515,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           title,
           viewers: new Set(),
           guests: new Set(),
+          guestRequests: new Set(),
           muted: new Set(),
           kicked: new Set(),
           chat: [],
@@ -625,9 +630,55 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         return
       }
 
-      // Co-host invites: one co-host at a time. The co-host publishes to the
-      // host (who composites for viewers) rather than opening a second viewer
-      // star, so a phone only uploads one stream per participant.
+      // Viewers can ask to join the live. The host sees the request and can
+      // turn it into a normal guest invite; nothing is published until the
+      // viewer accepts.
+      if (msg.kind === "live-guest-request") {
+        const liveId = msg.liveId
+        if (typeof liveId !== "string") return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId === userId) return
+        if (room.kicked.has(userId)) return
+        if (!room.viewers.has(userId)) return
+        if (room.guests.size >= MAX_LIVE_GUESTS) {
+          return ws.send(JSON.stringify({ kind: "live-guest-denied", liveId, message: "This live is full right now" }))
+        }
+        if (await isBlockedEitherWay(prisma, userId, room.hostId)) return
+        room.guestRequests.add(userId)
+        const user = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, username: true, displayName: true, avatarUrl: true },
+        })
+        sendToUser(room.hostId, livePayload("live-guest-request", room, { user }))
+        return
+      }
+
+      if (msg.kind === "live-guest-request-cancel") {
+        const liveId = msg.liveId
+        if (typeof liveId !== "string") return
+        const room = liveRooms.get(liveId)
+        if (!room) return
+        if (room.guestRequests.delete(userId)) {
+          sendToUser(room.hostId, livePayload("live-guest-request-cancelled", room, { userId }))
+        }
+        return
+      }
+
+      if (msg.kind === "live-guest-request-decline") {
+        const liveId = msg.liveId
+        const targetId = msg.userId
+        if (typeof liveId !== "string" || typeof targetId !== "string") return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId) return
+        if (room.guestRequests.delete(targetId)) {
+          sendToUser(targetId, { kind: "live-guest-declined", liveId })
+        }
+        return
+      }
+
+      // Guest invites. Each guest publishes to the host (who composites for
+      // viewers) rather than opening a second viewer star, so a phone only
+      // uploads one stream per participant.
       if (msg.kind === "live-cohost-invite") {
         const liveId = msg.liveId
         const targetId = msg.to
@@ -638,6 +689,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "This live already has the maximum guests" }))
         }
         if (room.kicked.has(targetId) || await isBlockedEitherWay(prisma, userId, targetId)) return
+        room.guestRequests.delete(targetId)
         const host = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true },
@@ -656,6 +708,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           return ws.send(JSON.stringify({ kind: "live-error", liveId, message: "This live is full" }))
         }
         if (await isBlockedEitherWay(prisma, userId, room.hostId)) return
+        room.guestRequests.delete(userId)
         room.guests.add(userId)
         const cohost = await prisma.user.findUnique({
           where: { id: userId },
@@ -728,6 +781,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (!room.guests.has(targetId) && !room.viewers.has(targetId)) return
         room.kicked.add(targetId)
         room.muted.delete(targetId)
+        room.guestRequests.delete(targetId)
         if (room.guests.delete(targetId)) {
           sendToUser(targetId, { kind: "live-cohost-ended", liveId, by: userId })
           sendToUser(room.hostId, livePayload("live-cohost-left", room, { userId: targetId }))
