@@ -7147,7 +7147,13 @@ function CallSheet({ session, onClose }) {
   const [reactionOpen, setReactionOpen] = useState(false);
   const [reactionNotice, setReactionNotice] = useState(null);
   const [callQuality, setCallQuality] = useState(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordSheetOpen, setRecordSheetOpen] = useState(false);
+  const [partnerRecording, setPartnerRecording] = useState(false);
   const screenStreamRef = useRef(null);
+  const recordingRef = useRef(null);
+  const recordTimerRef = useRef(null);
   const reactionTimerRef = useRef(null);
   const [silenced, setSilenced] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
@@ -7198,6 +7204,15 @@ function CallSheet({ session, onClose }) {
       playCallEndSound();
     }
     if (notify) dm.signal({ kind: "call-end", to: partner.id, callId });
+    const rec = recordingRef.current;
+    if (rec) {
+      recordingRef.current = null;
+      try { rec.recorder.stop(); } catch { /* noop */ }
+      try { cancelAnimationFrame(rec.raf); } catch { /* noop */ }
+      try { rec.audioCtx?.close(); } catch { /* noop */ }
+      if (recordTimerRef.current) { clearInterval(recordTimerRef.current); recordTimerRef.current = null; }
+      if (notify) dm.signal({ kind: "call-recording", to: partner.id, callId, recording: false });
+    }
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -7251,17 +7266,23 @@ function CallSheet({ session, onClose }) {
       if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
       reactionTimerRef.current = setTimeout(() => setReactionNotice(null), 3200);
     };
+    const onRecording = (msg) => {
+      if (msg.callId !== callId) return;
+      setPartnerRecording(Boolean(msg.recording));
+    };
     dm.on("call-answer", onAnswer);
     dm.on("call-ice", onIce);
     dm.on("call-end", onEnd);
     dm.on("call-reject", onReject);
     dm.on("call-reaction", onReaction);
+    dm.on("call-recording", onRecording);
     return () => {
       dm.off("call-answer", onAnswer);
       dm.off("call-ice", onIce);
       dm.off("call-end", onEnd);
       dm.off("call-reject", onReject);
       dm.off("call-reaction", onReaction);
+      dm.off("call-recording", onRecording);
       if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
     };
   }, [callId, partner.id, cleanup]);
@@ -7548,6 +7569,109 @@ function CallSheet({ session, onClose }) {
     reactionTimerRef.current = setTimeout(() => setReactionNotice(null), 3200);
   };
 
+  const stopRecording = (notify = true) => {
+    const rec = recordingRef.current;
+    if (!rec) return;
+    recordingRef.current = null;
+    try { rec.recorder.stop(); } catch { /* noop */ }
+    try { cancelAnimationFrame(rec.raf); } catch { /* noop */ }
+    try { rec.audioCtx?.close(); } catch { /* noop */ }
+    if (recordTimerRef.current) { clearInterval(recordTimerRef.current); recordTimerRef.current = null; }
+    setRecording(false);
+    setRecordingSeconds(0);
+    if (notify) dm.signal({ kind: "call-recording", to: partner.id, callId, recording: false });
+  };
+
+  const startRecording = () => {
+    setRecordSheetOpen(false);
+    if (recordingRef.current) return;
+    try {
+      if (typeof MediaRecorder === "undefined") throw new Error("Recording isn’t available on this device");
+      const remote = remoteStreamRef.current;
+      const local = localStreamRef.current;
+      const chunks = [];
+      let composed;
+      let raf = 0;
+      let audioCtx = null;
+      if (type === "video") {
+        const canvas = document.createElement("canvas");
+        canvas.width = 720;
+        canvas.height = 1280;
+        const ctx = canvas.getContext("2d");
+        const drawCover = (video, x, y, w, h) => {
+          if (!video?.videoWidth || !video?.videoHeight) return;
+          const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
+          const dw = video.videoWidth * scale;
+          const dh = video.videoHeight * scale;
+          ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+        };
+        const draw = () => {
+          ctx.fillStyle = "#050807";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          drawCover(remoteVideoRef.current, 0, 0, canvas.width, canvas.height);
+          const pw = Math.round(canvas.width * 0.28);
+          const ph = Math.round(pw * 1.25);
+          const px = canvas.width - pw - 16;
+          const py = canvas.height - ph - 16;
+          ctx.save();
+          ctx.fillStyle = "#050807";
+          ctx.fillRect(px - 4, py - 4, pw + 8, ph + 8);
+          ctx.beginPath();
+          ctx.rect(px, py, pw, ph);
+          ctx.clip();
+          drawCover(localVideoRef.current, px, py, pw, ph);
+          ctx.restore();
+          ctx.strokeStyle = "rgba(255,255,255,0.8)";
+          ctx.lineWidth = 3;
+          ctx.strokeRect(px, py, pw, ph);
+          raf = requestAnimationFrame(draw);
+        };
+        draw();
+        composed = canvas.captureStream(24);
+      } else {
+        composed = new MediaStream();
+      }
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioCtor();
+      audioCtx.resume?.().catch(() => {});
+      const dest = audioCtx.createMediaStreamDestination();
+      for (const stream of [remote, local]) {
+        const tracks = stream?.getAudioTracks?.() ?? [];
+        if (!tracks.length) continue;
+        const source = audioCtx.createMediaStreamSource(new MediaStream(tracks));
+        const gain = audioCtx.createGain();
+        gain.gain.value = 1;
+        source.connect(gain).connect(dest);
+      }
+      dest.stream.getAudioTracks().forEach((track) => composed.addTrack(track));
+      const mime = type === "video"
+        ? (MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm")
+        : (MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm");
+      const recorder = new MediaRecorder(composed, { mimeType: mime });
+      recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mime.split(";")[0] });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `sprkl-call-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.webm`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 15000);
+      };
+      recorder.start(1000);
+      recordingRef.current = { recorder, raf, audioCtx, chunks };
+      setRecording(true);
+      setRecordingSeconds(0);
+      recordTimerRef.current = setInterval(() => setRecordingSeconds((value) => value + 1), 1000);
+      dm.signal({ kind: "call-recording", to: partner.id, callId, recording: true });
+    } catch (err) {
+      toast(err?.message || "Couldn’t start recording", { tone: "error" });
+      stopRecording(false);
+    }
+  };
+
   const rejectIncoming = () => {
     dm.signal({ kind: "call-reject", to: partner.id, callId });
     cleanup(false);
@@ -7623,6 +7747,23 @@ function CallSheet({ session, onClose }) {
           <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2 py-1 rounded-full" style={{ background: "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)" }} aria-label={`Call quality: ${callQuality}`}>
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: callQuality === "Good" ? "var(--glint-1)" : callQuality === "Fair" ? "#FFC24B" : "var(--danger)" }} />
             <span className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>{callQuality}</span>
+          </div>
+        )}
+        {!minimized && status === "active" && (
+          <button
+            onClick={() => { if (recording) stopRecording(); else setRecordSheetOpen(true); }}
+            aria-label={recording ? "Stop recording" : "Record call"}
+            className="absolute top-12 left-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full press"
+            style={{ background: recording ? "rgba(255,90,95,0.88)" : "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)", color: "#fff" }}
+          >
+            <span className="w-2 h-2 rounded-full" style={{ background: recording ? "#fff" : "var(--danger)" }} />
+            <span className="font-body text-[10px] font-bold">{recording ? `REC ${Math.floor(recordingSeconds / 60)}:${String(recordingSeconds % 60).padStart(2, "0")}` : "Record"}</span>
+          </button>
+        )}
+        {partnerRecording && (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full" style={{ background: "rgba(5,8,7,0.82)", border: "1px solid var(--danger)" }} aria-label="The other person is recording this call">
+            <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
+            <span className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>Call is being recorded</span>
           </div>
         )}
 
@@ -7732,6 +7873,24 @@ function CallSheet({ session, onClose }) {
         {(status === "ended" || status === "declined" || status === "error") && !minimized && (
           <div className="absolute inset-x-0 bottom-10 flex items-center justify-center">
             <button onClick={() => cleanup(false)} className="chip chip--solid px-6 h-12">Close</button>
+          </div>
+        )}
+
+        {recordSheetOpen && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center px-6" style={{ background: "rgba(0,0,0,0.65)" }}>
+            <div className="w-full max-w-sm rounded-3xl p-5" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: "var(--danger)" }} />
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Record this call?</p>
+              </div>
+              <p className="font-body text-[12px] mb-4" style={{ color: "var(--text-muted)" }}>
+                @{partner.username} will be told that the call is being recorded. The file downloads when you stop or the call ends.
+              </p>
+              <div className="flex gap-2">
+                <button onClick={() => setRecordSheetOpen(false)} className="flex-1 rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Cancel</button>
+                <button onClick={startRecording} className="flex-1 rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>Start recording</button>
+              </div>
+            </div>
           </div>
         )}
 

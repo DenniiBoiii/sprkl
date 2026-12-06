@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: live moderators and call waiting shipped in v1.2.38.**
+**Status: call recording shipped in v1.2.39.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -159,6 +159,12 @@ Shipped in v1.2.38:
 - Call waiting: a second caller gets a waiting banner. Switch ends the
   current call and answers the new one; decline sends busy.
 
+Shipped in v1.2.39:
+
+- Record a 1:1 call with a consent notice. The other person sees a recording
+  banner. Video composites both cameras; audio mixes both sides. The file
+  downloads when recording stops or the call ends.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -170,8 +176,8 @@ Next, in rough priority order:
 - **Call handling:** add someone to a call, transfer, scheduled calls,
   call-back, and video voicemail. (Call waiting and switch shipped in v1.2.38.)
 - **Accessibility and safety:** live captions/transcription, sign-language
-  friendly layout, consent prompt for recording, block/report inside a call,
-  and an end-to-end encryption indicator.
+  friendly layout, block/report inside a call, and an end-to-end encryption
+  indicator. (Recording consent shipped in v1.2.39.)
 - **Message polish:** full threads, file attachments, and folder tabs.
 - **Presence and inbox:** folder tabs and a unified unread badge across DMs
   and requests. (All/Unread tabs shipped in v1.2.36.)

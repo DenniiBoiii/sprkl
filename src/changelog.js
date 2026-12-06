@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.39",
+    date: "2026-12-07",
+    title: "Record calls",
+    items: [
+      "Record a 1:1 call with a consent notice before it starts.",
+      "The other person sees a “Call is being recorded” banner.",
+      "Video recordings composite both cameras; audio recordings mix both sides.",
+      "The recording downloads as a .webm file when you stop or the call ends.",
+    ],
+  },
+  {
     version: "1.2.38",
     date: "2026-12-07",
     title: "Live moderators, stream health, and call waiting",

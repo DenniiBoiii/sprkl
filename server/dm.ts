@@ -347,7 +347,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
       // WebRTC call signalling. The server is a dumb relay: it never inspects
       // SDP or candidates, it only validates the recipient and stamps the
       // authenticated sender id so a client can't spoof `from`.
-      if (msg.kind === "call-offer" || msg.kind === "call-answer" || msg.kind === "call-ice" || msg.kind === "call-end" || msg.kind === "call-reject" || msg.kind === "call-reaction") {
+      if (msg.kind === "call-offer" || msg.kind === "call-answer" || msg.kind === "call-ice" || msg.kind === "call-end" || msg.kind === "call-reject" || msg.kind === "call-reaction" || msg.kind === "call-recording") {
         const to = msg.to
         const callId = msg.callId
         if (typeof to !== "string" || to === userId || typeof callId !== "string" || callId.length > 80) return
@@ -449,6 +449,9 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             where: { callId },
             data: { status: CallStatus.REJECTED, endedAt: new Date() },
           }).catch(() => {})
+        } else if (msg.kind === "call-recording") {
+          sendToUser(to, { kind: "call-recording", callId, recording: msg.recording === true, from: userId })
+          return
         } else if (msg.kind === "call-reaction") {
           const emoji = typeof msg.emoji === "string" ? msg.emoji.slice(0, 8) : ""
           if (!emoji) return
