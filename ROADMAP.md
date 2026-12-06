@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-06. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-07. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Now / next
@@ -28,7 +28,8 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: voice-only live shipped in v1.2.30 (host WebRTC star).**
+**Status: live covers, moderators, health, and voice-only shipped through
+v1.2.44 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
@@ -49,11 +50,20 @@ Shipped in v1.2.30:
 - Voice-only live from the camera Live tab or the Live centre. Mic only;
   viewers see the host avatar and a voice indicator. Guests are off for now.
 
+Shipped in v1.2.38:
+
+- Guest moderators with mute, kick, and report.
+- Stream health: Strong / Fair / Weak.
+
+Shipped in v1.2.44:
+
+- Live cover images from the Live centre setup, shown on live cards.
+
 Next for live:
 
 - Live replays and clips.
 - Slow-mode countdown in chat and more live moderation tools.
-- A larger room needs an SFU, TURN, and recording; that is separate work.
+- A larger room needs an SFU and recording; TURN config is already wired.
 
 Still open for a public, large-audience version:
 
@@ -71,7 +81,8 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: live cover images shipped in v1.2.44.**
+**Status: core messaging/calls parity shipped through v1.2.45. Remaining:
+full threads, folder tabs, call transfer, captions, beauty filters, voicemail.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -198,23 +209,22 @@ Shipped in v1.2.44:
 - The photo-carousel “swipe for N photos” hint moved to the left so the
   report flag no longer covers it.
 
+Shipped in v1.2.45:
+
+- The photo hint now sits inline with the report flag.
+
 Next, in rough priority order:
 
-- **Call controls:** beauty and filters. (Quality indicator in v1.2.36;
-  background blur, virtual backgrounds, low-light, voice isolation, and torch
-  in v1.2.40–v1.2.41.)
+- **Call controls:** beauty and filters.
 - **Group calls:** more host controls and a larger participant cap.
-- **Reliability:** region-aware TURN provisioning, automatic reconnect with
-  an ice-restart, and a clear "reconnecting" state. (TURN config and quality
-  indicator shipped in v1.2.40 and v1.2.36.)
-- **Call handling:** transfer and video voicemail. (Call waiting, add
-  participant, scheduled calls, and call-back shipped in v1.2.38–v1.2.41.)
+- **Reliability:** automatic reconnect with an ice-restart and a clear
+  "reconnecting" state.
+- **Call handling:** transfer and video voicemail.
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, block/report inside a call, and an end-to-end encryption
-  indicator. (Recording consent shipped in v1.2.39.)
+  indicator.
 - **Message polish:** full threads and folder tabs.
-- **Presence and inbox:** folder tabs and a unified unread badge across DMs
-  and requests. (All/Unread tabs shipped in v1.2.36.)
+- **Presence and inbox:** a unified unread badge across DMs and requests.
 
 ### Group call follow-ups
 **Status: shipped as a small mesh.**
@@ -255,7 +265,8 @@ Instagram's JumpCut/IGLU editor:
 - Timeline: ripple delete, split at playhead, multi-track layers, keyframes,
   transitions, audio waveform, beat markers.
 - Colour: LUT/filter packs, tint/vignette/grain, HSL/curves, auto-enhance,
-  low-light. (Adjustments in v1.2.36; Sunset/Forest/Cyber/Film in v1.2.42.)
+  low-light. Brightness/contrast/saturation/warmth and Sunset/Forest/Cyber/
+  Film shipped in v1.2.36/v1.2.42.
 - Effects: greenscreen/cutout, background blur, stabilisation, beauty/retouch,
   motion text, stickers/GIFs.
 - Audio: beat sync, auto-cut to beat, voice effects, voice translation/dubbing,
