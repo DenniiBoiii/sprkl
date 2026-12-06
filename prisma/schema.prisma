@@ -641,6 +641,25 @@ model GroupMessage {
   @@index([groupId, createdAt])
 }
 
+// A message the sender queued for later. The server worker turns it into a
+// normal Message row at the scheduled time, so the rest of the app only ever
+// deals with ordinary messages.
+model ScheduledMessage {
+  id           String    @id @default(uuid())
+  senderId     String
+  recipientId  String
+  content      String
+  mediaKey     String?
+  mediaType    String?
+  scheduledAt  DateTime
+  sentAt       DateTime?
+  cancelledAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([scheduledAt])
+  @@index([senderId, sentAt])
+}
+
 // The in-app activity feed. Events are created in the same round-trip as the
 // action that caused them (like/comment/follow/request/accept), deduped via
 // a composite `key` (see server/index.ts `notify()`), and pushed live to the

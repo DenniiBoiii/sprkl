@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.37",
+    date: "2026-12-07",
+    title: "Scheduled messages and group search",
+    items: [
+      "Schedule a message for 1 hour, 8 hours, tomorrow at 9, or a custom time.",
+      "Scheduled messages appear in a strip above the composer until they send, with a cancel button.",
+      "Scheduled sends happen automatically and respect quiet mode, chat mute, and notification preferences.",
+      "Search inside a group chat.",
+    ],
+  },
+  {
     version: "1.2.36",
     date: "2026-12-06",
     title: "Circle names, colour controls, and call quality",

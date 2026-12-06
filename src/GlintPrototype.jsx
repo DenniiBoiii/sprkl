@@ -2721,6 +2721,8 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
   const [editDraft, setEditDraft] = useState("");
   const [pinnedMessage, setPinnedMessage] = useState(null);
   const [replyTarget, setReplyTarget] = useState(null);
+  const [groupSearchOpen, setGroupSearchOpen] = useState(false);
+  const [groupSearch, setGroupSearch] = useState("");
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoPct, setPhotoPct] = useState(0);
   const photoInputRef = useRef(null);
@@ -2926,6 +2928,9 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
             </p>
           </div>
         </button>
+        <button onClick={() => { setGroupSearchOpen((open) => !open); setGroupSearch(""); }} aria-label="Search this group" className="icon-button">
+          <Search size={17} style={{ color: groupSearchOpen ? "var(--glint-1)" : "var(--text-primary)" }} />
+        </button>
         <button onClick={() => onStartGroupCall?.(group, "audio")} aria-label="Start group audio call" className="icon-button">
           <Phone size={18} style={{ color: "var(--text-primary)" }} />
         </button>
@@ -2934,6 +2939,24 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
         </button>
         <button onClick={leave} className="font-body text-[12px] font-semibold px-2 py-1" style={{ color: "var(--text-muted)" }}>Leave</button>
       </div>
+
+      {groupSearchOpen && (
+        <div className="px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+          <div className="flex items-center gap-2 px-3 py-2 rounded-full" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+            <Search size={14} style={{ color: "var(--text-muted)" }} />
+            <input
+              autoFocus
+              value={groupSearch}
+              onChange={(e) => setGroupSearch(e.target.value)}
+              placeholder="Search this group"
+              aria-label="Search this group"
+              className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px]"
+              style={{ color: "var(--text-primary)" }}
+            />
+            {groupSearch && <button onClick={() => setGroupSearch("")} aria-label="Clear group search" className="p-0.5"><X size={12} style={{ color: "var(--text-muted)" }} /></button>}
+          </div>
+        </div>
+      )}
 
       {pinnedMessage && (
         <div className="px-3 py-2 border-b flex items-start gap-2" style={{ borderColor: "var(--hairline)", background: "var(--accent-faint)" }}>
@@ -2964,7 +2987,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3" style={{ scrollbarWidth: "none" }}>
         {error && !group && <p className="font-body text-[12px] text-center py-8" style={{ color: "var(--danger)" }}>{error}</p>}
         {!group && !error && <p className="font-body text-[12px] text-center py-8" style={{ color: "var(--text-muted)" }}>Loading…</p>}
-        {messages.map((m) => {
+        {messages.filter((m) => !groupSearch.trim() || (m.content ?? "").toLowerCase().includes(groupSearch.trim().toLowerCase())).map((m) => {
           const mine = m.senderId === currentUser.id;
           const deleted = Boolean(m.deletedAt);
           return (
@@ -3014,6 +3037,12 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
             </div>
           );
         })}
+        {groupSearch.trim() && messages.filter((m) => (m.content ?? "").toLowerCase().includes(groupSearch.trim().toLowerCase())).length === 0 && (
+          <div className="py-8 text-center">
+            <Search size={22} color="var(--text-muted)" />
+            <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>No messages match “{groupSearch}”.</p>
+          </div>
+        )}
         <div ref={endRef} />
       </div>
 
@@ -3169,6 +3198,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [threadSearch, setThreadSearch] = useState("");
   const [forwardOpen, setForwardOpen] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleCustom, setScheduleCustom] = useState("");
+  const [scheduleListOpen, setScheduleListOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoPct, setPhotoPct] = useState(0);
@@ -3244,7 +3276,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     if (initialPartnerId) {
       api.getThread(initialPartnerId)
         .then((data) => {
-          setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) });
+          setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived), scheduled: data.scheduled ?? [] });
           setOpenUserId(initialPartnerId);
           dm.read(initialPartnerId);
           onUnreadRefresh?.();
@@ -3312,6 +3344,15 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       if (!openUserId || msg.withUserId !== openUserId) return;
       setThread((t) => (t ? { ...t, pinned: msg.message ?? null } : t));
     };
+    const onScheduledSent = (msg) => {
+      if (!openUserId || !msg.id) return;
+      setThread((t) => (t ? {
+        ...t,
+        scheduled: (t.scheduled ?? []).filter((item) => item.id !== msg.id),
+        messages: msg.message ? [...t.messages, msg.message] : t.messages,
+      } : t));
+      refreshConversations();
+    };
     const onTyping = (msg) => {
       if (!openUserId || msg.from !== openUserId) return;
       setTypingUntil(Date.now() + 4000);
@@ -3321,7 +3362,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     const refreshThread = () => {
       if (!openUserId) return;
       api.getThread(openUserId)
-        .then((data) => setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) }))
+        .then((data) => setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived), scheduled: data.scheduled ?? [] }))
         .catch(() => {});
     };
     const onRequest = () => refreshConversations();
@@ -3347,6 +3388,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     dm.on("message-deleted", onDeleted);
     dm.on("typing", onTyping);
     dm.on("chat-pinned", onPinned);
+    dm.on("scheduled-sent", onScheduledSent);
     dm.on("call-end", onCallEnd);
     dm.on("call-reject", onCallEnd);
     return () => {
@@ -3361,6 +3403,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       dm.off("message-deleted", onDeleted);
       dm.off("typing", onTyping);
       dm.off("chat-pinned", onPinned);
+      dm.off("scheduled-sent", onScheduledSent);
       dm.off("call-end", onCallEnd);
       dm.off("call-reject", onCallEnd);
       if (typingClearRef.current) clearTimeout(typingClearRef.current);
@@ -3394,7 +3437,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setReplyTarget(null);
     try {
       const data = await api.getThread(user.id);
-      setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived) });
+      setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null, pinned: data.pinned ?? null, mutedUntil: data.mutedUntil ?? null, archived: Boolean(data.archived), scheduled: data.scheduled ?? [] });
       dm.read(user.id);
       onUnreadRefresh?.();
     } catch (err) {
@@ -3560,6 +3603,33 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       refreshConversations();
     } catch (err) {
       toast(err.message || "Couldn’t archive this chat", { tone: "error" });
+    }
+  };
+
+  const scheduleSend = async (when) => {
+    const content = input.trim();
+    if (!content || !thread?.partner?.id) return;
+    try {
+      const result = await api.scheduleMessage(thread.partner.id, { content, scheduledAt: when.toISOString() });
+      if (result?.scheduled) {
+        setThread((t) => (t ? { ...t, scheduled: [...(t.scheduled ?? []), result.scheduled] } : t));
+      }
+      setInput("");
+      setScheduleOpen(false);
+      setScheduleCustom("");
+      toast(`Scheduled for ${when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+    } catch (err) {
+      toast(err.message || "Couldn’t schedule that message", { tone: "error" });
+    }
+  };
+
+  const cancelScheduled = async (id) => {
+    setThread((t) => (t ? { ...t, scheduled: (t.scheduled ?? []).filter((item) => item.id !== id) } : t));
+    try {
+      await api.cancelScheduledMessage(id);
+      toast("Scheduled message cancelled");
+    } catch (err) {
+      toast(err.message || "Couldn’t cancel that message", { tone: "error" });
     }
   };
 
@@ -3826,6 +3896,31 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         </div>
 
         {sendError && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{sendError}</p>}
+        {(thread.scheduled ?? []).length > 0 && (
+          <div className="mx-3 mt-2 rounded-xl overflow-hidden" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+            <button onClick={() => setScheduleListOpen((open) => !open)} className="w-full flex items-center gap-2 px-3 py-2 press" aria-label="Scheduled messages">
+              <Clock size={14} style={{ color: "var(--glint-1)" }} />
+              <span className="font-body text-[11px] font-semibold flex-1 text-left" style={{ color: "var(--text-primary)" }}>
+                {(thread.scheduled ?? []).length} scheduled · next {new Date(thread.scheduled[0].scheduledAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+              </span>
+              <ChevronDown size={13} style={{ color: "var(--text-muted)", transform: scheduleListOpen ? "rotate(180deg)" : "none" }} />
+            </button>
+            {scheduleListOpen && (
+              <div className="px-3 pb-2 space-y-1">
+                {(thread.scheduled ?? []).map((item) => (
+                  <div key={item.id} className="flex items-center gap-2 py-1">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-body text-[11px] truncate" style={{ color: "var(--text-primary)" }}>{item.content || (item.mediaKey ? "Photo" : "Message")}</p>
+                      <p className="font-body text-[10px]" style={{ color: "var(--text-muted)" }}>{new Date(item.scheduledAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</p>
+                    </div>
+                    <button onClick={() => cancelScheduled(item.id)} aria-label="Cancel scheduled message" className="p-1 press" style={{ color: "var(--danger)" }}><X size={13} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {photoUploading && (
           <div className="mx-3 mt-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
             <div className="flex items-center gap-2">
@@ -3882,6 +3977,16 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               onChange={attachPhoto}
               aria-label="Attach photo"
             />
+            <button
+              type="button"
+              onClick={() => setScheduleOpen(true)}
+              disabled={!input.trim() || requestDeclined}
+              aria-label="Schedule message"
+              className="icon-button flex-shrink-0"
+              style={{ width: 44, height: 44, background: "var(--surface)", color: "var(--text-muted)", opacity: !input.trim() || requestDeclined ? 0.5 : 1 }}
+            >
+              <Clock size={18} />
+            </button>
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
@@ -3950,6 +4055,46 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   <Trash2 size={15} style={{ color: "var(--danger)" }} />
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {scheduleOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setScheduleOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Schedule message</p>
+                <button onClick={() => setScheduleOpen(false)} aria-label="Close schedule" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>It sends automatically. You can cancel until then.</p>
+              {[
+                ["In 1 hour", new Date(Date.now() + 3600 * 1000)],
+                ["In 8 hours", new Date(Date.now() + 8 * 3600 * 1000)],
+                ["Tomorrow at 9", (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; })()],
+              ].map(([label, when]) => (
+                <button key={label} onClick={() => scheduleSend(when)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{label}</span>
+                  <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                </button>
+              ))}
+              <div className="flex items-center gap-2 mt-1">
+                <input
+                  type="datetime-local"
+                  value={scheduleCustom}
+                  onChange={(e) => setScheduleCustom(e.target.value)}
+                  aria-label="Custom schedule time"
+                  className="flex-1 rounded-full px-3 py-2.5 font-body text-[12px] outline-none"
+                  style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+                />
+                <button
+                  onClick={() => { const when = new Date(scheduleCustom); if (!Number.isNaN(when.getTime())) scheduleSend(when); }}
+                  disabled={!scheduleCustom}
+                  className="rounded-full px-4 py-2.5 font-display text-[12px] font-bold press"
+                  style={{ background: scheduleCustom ? "var(--gradient)" : "var(--surface-2)", color: scheduleCustom ? "var(--void)" : "var(--text-muted)" }}
+                >
+                  Schedule
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.36.**
+**Status: parity work continues in v1.2.37.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -145,6 +145,12 @@ Shipped in v1.2.36:
 - Chats have All / Unread filters with an unread count.
 - 1:1 and group calls show a Good / Fair / Poor quality indicator.
 
+Shipped in v1.2.37:
+
+- Schedule a 1:1 message for 1 hour, 8 hours, tomorrow at 9, or a custom
+  time. A scheduled strip shows pending sends and lets you cancel them.
+- Search inside a group chat.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -158,8 +164,7 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
-- **Message polish:** full threads, file attachments, scheduled send, and
-  folder tabs.
+- **Message polish:** full threads, file attachments, and folder tabs.
 - **Presence and inbox:** folder tabs and a unified unread badge across DMs
   and requests. (All/Unread tabs shipped in v1.2.36.)
 

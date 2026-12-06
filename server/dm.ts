@@ -1108,6 +1108,62 @@ export function registerDmRoutes(
   requireAuth: RequestHandler,
   requireNotSuspended: RequestHandler
 ) {
+  // Scheduled sends. A short worker turns due rows into normal messages, so
+  // every existing thread, push, and read path keeps working unchanged.
+  const deliverScheduled = async () => {
+    const due = await prisma.scheduledMessage.findMany({
+      where: { sentAt: null, cancelledAt: null, scheduledAt: { lte: new Date() } },
+      orderBy: { scheduledAt: "asc" },
+      take: 50,
+    })
+    for (const item of due) {
+      const claimed = await prisma.scheduledMessage.updateMany({
+        where: { id: item.id, sentAt: null, cancelledAt: null },
+        data: { sentAt: new Date() },
+      }).catch(() => ({ count: 0 }))
+      if (!claimed.count) continue
+      const message = await prisma.message.create({
+        data: {
+          senderId: item.senderId,
+          recipientId: item.recipientId,
+          content: item.content,
+          mediaKey: item.mediaKey,
+          mediaType: item.mediaType,
+          requested: false,
+        },
+      }).catch(() => null)
+      if (!message) continue
+      sendToUser(item.recipientId, { kind: "dm", message: serializeMessage(message, item.recipientId) })
+      sendToUser(item.senderId, { kind: "scheduled-sent", id: item.id, message: serializeMessage(message, item.senderId) })
+      const [sender, recipientUser, chatPref] = await Promise.all([
+        prisma.user.findUnique({ where: { id: item.senderId }, select: { username: true } }),
+        prisma.user.findUnique({ where: { id: item.recipientId }, select: { notificationPrefs: true, quietModeUntil: true } }),
+        prisma.chatPreference.findUnique({ where: { userId_partnerId: { userId: item.recipientId, partnerId: item.senderId } }, select: { mutedUntil: true } }),
+      ])
+      const prefs = (recipientUser?.notificationPrefs as Record<string, boolean> | null) ?? {}
+      const quiet = recipientUser?.quietModeUntil && recipientUser.quietModeUntil.getTime() > Date.now()
+      const muted = chatPref?.mutedUntil && chatPref.mutedUntil.getTime() > Date.now()
+      if (!quiet && !muted && prefs.messages !== false) {
+        void sendPushToUser(prisma, item.recipientId, {
+          title: sender?.username ? `@${sender.username}` : "New message",
+          body: item.content ? item.content.slice(0, 160) : "Photo",
+          data: { kind: "dm", from: item.senderId },
+        })
+      }
+      if (!muted) {
+        void sendDirectMessageEmail(prisma, {
+          recipientId: item.recipientId,
+          senderId: item.senderId,
+          preview: item.content || "Photo",
+          requested: false,
+        })
+      }
+    }
+  }
+  const scheduledTimer = setInterval(() => { void deliverScheduled().catch((err) => console.error("scheduled send failed:", err)) }, 15_000)
+  scheduledTimer.unref?.()
+  void deliverScheduled().catch(() => {})
+
   // GET /dm/unread — total unread message count across all threads, used for
   // the inbox badge. Excludes senders blocked either way, matching what the
   // conversation list actually shows.
@@ -1383,6 +1439,11 @@ export function registerDmRoutes(
       prisma.chatPreference.findUnique({ where: { userId_partnerId: { userId: me, partnerId } }, select: { mutedUntil: true, archived: true } }),
     ])
     const pinned = pin ? messages.find((m) => m.id === pin.messageId) : null
+    const scheduled = await prisma.scheduledMessage.findMany({
+      where: { senderId: me, recipientId: partnerId, sentAt: null, cancelledAt: null },
+      orderBy: { scheduledAt: "asc" },
+      select: { id: true, content: true, mediaKey: true, mediaType: true, scheduledAt: true },
+    })
     res.json({
       partner: { ...partner, ...presenceView(partner) },
       messages: messages.map((m) => serializeMessage(m, me)),
@@ -1391,6 +1452,7 @@ export function registerDmRoutes(
       pinned: pinned ? serializeMessage(pinned, me) : null,
       mutedUntil: pref?.mutedUntil ?? null,
       archived: pref?.archived ?? false,
+      scheduled,
     })
   })
 
@@ -1496,6 +1558,38 @@ export function registerDmRoutes(
     })
     broadcastDirectMessage("message-deleted", updated)
     res.json({ message: serializeMessage(updated, req.user!.id) })
+  })
+
+  app.post("/dm/thread/:userId/schedule", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const recipientId = req.params.userId
+    if (recipientId === me) return res.status(400).json({ error: "You can't schedule a message to yourself" })
+    const content = typeof req.body?.content === "string" ? req.body.content.trim() : ""
+    const mediaKey = typeof req.body?.mediaKey === "string" && /^photos\/[A-Za-z0-9._-]+$/.test(req.body.mediaKey) ? req.body.mediaKey : null
+    if (!content && !mediaKey) return res.status(400).json({ error: "Message can't be empty" })
+    if (content.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: "Message is too long" })
+    const when = new Date(req.body?.scheduledAt)
+    if (Number.isNaN(when.getTime())) return res.status(400).json({ error: "Pick a valid time" })
+    const now = Date.now()
+    if (when.getTime() < now + 5_000) return res.status(400).json({ error: "Pick a time at least 5 seconds from now" })
+    if (when.getTime() > now + 30 * 24 * 3600 * 1000) return res.status(400).json({ error: "Schedule within the next 30 days" })
+    const recipient = await prisma.user.findUnique({ where: { id: recipientId }, select: { id: true } })
+    if (!recipient) return res.status(404).json({ error: "User not found" })
+    if (await isBlockedEitherWay(prisma, me, recipientId)) return res.status(403).json({ error: "You can't message this person" })
+    const scheduled = await prisma.scheduledMessage.create({
+      data: { senderId: me, recipientId, content, mediaKey, mediaType: mediaKey ? "PHOTO" : null, scheduledAt: when },
+      select: { id: true, content: true, mediaKey: true, mediaType: true, scheduledAt: true },
+    })
+    res.status(201).json({ scheduled })
+  })
+
+  app.delete("/dm/scheduled/:id", requireAuth, async (req: Request, res: Response) => {
+    const updated = await prisma.scheduledMessage.updateMany({
+      where: { id: req.params.id, senderId: req.user!.id, sentAt: null, cancelledAt: null },
+      data: { cancelledAt: new Date() },
+    })
+    if (!updated.count) return res.status(404).json({ error: "scheduled message not found" })
+    res.json({ ok: true })
   })
 
   // -------------------------------------------------------------------------

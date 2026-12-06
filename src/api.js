@@ -694,6 +694,17 @@ export function setChatPreference(partnerId, prefs) {
   return request(`/dm/thread/${partnerId}/preferences`, { method: "PATCH", body: JSON.stringify(prefs) });
 }
 
+export function scheduleMessage(partnerId, { content, scheduledAt, mediaKey = null }) {
+  return request(`/dm/thread/${partnerId}/schedule`, {
+    method: "POST",
+    body: JSON.stringify({ content, scheduledAt, ...(mediaKey ? { mediaKey } : {}) }),
+  });
+}
+
+export function cancelScheduledMessage(id) {
+  return request(`/dm/scheduled/${id}`, { method: "DELETE" });
+}
+
 export function createGroup({ name, memberIds }) {
   return request("/groups", {
     method: "POST",
