@@ -4,6 +4,20 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.27",
+    date: "2026-12-06",
+    title: "Live tools, recap, and message edits",
+    items: [
+      "Live tools: choose Auto, Grid, or Host layout, and tap a guest tile to pin that guest full-screen.",
+      "Live slow mode: off, 5, 15, or 30 seconds. Chat shows the wait and refuses messages that come too soon.",
+      "Hosts can pin a comment to the live. Everyone sees it above the chat, and the host can unpin it.",
+      "Ending a live now shows a recap with duration, peak viewers, chat messages, and guests.",
+      "Typing indicators in 1:1 and group chats.",
+      "Edit or delete your own messages. Deleted messages leave a “Message deleted” tombstone, and edited messages are labelled.",
+      "Copy the text of any message from its action menu.",
+    ],
+  },
+  {
     version: "1.2.26",
     date: "2026-12-06",
     title: "Ask to join lives, minimize calls, share your screen",

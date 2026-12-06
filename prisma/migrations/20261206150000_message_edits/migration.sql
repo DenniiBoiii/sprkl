@@ -1,0 +1,4 @@
+ALTER TABLE "Message" ADD COLUMN "editedAt" TIMESTAMP(3);
+ALTER TABLE "Message" ADD COLUMN "deletedAt" TIMESTAMP(3);
+ALTER TABLE "GroupMessage" ADD COLUMN "editedAt" TIMESTAMP(3);
+ALTER TABLE "GroupMessage" ADD COLUMN "deletedAt" TIMESTAMP(3);

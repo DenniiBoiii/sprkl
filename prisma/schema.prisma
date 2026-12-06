@@ -547,6 +547,8 @@ model Message {
   // True while this message belongs to an unaccepted stranger thread. The
   // recipient sees it under Requests; accepting flips the whole thread.
   requested       Boolean  @default(false)
+  editedAt        DateTime?
+  deletedAt       DateTime?
   createdAt       DateTime @default(now())
 
   // DM inbox queries always filter on one of these two columns (my sent, my
@@ -589,6 +591,8 @@ model GroupMessage {
   senderId  String
   sender    User      @relation("GroupMessages", fields: [senderId], references: [id], onDelete: Cascade)
   content   String
+  editedAt  DateTime?
+  deletedAt DateTime?
   createdAt DateTime  @default(now())
 
   @@index([groupId, createdAt])

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -2716,6 +2716,12 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [messageMenu, setMessageMenu] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [typingIds, setTypingIds] = useState([]);
+  const typingSentRef = useRef(0);
+  const typingTimersRef = useRef(new Map());
   const endRef = useRef(null);
 
   useEffect(() => {
@@ -2735,13 +2741,95 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       if (msg.groupId !== groupId) return;
       setMessages((list) => (list.some((m) => m.id === msg.message.id) ? list : [...list, msg.message]));
     };
+    const onEdited = (msg) => {
+      if (msg.groupId !== groupId) return;
+      setMessages((list) => list.map((m) => (m.id === msg.message.id ? { ...m, ...msg.message } : m)));
+    };
+    const onDeleted = (msg) => {
+      if (msg.groupId !== groupId) return;
+      setMessages((list) => list.map((m) => (m.id === msg.message.id ? { ...m, ...msg.message } : m)));
+    };
+    const onTyping = (msg) => {
+      if (msg.groupId !== groupId || msg.from === currentUser.id) return;
+      const id = msg.from;
+      setTypingIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      const existing = typingTimersRef.current.get(id);
+      if (existing) clearTimeout(existing);
+      typingTimersRef.current.set(id, setTimeout(() => {
+        typingTimersRef.current.delete(id);
+        setTypingIds((prev) => prev.filter((value) => value !== id));
+      }, 4000));
+    };
     dm.on("group-message", onMessage);
-    return () => dm.off("group-message", onMessage);
-  }, [groupId]);
+    dm.on("group-message-edited", onEdited);
+    dm.on("group-message-deleted", onDeleted);
+    dm.on("group-typing", onTyping);
+    return () => {
+      dm.off("group-message", onMessage);
+      dm.off("group-message-edited", onEdited);
+      dm.off("group-message-deleted", onDeleted);
+      dm.off("group-typing", onTyping);
+      for (const timer of typingTimersRef.current.values()) clearTimeout(timer);
+      typingTimersRef.current.clear();
+    };
+  }, [groupId, currentUser.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [messages.length]);
+
+  const notifyTyping = () => {
+    const now = Date.now();
+    if (now - typingSentRef.current < 2500) return;
+    typingSentRef.current = now;
+    dm.signal({ kind: "group-typing", groupId });
+  };
+
+  const startEdit = (message) => {
+    setMessageMenu(null);
+    setEditingMessage(message);
+    setEditDraft(message.content);
+  };
+
+  const saveEdit = async () => {
+    const content = editDraft.trim();
+    const target = editingMessage;
+    if (!content || !target?.id || sending) return;
+    setEditingMessage(null);
+    setEditDraft("");
+    const editedAt = new Date().toISOString();
+    setMessages((list) => list.map((m) => (m.id === target.id ? { ...m, content, editedAt } : m)));
+    try {
+      const updated = await api.editGroupMessage(groupId, target.id, content);
+      if (updated?.id) setMessages((list) => list.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)));
+    } catch (err) {
+      toast(err.message || "Couldn’t edit that message", { tone: "error" });
+    }
+  };
+
+  const removeMessage = async () => {
+    const target = messageMenu;
+    if (!target?.id) return;
+    setMessageMenu(null);
+    setMessages((list) => list.map((m) => (m.id === target.id ? { ...m, content: "", deletedAt: new Date().toISOString() } : m)));
+    try {
+      await api.deleteGroupMessage(groupId, target.id);
+    } catch (err) {
+      toast(err.message || "Couldn’t delete that message", { tone: "error" });
+    }
+  };
+
+  const copyMessage = async () => {
+    const target = messageMenu;
+    setMessageMenu(null);
+    if (!target?.content) return;
+    try {
+      await navigator.clipboard.writeText(target.content);
+      toast("Copied");
+    } catch {
+      toast("Couldn’t copy that message", { tone: "error" });
+    }
+  };
 
   const send = async () => {
     const content = input.trim();
@@ -2782,7 +2870,11 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
           </div>
           <div className="min-w-0">
             <p className="font-display text-[16px] font-bold truncate" style={{ color: "var(--text-primary)" }}>{group?.name ?? "Group"}</p>
-            <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>{members.length} member{members.length === 1 ? "" : "s"}</p>
+            <p className="font-body text-[12px] truncate" style={{ color: typingIds.length ? "var(--glint-1)" : "var(--text-muted)" }}>
+              {typingIds.length
+                ? `${typingIds.map((id) => `@${members.find((m) => m.userId === id)?.user?.username ?? "someone"}`).join(", ")} typing…`
+                : `${members.length} member${members.length === 1 ? "" : "s"}`}
+            </p>
           </div>
         </button>
         <button onClick={() => onStartGroupCall?.(group, "audio")} aria-label="Start group audio call" className="icon-button">
@@ -2814,24 +2906,32 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
         {!group && !error && <p className="font-body text-[12px] text-center py-8" style={{ color: "var(--text-muted)" }}>Loading…</p>}
         {messages.map((m) => {
           const mine = m.senderId === currentUser.id;
+          const deleted = Boolean(m.deletedAt);
           return (
-            <div key={m.id} className={`flex items-start gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+            <div key={m.id} className={`flex items-end gap-1 ${mine ? "justify-end" : "justify-start"}`}>
               {!mine && (
                 <div className="w-7 h-7 rounded-full overflow-hidden flex-shrink-0 mt-0.5" style={{ background: `linear-gradient(135deg, ${gradientFor(m.sender?.id ?? m.senderId)[0]}, ${gradientFor(m.sender?.id ?? m.senderId)[1]})` }}>
                   {avatarSrc(m.sender?.avatarUrl) && <img src={avatarSrc(m.sender.avatarUrl)} alt="" className="w-full h-full object-cover" />}
                 </div>
               )}
+              {mine && !deleted && (
+                <button onClick={() => setMessageMenu(m)} aria-label="Group message actions" className="p-1 mb-1 press flex-shrink-0" style={{ color: "var(--text-muted)" }}>
+                  <MoreHorizontal size={13} />
+                </button>
+              )}
               <div className={`max-w-[230px] ${mine ? "text-right" : "text-left"}`}>
                 {!mine && <p className="font-body text-[12px] font-semibold mb-0.5" style={{ color: "var(--text-muted)" }}>@{m.sender?.username ?? "member"}</p>}
                 <div
                   className="px-3 py-2 rounded-2xl font-body text-[13px] break-words inline-block"
-                  style={mine
-                    ? { background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)", borderBottomRightRadius: 6 }
-                    : { background: "var(--surface)", color: "var(--text-primary)", borderBottomLeftRadius: 6 }}
+                  style={deleted
+                    ? { background: "var(--surface)", color: "var(--text-muted)", border: "1px dashed var(--hairline-strong)", fontStyle: "italic" }
+                    : mine
+                      ? { background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)", borderBottomRightRadius: 6 }
+                      : { background: "var(--surface)", color: "var(--text-primary)", borderBottomLeftRadius: 6 }}
                 >
-                  {m.content}
+                  {deleted ? "Message deleted" : m.content}
                 </div>
-                <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>{timeAgo(m.createdAt)}</p>
+                <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>{timeAgo(m.createdAt)}{m.editedAt && !deleted ? " · edited" : ""}</p>
               </div>
             </div>
           );
@@ -2840,28 +2940,76 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
       </div>
 
       {error && group && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{error}</p>}
-      <form
-        onSubmit={(e) => { e.preventDefault(); send(); }}
-        className="flex items-center gap-2 px-3 pt-3 border-t"
-        style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
-      >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={`Message ${group?.name ?? "group"}…`}
-          className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
-          style={{ background: "var(--surface)", color: "var(--text-primary)" }}
-        />
-        <button
-          type="submit"
-          disabled={!input.trim() || sending}
-          aria-label="Send group message"
-          className="icon-button flex-shrink-0"
-          style={{ width: 48, height: 48, background: input.trim() ? "var(--gradient)" : "rgba(255,255,255,0.08)", color: "var(--on-accent)", opacity: input.trim() ? 1 : 0.6 }}
+      {editingMessage ? (
+        <div className="px-3 pt-3 border-t" style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}>
+          <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Editing message</p>
+          <div className="flex items-center gap-2">
+            <input
+              autoFocus
+              value={editDraft}
+              onChange={(e) => setEditDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveEdit(); } if (e.key === "Escape") { setEditingMessage(null); setEditDraft(""); } }}
+              aria-label="Edit group message"
+              maxLength={2000}
+              className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
+              style={{ background: "var(--surface)", color: "var(--text-primary)" }}
+            />
+            <button onClick={saveEdit} disabled={!editDraft.trim()} className="rounded-full px-4 py-3 font-display text-[12px] font-bold press" style={{ background: editDraft.trim() ? "var(--gradient)" : "var(--surface-2)", color: editDraft.trim() ? "var(--void)" : "var(--text-muted)" }}>Save</button>
+            <button onClick={() => { setEditingMessage(null); setEditDraft(""); }} className="rounded-full px-3 py-3 font-body text-[12px] font-semibold press" style={{ color: "var(--text-muted)" }}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => { e.preventDefault(); send(); }}
+          className="flex items-center gap-2 px-3 pt-3 border-t"
+          style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
         >
-          <Send size={18} />
-        </button>
-      </form>
+          <input
+            value={input}
+            onChange={(e) => { setInput(e.target.value); notifyTyping(); }}
+            placeholder={`Message ${group?.name ?? "group"}…`}
+            className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
+            style={{ background: "var(--surface)", color: "var(--text-primary)" }}
+          />
+          <button
+            type="submit"
+            disabled={!input.trim() || sending}
+            aria-label="Send group message"
+            className="icon-button flex-shrink-0"
+            style={{ width: 48, height: 48, background: input.trim() ? "var(--gradient)" : "rgba(255,255,255,0.08)", color: "var(--on-accent)", opacity: input.trim() ? 1 : 0.6 }}
+          >
+            <Send size={18} />
+          </button>
+        </form>
+      )}
+
+      {messageMenu && (
+        <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMessageMenu(null)}>
+          <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-1">
+              <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Message</p>
+              <button onClick={() => setMessageMenu(null)} aria-label="Close group message actions" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+            </div>
+            <p className="font-body text-[12px] mb-4 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{messageMenu.content}”</p>
+            {messageMenu.senderId === currentUser.id && !messageMenu.deletedAt && (
+              <button onClick={() => startEdit(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Edit</span>
+                <Pencil size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
+            )}
+            <button onClick={copyMessage} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Copy text</span>
+              <Copy size={15} style={{ color: "var(--text-muted)" }} />
+            </button>
+            {messageMenu.senderId === currentUser.id && !messageMenu.deletedAt && (
+              <button onClick={removeMessage} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--danger)" }}>Delete message</span>
+                <Trash2 size={15} style={{ color: "var(--danger)" }} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2883,6 +3031,12 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [thread, setThread] = useState(null);
   const [input, setInput] = useState("");
   const [sendError, setSendError] = useState(null);
+  const [messageMenu, setMessageMenu] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [typingUntil, setTypingUntil] = useState(0);
+  const typingSentRef = useRef(0);
+  const typingClearRef = useRef(null);
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeQuery, setComposeQuery] = useState("");
   const [composeResults, setComposeResults] = useState(null);
@@ -3001,6 +3155,20 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       setSendError(message);
       setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === tempId ? { ...x, pending: false, failed: true } : x)) } : t));
     };
+    const onEdited = ({ message }) => {
+      if (!message?.id) return;
+      setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === message.id ? { ...x, ...message } : x)) } : t));
+    };
+    const onDeleted = ({ message }) => {
+      if (!message?.id) return;
+      setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === message.id ? { ...x, ...message } : x)) } : t));
+    };
+    const onTyping = (msg) => {
+      if (!openUserId || msg.from !== openUserId) return;
+      setTypingUntil(Date.now() + 4000);
+      if (typingClearRef.current) clearTimeout(typingClearRef.current);
+      typingClearRef.current = setTimeout(() => setTypingUntil(0), 4200);
+    };
     const refreshThread = () => {
       if (!openUserId) return;
       api.getThread(openUserId)
@@ -3026,6 +3194,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     dm.on("message-request", onRequest);
     dm.on("message-request-accepted", onRequestAccepted);
     dm.on("message-request-declined", onRequestDeclined);
+    dm.on("message-edited", onEdited);
+    dm.on("message-deleted", onDeleted);
+    dm.on("typing", onTyping);
     dm.on("call-end", onCallEnd);
     dm.on("call-reject", onCallEnd);
     return () => {
@@ -3036,8 +3207,12 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       dm.off("message-request", onRequest);
       dm.off("message-request-accepted", onRequestAccepted);
       dm.off("message-request-declined", onRequestDeclined);
+      dm.off("message-edited", onEdited);
+      dm.off("message-deleted", onDeleted);
+      dm.off("typing", onTyping);
       dm.off("call-end", onCallEnd);
       dm.off("call-reject", onCallEnd);
+      if (typingClearRef.current) clearTimeout(typingClearRef.current);
     };
   }, [openUserId, thread, refreshConversations, onUnreadRefresh]);
 
@@ -3058,6 +3233,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setOpenUserId(user.id);
     setThread(null);
     setSendError(null);
+    setMessageMenu(null);
+    setEditingMessage(null);
+    setEditDraft("");
+    setTypingUntil(0);
     try {
       const data = await api.getThread(user.id);
       setThread({ partner: data.partner, messages: data.messages, calls: data.calls ?? [], request: data.request ?? null });
@@ -3069,6 +3248,14 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     }
   };
 
+  const notifyTyping = () => {
+    if (!openUserId) return;
+    const now = Date.now();
+    if (now - typingSentRef.current < 2500) return;
+    typingSentRef.current = now;
+    dm.signal({ kind: "typing", to: openUserId });
+  };
+
   const send = () => {
     const content = input.trim();
     if (!content || !openUserId) return;
@@ -3078,6 +3265,52 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setInput("");
     setSendError(null);
     dm.send(openUserId, content, tempId);
+  };
+
+  const startEditMessage = (message) => {
+    setMessageMenu(null);
+    setEditingMessage(message);
+    setEditDraft(message.content);
+  };
+
+  const saveEditMessage = async () => {
+    const content = editDraft.trim();
+    const target = editingMessage;
+    if (!content || !target?.id) return;
+    setEditingMessage(null);
+    setEditDraft("");
+    const editedAt = new Date().toISOString();
+    setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === target.id ? { ...x, content, editedAt } : x)) } : t));
+    try {
+      const result = await api.editMessage(target.id, content);
+      if (result?.message) setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === result.message.id ? { ...x, ...result.message } : x)) } : t));
+    } catch (err) {
+      toast(err.message || "Couldn’t edit that message", { tone: "error" });
+    }
+  };
+
+  const removeMessage = async () => {
+    const target = messageMenu;
+    if (!target?.id) return;
+    setMessageMenu(null);
+    setThread((t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === target.id ? { ...x, content: "", deletedAt: new Date().toISOString() } : x)) } : t));
+    try {
+      await api.deleteMessage(target.id);
+    } catch (err) {
+      toast(err.message || "Couldn’t delete that message", { tone: "error" });
+    }
+  };
+
+  const copyMessage = async () => {
+    const target = messageMenu;
+    setMessageMenu(null);
+    if (!target?.content) return;
+    try {
+      await navigator.clipboard.writeText(target.content);
+      toast("Copied");
+    } catch {
+      toast("Couldn’t copy that message", { tone: "error" });
+    }
   };
 
   const acceptRequest = async (request) => {
@@ -3179,8 +3412,8 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             </div>
             <div className="min-w-0">
               <p className="font-display text-[16px] font-bold truncate" style={{ color: "var(--text-primary)" }}>{partner.displayName || partner.username}</p>
-              <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>
-                @{partner.username}{partner.online ? " · Online" : partner.lastSeenAt ? ` · Active ${timeAgo(partner.lastSeenAt)}` : ""}
+              <p className="font-body text-[12px] truncate" style={{ color: typingUntil > 0 ? "var(--glint-1)" : "var(--text-muted)" }}>
+                {typingUntil > 0 ? "typing…" : `@${partner.username}${partner.online ? " · Online" : partner.lastSeenAt ? ` · Active ${timeAgo(partner.lastSeenAt)}` : ""}`}
               </p>
             </div>
           </div>
@@ -3245,26 +3478,33 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               );
             }
             const m = entry.data;
+            const deleted = Boolean(m.deletedAt);
             return (
-              <div key={m.id} className={`flex ${m.fromMe ? "justify-end" : "justify-start"}`}>
+              <div key={m.id} className={`flex items-end gap-1 ${m.fromMe ? "justify-end" : "justify-start"}`}>
+                {m.fromMe && !deleted && !m.pending && !m.failed && !String(m.id).startsWith("tmp-") && (
+                  <button onClick={() => setMessageMenu(m)} aria-label="Message actions" className="p-1 mb-1 press flex-shrink-0" style={{ color: "var(--text-muted)" }}>
+                    <MoreHorizontal size={13} />
+                  </button>
+                )}
                 <div className="max-w-[230px]" style={{ opacity: m.pending ? 0.6 : 1 }}>
                   <div
                     className="px-3 py-2 rounded-2xl font-body text-[13px] break-words"
                     style={
-                      m.failed
-                        ? { background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--danger)" }
-                        : m.fromMe
-                          ? { background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)", borderBottomRightRadius: 6 }
-                          : { background: "var(--surface)", color: "var(--text-primary)", borderBottomLeftRadius: 6 }
+                      deleted
+                        ? { background: "var(--surface)", color: "var(--text-muted)", border: "1px dashed var(--hairline-strong)", fontStyle: "italic" }
+                        : m.failed
+                          ? { background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--danger)" }
+                          : m.fromMe
+                            ? { background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)", borderBottomRightRadius: 6 }
+                            : { background: "var(--surface)", color: "var(--text-primary)", borderBottomLeftRadius: 6 }
                     }
                   >
-                    {m.content}
+                    {deleted ? "Message deleted" : m.content}
                   </div>
-                  {m.fromMe && (
-                    <p className="font-body text-[12px] mt-0.5 text-right" style={{ color: "var(--text-muted)" }}>
-                      {m.failed ? "Not sent" : m.pending ? "Sending…" : m.readByRecipient ? "Seen" : "Sent"}
-                    </p>
-                  )}
+                  <p className={`font-body text-[12px] mt-0.5 ${m.fromMe ? "text-right" : ""}`} style={{ color: "var(--text-muted)" }}>
+                    {m.fromMe ? (m.failed ? "Not sent" : m.pending ? "Sending…" : m.readByRecipient ? "Seen" : "Sent") : timeAgo(m.createdAt)}
+                    {m.editedAt && !deleted ? " · edited" : ""}
+                  </p>
                 </div>
               </div>
             );
@@ -3272,29 +3512,77 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         </div>
 
         {sendError && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{sendError}</p>}
-        <form
-          onSubmit={(e) => { e.preventDefault(); send(); }}
-          className="flex items-center gap-2 px-3 pt-3 border-t"
-          style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={requestDeclined ? "Request declined" : `Message @${partner.username}…`}
-            disabled={requestDeclined}
-            className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
-            style={{ background: "var(--surface)", color: "var(--text-primary)" }}
-          />
-          <button
-            type="submit"
-            disabled={!input.trim() || requestDeclined}
-            aria-label="Send message"
-            className="icon-button flex-shrink-0"
-            style={{ width: 48, height: 48, background: input.trim() ? "var(--gradient)" : "rgba(255,255,255,0.08)", color: "var(--on-accent)", opacity: input.trim() ? 1 : 0.6 }}
+        {editingMessage ? (
+          <div className="px-3 pt-3 border-t" style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}>
+            <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Editing message</p>
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                value={editDraft}
+                onChange={(e) => setEditDraft(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveEditMessage(); } if (e.key === "Escape") { setEditingMessage(null); setEditDraft(""); } }}
+                aria-label="Edit message"
+                maxLength={2000}
+                className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
+                style={{ background: "var(--surface)", color: "var(--text-primary)" }}
+              />
+              <button onClick={saveEditMessage} disabled={!editDraft.trim()} className="rounded-full px-4 py-3 font-display text-[12px] font-bold press" style={{ background: editDraft.trim() ? "var(--gradient)" : "var(--surface-2)", color: editDraft.trim() ? "var(--void)" : "var(--text-muted)" }}>Save</button>
+              <button onClick={() => { setEditingMessage(null); setEditDraft(""); }} className="rounded-full px-3 py-3 font-body text-[12px] font-semibold press" style={{ color: "var(--text-muted)" }}>Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => { e.preventDefault(); send(); }}
+            className="flex items-center gap-2 px-3 pt-3 border-t"
+            style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
           >
-            <Send size={18} />
-          </button>
-        </form>
+            <input
+              value={input}
+              onChange={(e) => { setInput(e.target.value); notifyTyping(); }}
+              placeholder={requestDeclined ? "Request declined" : `Message @${partner.username}…`}
+              disabled={requestDeclined}
+              className="flex-1 rounded-full px-4 py-3 outline-none font-body text-[13px]"
+              style={{ background: "var(--surface)", color: "var(--text-primary)" }}
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || requestDeclined}
+              aria-label="Send message"
+              className="icon-button flex-shrink-0"
+              style={{ width: 48, height: 48, background: input.trim() ? "var(--gradient)" : "rgba(255,255,255,0.08)", color: "var(--on-accent)", opacity: input.trim() ? 1 : 0.6 }}
+            >
+              <Send size={18} />
+            </button>
+          </form>
+        )}
+
+        {messageMenu && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMessageMenu(null)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-1">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Message</p>
+                <button onClick={() => setMessageMenu(null)} aria-label="Close message actions" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <p className="font-body text-[12px] mb-4 line-clamp-2" style={{ color: "var(--text-muted)" }}>“{messageMenu.content}”</p>
+              {messageMenu.fromMe && !messageMenu.deletedAt && (
+                <button onClick={() => startEditMessage(messageMenu)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Edit</span>
+                  <Pencil size={15} style={{ color: "var(--text-muted)" }} />
+                </button>
+              )}
+              <button onClick={copyMessage} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Copy text</span>
+                <Copy size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
+              {messageMenu.fromMe && !messageMenu.deletedAt && (
+                <button onClick={removeMessage} className="w-full flex items-center justify-between px-4 py-3 rounded-xl press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--danger)" }}>Delete message</span>
+                  <Trash2 size={15} style={{ color: "var(--danger)" }} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -4081,6 +4369,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const [cohostTargets, setCohostTargets] = useState([]);
   const [cohostLoading, setCohostLoading] = useState(false);
   const [invitedIds, setInvitedIds] = useState(() => new Set());
+  const [liveLayout, setLiveLayout] = useState("auto"); // auto | grid | host | pin
+  const [pinnedGuestId, setPinnedGuestId] = useState(null);
+  const [liveToolsOpen, setLiveToolsOpen] = useState(false);
+  const [slowSeconds, setSlowSeconds] = useState(0);
+  const [slowWait, setSlowWait] = useState(0);
+  const [pinnedMessage, setPinnedMessage] = useState(null);
+  const [recap, setRecap] = useState(null);
   const [cameraOn, setCameraOn] = useState(true);
   const [facing, setFacing] = useState("user");
   const [dual, setDual] = useState(false);
@@ -4102,9 +4397,25 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const guestStreamsRef = useRef(new Map());
   const guestSelfPcRef = useRef(null);
   const compositeRef = useRef(null);
+  const layoutRef = useRef("auto");
+  const pinnedGuestRef = useRef(null);
+  const liveStartedAtRef = useRef(0);
   const hostRemoteVideoRef = useRef(null);
   const cohostRequestHandledRef = useRef(false);
   const viewerWelcomeRef = useRef(false);
+
+  useEffect(() => { layoutRef.current = liveLayout; }, [liveLayout]);
+  useEffect(() => { pinnedGuestRef.current = pinnedGuestId; }, [pinnedGuestId]);
+  useEffect(() => {
+    if (guestIdsRef.current.size) buildComposite();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveLayout, pinnedGuestId]);
+
+  useEffect(() => {
+    if (slowWait <= 0) return undefined;
+    const timer = setInterval(() => setSlowWait((value) => Math.max(0, value - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [slowWait]);
 
   const loadRooms = useCallback(() => {
     setLoading(true);
@@ -4237,45 +4548,64 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
     };
     let raf = 0;
+    const drawPip = (video, index, total) => {
+      const pw = Math.round(canvas.width * (total > 1 ? 0.26 : 0.32));
+      const ph = Math.round(pw * 1.3);
+      const px = canvas.width - pw - 16;
+      const py = 16 + index * (ph + 12);
+      ctx.save();
+      ctx.fillStyle = "#050807";
+      ctx.fillRect(px - 4, py - 4, pw + 8, ph + 8);
+      ctx.beginPath();
+      ctx.rect(px, py, pw, ph);
+      ctx.clip();
+      drawCover(video, px, py, pw, ph);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(px, py, pw, ph);
+    };
+    const drawGrid = (cells) => {
+      const cols = cells.length <= 2 ? cells.length : 2;
+      const rows = Math.ceil(cells.length / cols);
+      const cw = canvas.width / cols;
+      const ch = canvas.height / rows;
+      cells.forEach((video, index) => {
+        const x = (index % cols) * cw;
+        const y = Math.floor(index / cols) * ch;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 3, y + 3, cw - 6, ch - 6);
+        ctx.clip();
+        drawCover(video, x + 3, y + 3, cw - 6, ch - 6);
+        ctx.restore();
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 3, y + 3, cw - 6, ch - 6);
+      });
+    };
     const draw = () => {
       ctx.fillStyle = "#050807";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      if (guestVideos.length === 0) {
+      const layout = layoutRef.current;
+      const pinnedId = pinnedGuestRef.current;
+      const pinnedIndex = pinnedId ? guestEntries.findIndex(([id]) => id === pinnedId) : -1;
+      if (layout === "pin" && pinnedIndex >= 0) {
+        drawCover(guestVideos[pinnedIndex], 0, 0, canvas.width, canvas.height);
+        const others = [hostVideo, ...guestVideos.filter((_, index) => index !== pinnedIndex)];
+        others.forEach((video, index) => drawPip(video, index, others.length));
+      } else if (layout === "grid" && guestVideos.length > 0) {
+        drawGrid([hostVideo, ...guestVideos].slice(0, 4));
+      } else if (layout === "host" && guestVideos.length > 0) {
+        drawCover(hostVideo, 0, 0, canvas.width, canvas.height);
+        guestVideos.forEach((video, index) => drawPip(video, index, guestVideos.length));
+      } else if (guestVideos.length === 0) {
         drawCover(hostVideo, 0, 0, canvas.width, canvas.height);
       } else if (guestVideos.length === 1) {
         drawCover(hostVideo, 0, 0, canvas.width, canvas.height);
-        const pw = Math.round(canvas.width * 0.32);
-        const ph = Math.round(pw * 1.32);
-        const px = canvas.width - pw - 20;
-        const py = 24;
-        ctx.save();
-        ctx.fillStyle = "#050807";
-        ctx.fillRect(px - 4, py - 4, pw + 8, ph + 8);
-        ctx.beginPath();
-        ctx.rect(px, py, pw, ph);
-        ctx.clip();
-        drawCover(guestVideos[0], px, py, pw, ph);
-        ctx.restore();
-        ctx.strokeStyle = "rgba(255,255,255,0.9)";
-        ctx.lineWidth = 4;
-        ctx.strokeRect(px, py, pw, ph);
+        drawPip(guestVideos[0], 0, 1);
       } else {
-        const cells = [hostVideo, ...guestVideos].slice(0, 4);
-        const cw = canvas.width / 2;
-        const ch = canvas.height / 2;
-        cells.forEach((video, index) => {
-          const x = (index % 2) * cw;
-          const y = Math.floor(index / 2) * ch;
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(x + 3, y + 3, cw - 6, ch - 6);
-          ctx.clip();
-          drawCover(video, x + 3, y + 3, cw - 6, ch - 6);
-          ctx.restore();
-          ctx.strokeStyle = "rgba(255,255,255,0.85)";
-          ctx.lineWidth = 3;
-          ctx.strokeRect(x + 3, y + 3, cw - 6, ch - 6);
-        });
+        drawGrid([hostVideo, ...guestVideos].slice(0, 4));
       }
       raf = requestAnimationFrame(draw);
     };
@@ -4333,6 +4663,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     setJoinRequested(false);
     setGuestStreams({});
     setInvitedIds(new Set());
+    setLiveLayout("auto");
+    setPinnedGuestId(null);
+    setSlowSeconds(0);
+    setSlowWait(0);
+    setPinnedMessage(null);
+    setLiveToolsOpen(false);
     setHostRemoteStream(null);
     liveIdRef.current = null;
     roleRef.current = null;
@@ -4393,6 +4729,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       viewerWelcomeRef.current = true;
       setChat(m.chat ?? []);
       setViewerCount(m.viewerCount ?? 0);
+      setSlowSeconds(m.slowSeconds ?? 0);
+      setPinnedMessage(m.pinned ?? null);
       setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
     };
 
@@ -4507,6 +4845,15 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
 
     const onEnded = (m) => {
       if (!owns(m)) return;
+      if (roleRef.current === "host") {
+        setRecap({
+          peakViewers: m.peakViewers ?? 0,
+          totalJoins: m.totalJoins ?? 0,
+          startedAt: m.startedAt ?? liveStartedAtRef.current,
+          chatCount: m.chatCount ?? 0,
+          guestCount: m.guestCount ?? 0,
+        });
+      }
       setStatus("ended");
       teardown(false);
       loadRooms();
@@ -4544,6 +4891,19 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       });
     };
 
+    const onSlowMode = (m) => {
+      if (!owns(m)) return;
+      setSlowSeconds(m.seconds ?? 0);
+    };
+    const onPinned = (m) => {
+      if (!owns(m)) return;
+      setPinnedMessage(m.message ?? null);
+    };
+    const onSlow = (m) => {
+      if (!owns(m)) return;
+      setSlowWait(m.seconds ?? 0);
+      toast(`Slow mode — try again in ${m.seconds ?? 1}s`, { tone: "error" });
+    };
     const onSocketOpen = () => {
       // A deep link can fire while the socket is still connecting. Re-ask to
       // join once it is open (the server treats a repeat join as a no-op).
@@ -4586,6 +4946,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
       if (Array.isArray(m.chat)) setChat(m.chat);
       setViewerCount(m.viewerCount ?? 0);
+      setSlowSeconds(m.slowSeconds ?? 0);
+      setPinnedMessage(m.pinned ?? null);
       setStatus("live");
       publishCohostOffer(m.liveId, m.host?.id);
     };
@@ -4626,6 +4988,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
 
     dm.on("open", onSocketOpen);
     dm.on("live-started", onStarted);
+    dm.on("live-slow-mode", onSlowMode);
+    dm.on("live-pinned", onPinned);
+    dm.on("live-slow", onSlow);
     dm.on("live-guest-request", onGuestRequest);
     dm.on("live-guest-request-cancelled", onGuestRequestCancelled);
     dm.on("live-guest-declined", onGuestDeclined);
@@ -4653,6 +5018,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     return () => {
       dm.off("open", onSocketOpen);
       dm.off("live-started", onStarted);
+      dm.off("live-slow-mode", onSlowMode);
+      dm.off("live-pinned", onPinned);
+      dm.off("live-slow", onSlow);
       dm.off("live-guest-request", onGuestRequest);
       dm.off("live-guest-request-cancelled", onGuestRequestCancelled);
       dm.off("live-guest-declined", onGuestDeclined);
@@ -4683,6 +5051,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const resetTo = (next = "list") => {
     setMode(next);
     setStatus("idle");
+    setRecap(null);
+    setLiveToolsOpen(false);
     setRoom(null);
     setChat([]);
     setChatDraft("");
@@ -4691,7 +5061,17 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     loadRooms();
   };
 
-  const endLive = () => { teardown(true); resetTo("list"); };
+  const endLive = () => {
+    setRecap({
+      peakViewers: viewerCount,
+      totalJoins: viewerCount,
+      startedAt: liveStartedAtRef.current || Date.now(),
+      chatCount: chat.length,
+      guestCount: guests.length,
+    });
+    teardown(true);
+    setStatus("ended");
+  };
   const leaveLive = () => { teardown(true); resetTo("list"); };
 
   const startLive = async (overrideTitle) => {
@@ -4719,6 +5099,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       setJoinRequested(false);
       setGuestStreams({});
       setInvitedIds(new Set());
+      setRecap(null);
+      setSlowSeconds(0);
+      setSlowWait(0);
+      setPinnedMessage(null);
+      setLiveLayout("auto");
+      setPinnedGuestId(null);
+      liveStartedAtRef.current = Date.now();
       setMode("host");
       dm.signal({ kind: "live-start", liveId, title: clean });
     } catch (err) {
@@ -4853,6 +5240,41 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
     if (!liveIdRef.current || !user?.id) return;
     dm.signal({ kind: "live-guest-request-decline", liveId: liveIdRef.current, userId: user.id });
     setGuestRequests((prev) => prev.filter((item) => item.id !== user.id));
+  };
+
+  const cycleLayout = () => {
+    setPinnedGuestId(null);
+    setLiveLayout((prev) => (prev === "auto" ? "grid" : prev === "grid" ? "host" : "auto"));
+  };
+
+  const togglePinGuest = (guestId) => {
+    if (!guestId) return;
+    if (pinnedGuestId === guestId) {
+      setPinnedGuestId(null);
+      setLiveLayout("auto");
+    } else {
+      setPinnedGuestId(guestId);
+      setLiveLayout("pin");
+    }
+  };
+
+  const changeSlowMode = (seconds) => {
+    if (!liveIdRef.current) return;
+    setSlowSeconds(seconds);
+    dm.signal({ kind: "live-slow-mode", liveId: liveIdRef.current, seconds });
+  };
+
+  const pinChat = (messageId) => {
+    if (!liveIdRef.current || !messageId) return;
+    dm.signal({ kind: "live-pin-chat", liveId: liveIdRef.current, messageId });
+    setModerating(null);
+    toast("Pinned to the live");
+  };
+
+  const unpinChat = () => {
+    if (!liveIdRef.current) return;
+    dm.signal({ kind: "live-unpin-chat", liveId: liveIdRef.current });
+    setPinnedMessage(null);
   };
 
   const askToJoin = () => {
@@ -5091,6 +5513,10 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   const joinLive = (r) => {
     viewerWelcomeRef.current = false;
     setJoinRequested(false);
+    setSlowSeconds(0);
+    setSlowWait(0);
+    setPinnedMessage(null);
+    setRecap(null);
     setError(null);
     setStatus("connecting");
     setRoom(r);
@@ -5145,6 +5571,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   };
 
   const back = () => {
+    if (status === "ended") { resetTo("list"); return; }
     if (mode === "host" || mode === "cohost") endLive();
     else if (mode === "watch") leaveLive();
     else onClose();
@@ -5160,6 +5587,11 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
         <span className="font-body text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full flex items-center gap-1.5" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--glint-1)" }} /> live
         </span>
+      )}
+      {mode === "host" && (
+        <button onClick={() => setLiveToolsOpen(true)} aria-label="Live tools" className="icon-button" style={{ width: 32, height: 32 }}>
+          <Settings size={15} style={{ color: "var(--text-primary)" }} />
+        </button>
       )}
       {mode !== "list" && (
         <span className="flex items-center gap-1 font-body text-[11px] flex-shrink-0" style={{ color: "var(--text-muted)" }}>
@@ -5221,6 +5653,19 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
             <span className="font-body text-[10px] font-bold uppercase tracking-wider flex-1" style={{ color: "var(--text-muted)" }}>Live chat{chat.length ? ` · ${chat.length}` : ""}</span>
             <button onClick={() => setChatOpen(false)} aria-label="Hide live chat" className="p-0.5 press" style={{ color: "var(--text-muted)" }}><ChevronDown size={14} /></button>
           </div>
+          {pinnedMessage && (
+            <div className="mx-2 mt-1 mb-0.5 rounded-lg px-2 py-1 flex items-start gap-1.5" style={{ background: "var(--accent-soft)" }}>
+              <Pin size={11} style={{ color: "var(--glint-1)", marginTop: 2, flexShrink: 0 }} />
+              <p className="font-body text-[11px] leading-snug min-w-0 flex-1" style={{ color: "var(--text-primary)" }}>
+                <span className="font-semibold" style={{ color: "var(--glint-1)" }}>@{pinnedMessage.username}</span> {pinnedMessage.content}
+              </p>
+              {mode === "host" && (
+                <button onClick={unpinChat} aria-label="Unpin live message" className="p-0.5 press flex-shrink-0" style={{ color: "var(--text-muted)" }}>
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          )}
           <div className="min-h-0 max-h-[112px] overflow-y-scroll px-3 pb-1" style={{ scrollbarWidth: "none" }}>
             {chat.length === 0 ? (
               <p className="font-body text-[11px] py-2" style={{ color: "var(--text-muted)" }}>No messages yet. Say hi.</p>
@@ -5255,13 +5700,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
               onChange={(e) => setChatDraft(e.target.value)}
               onFocus={() => { chatActivityRef.current = Date.now(); }}
               onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
-              placeholder={mode === "watch" && mutedByHost ? "Muted by the host" : "Message the live"}
+              placeholder={mode === "watch" && mutedByHost ? "Muted by the host" : slowWait > 0 ? `Slow mode · ${slowWait}s` : "Message the live"}
               maxLength={300}
               disabled={mode === "watch" && mutedByHost}
               className="flex-1 min-w-0 bg-transparent outline-none font-body text-[12px] disabled:opacity-50"
               style={{ color: "var(--text-primary)" }}
             />
-            <button onClick={sendChat} disabled={!chatDraft.trim() || (mode === "watch" && mutedByHost)} aria-label="Send live chat" className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 press" style={{ background: chatDraft.trim() && !(mode === "watch" && mutedByHost) ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: chatDraft.trim() && !(mode === "watch" && mutedByHost) ? "var(--void)" : "var(--text-muted)" }}>
+            <button onClick={sendChat} disabled={!chatDraft.trim() || (mode === "watch" && mutedByHost) || slowWait > 0} aria-label="Send live chat" className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 press" style={{ background: chatDraft.trim() && !(mode === "watch" && mutedByHost) ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--surface-2)", color: chatDraft.trim() && !(mode === "watch" && mutedByHost) ? "var(--void)" : "var(--text-muted)" }}>
               <Send size={14} />
             </button>
           </div>
@@ -5278,6 +5723,58 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
       )}
     </div>
   );
+
+  const liveToolsSheet = liveToolsOpen && mode === "host" ? (
+    <div className="absolute inset-0 z-[85] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setLiveToolsOpen(false)}>
+      <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Live tools</p>
+          <button onClick={() => setLiveToolsOpen(false)} aria-label="Close live tools" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+        </div>
+
+        <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Camera layout</p>
+        <div className="flex gap-1.5 mb-4">
+          {[["auto", "Auto"], ["grid", "Grid"], ["host", "Host"]].map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => { setLiveLayout(id); setPinnedGuestId(null); }}
+              className="flex-1 rounded-full py-2 font-display text-[12px] font-bold press"
+              style={{ background: liveLayout === id ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--void)", color: liveLayout === id ? "var(--void)" : "var(--text-primary)", border: "1px solid var(--hairline)" }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="font-body text-[11px] -mt-3 mb-4" style={{ color: "var(--text-muted)" }}>Tap a guest tile to pin them full-screen.</p>
+
+        <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Slow mode</p>
+        <div className="flex gap-1.5 mb-4">
+          {[0, 5, 15, 30].map((seconds) => (
+            <button
+              key={seconds}
+              onClick={() => changeSlowMode(seconds)}
+              className="flex-1 rounded-full py-2 font-display text-[12px] font-bold press"
+              style={{ background: slowSeconds === seconds ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--void)", color: slowSeconds === seconds ? "var(--void)" : "var(--text-primary)", border: "1px solid var(--hairline)" }}
+            >
+              {seconds === 0 ? "Off" : `${seconds}s`}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl px-3 py-2.5 mb-3" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+          <div className="min-w-0 flex-1">
+            <p className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>Pinned comment</p>
+            <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{pinnedMessage ? `@${pinnedMessage.username}: ${pinnedMessage.content}` : "Pin one from a chat message menu."}</p>
+          </div>
+          {pinnedMessage && (
+            <button onClick={unpinChat} className="rounded-full px-3 py-1.5 font-display text-[11px] font-bold press flex-shrink-0" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Unpin</button>
+          )}
+        </div>
+
+        <button onClick={() => setLiveToolsOpen(false)} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Done</button>
+      </div>
+    </div>
+  ) : null;
 
   const cohostPickerSheet = cohostPickerOpen && mode === "host" ? (
     <div className="absolute inset-0 z-[85] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setCohostPickerOpen(false)}>
@@ -5326,6 +5823,17 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
           <button onClick={() => setModerating(null)} aria-label="Close moderation" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
         </div>
         <p className="font-body text-[12px] mb-4" style={{ color: "var(--text-muted)" }}>“{moderating.content}”</p>
+        <button
+          onClick={() => {
+            if (pinnedMessage?.id === moderating.id) { unpinChat(); setModerating(null); }
+            else pinChat(moderating.id);
+          }}
+          className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
+          style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}
+        >
+          <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{pinnedMessage?.id === moderating.id ? "Unpin from live" : "Pin to live"}</span>
+          <Pin size={15} style={{ color: "var(--text-muted)" }} />
+        </button>
         <button onClick={muteModerated} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
           <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{mutedUsers.has(moderating.userId) ? "Unmute in chat" : "Mute in chat"}</span>
           <MicOff size={15} style={{ color: "var(--text-muted)" }} />
@@ -5349,6 +5857,8 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
   if (mode === "host" || mode === "watch" || mode === "cohost") {
     const isHost = mode === "host";
     const isCohost = mode === "cohost";
+    const recapSeconds = recap?.startedAt ? Math.max(0, Math.round((Date.now() - recap.startedAt) / 1000)) : 0;
+    const recapDuration = `${Math.floor(recapSeconds / 60)}m ${recapSeconds % 60}s`;
     return (
       <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "#050807" }}>
         {header}
@@ -5364,12 +5874,29 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
             </button>
           )}
           {isHost && status === "ended" && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-8 text-center" style={{ background: "rgba(5,8,7,0.88)" }}>
-              <p className="font-display text-[20px] font-bold" style={{ color: "#fff" }}>Your live ended</p>
-              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>The connection dropped while the app was in the background. Start a new live when you’re ready.</p>
-              <button onClick={() => resetTo("list")} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold" style={{ background: "var(--gradient)", color: "var(--void)" }}>
-                Back to Live centre
-              </button>
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6 text-center" style={{ background: "rgba(5,8,7,0.92)" }}>
+              <p className="font-display text-[22px] font-bold" style={{ color: "#fff" }}>Live recap</p>
+              <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{recap ? "Thanks for going live." : "The connection dropped while the app was in the background."}</p>
+              {recap && (
+                <div className="grid grid-cols-2 gap-2 w-full max-w-[320px] my-1">
+                  {[["Duration", recapDuration], ["Peak viewers", formatCount(recap.peakViewers)], ["Chat messages", formatCount(recap.chatCount)], ["Guests", formatCount(recap.guestCount)]].map(([label, value]) => (
+                    <div key={label} className="rounded-xl px-3 py-2.5" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                      <p className="font-display text-[17px] font-bold" style={{ color: "var(--text-primary)" }}>{value}</p>
+                      <p className="font-body text-[10px]" style={{ color: "var(--text-muted)" }}>{label}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2 mt-1">
+                <button onClick={() => resetTo("list")} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Live centre</button>
+                <button
+                  onClick={() => { const nextTitle = room?.title; setRecap(null); startLive(nextTitle); }}
+                  className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold press"
+                  style={{ background: "var(--gradient)", color: "var(--void)" }}
+                >
+                  Start another
+                </button>
+              </div>
             </div>
           )}
           {isHost || isCohost ? (
@@ -5380,7 +5907,16 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
           {isHost && guests.length > 0 && (
             <div className="absolute top-3 right-3 flex flex-col items-end gap-2">
               {guests.map((guest) => (
-                <div key={guest.id} className="relative rounded-xl overflow-hidden" style={{ width: guests.length === 1 ? 96 : 72, aspectRatio: "3 / 4", border: "1px solid rgba(255,255,255,0.8)", background: "#050807" }}>
+                <div
+                  key={guest.id}
+                  onClick={() => togglePinGuest(guest.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") togglePinGuest(guest.id); }}
+                  className="relative rounded-xl overflow-hidden press"
+                  style={{ width: guests.length === 1 ? 96 : 72, aspectRatio: "3 / 4", border: pinnedGuestId === guest.id ? "2px solid var(--glint-1)" : "1px solid rgba(255,255,255,0.8)", background: "#050807", cursor: "pointer" }}
+                  title={pinnedGuestId === guest.id ? "Unpin guest" : "Pin guest"}
+                >
                   <video
                     ref={(el) => {
                       const media = guestStreams[guest.id];
@@ -5394,7 +5930,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
                     className="w-full h-full object-cover"
                   />
                   <span className="absolute left-1 bottom-1 px-1.5 py-0.5 rounded-full font-body text-[9px] font-bold text-white" style={{ background: "rgba(5,8,7,0.7)" }}>@{guest.username}</span>
-                  <button onClick={() => removeCohost(guest.id)} aria-label={`Remove @${guest.username}`} className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center press" style={{ background: "rgba(5,8,7,0.78)" }}>
+                  {pinnedGuestId === guest.id && (
+                    <span className="absolute left-1 top-1 w-4 h-4 rounded-full flex items-center justify-center" style={{ background: "var(--glint-1)", color: "var(--void)" }}>
+                      <Pin size={9} />
+                    </span>
+                  )}
+                  <button onClick={(e) => { e.stopPropagation(); removeCohost(guest.id); }} aria-label={`Remove @${guest.username}`} className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center press" style={{ background: "rgba(5,8,7,0.78)" }}>
                     <X size={11} color="#fff" />
                   </button>
                 </div>
@@ -5501,6 +6042,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
           </div>
         </div>
         {moderationSheet}
+        {liveToolsSheet}
         {cohostPickerSheet}
       </div>
     );

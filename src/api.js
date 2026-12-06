@@ -671,6 +671,14 @@ export function getThread(userId) {
   return request(`/dm/thread/${userId}`);
 }
 
+export function editMessage(id, content) {
+  return request(`/dm/messages/${id}`, { method: "PATCH", body: JSON.stringify({ content }) });
+}
+
+export function deleteMessage(id) {
+  return request(`/dm/messages/${id}`, { method: "DELETE" });
+}
+
 export function createGroup({ name, memberIds }) {
   return request("/groups", {
     method: "POST",
@@ -691,6 +699,14 @@ export function sendGroupMessage(groupId, content) {
     method: "POST",
     body: JSON.stringify({ content }),
   });
+}
+
+export function editGroupMessage(groupId, messageId, content) {
+  return request(`/groups/${groupId}/messages/${messageId}`, { method: "PATCH", body: JSON.stringify({ content }) });
+}
+
+export function deleteGroupMessage(groupId, messageId) {
+  return request(`/groups/${groupId}/messages/${messageId}`, { method: "DELETE" });
 }
 
 export function leaveGroup(groupId) {

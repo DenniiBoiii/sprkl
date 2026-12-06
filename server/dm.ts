@@ -51,6 +51,9 @@ type ActiveLive = {
   viewers: Set<string>
   guests: Set<string>
   guestRequests: Set<string>
+  slowSeconds: number
+  lastChatAt: Map<string, number>
+  pinned: LiveChatMessage | null
   muted: Set<string>
   kicked: Set<string>
   chat: LiveChatMessage[]
@@ -86,7 +89,14 @@ async function endLiveRoom(prisma: PrismaClient, room: ActiveLive, by: string) {
     where: { id: room.id },
     data: { status: "ENDED", endedAt: new Date(), peakViewers: room.peakViewers, totalJoins: room.totalJoins },
   }).catch(() => {})
-  broadcastLive(room, livePayload("live-ended", room, { by }))
+  broadcastLive(room, livePayload("live-ended", room, {
+    by,
+    peakViewers: room.peakViewers,
+    totalJoins: room.totalJoins,
+    startedAt: room.startedAt,
+    chatCount: room.chat.length,
+    guestCount: room.guests.size,
+  }))
 }
 
 export function getLiveInfo(liveId: string) {
@@ -171,6 +181,8 @@ type SerializedMessage = {
   content: string
   readByRecipient: boolean
   requested: boolean
+  editedAt: Date | null
+  deletedAt: Date | null
   createdAt: Date
   fromMe: boolean
 }
@@ -182,6 +194,8 @@ const serializeMessage = (m: Message, viewerId: string): SerializedMessage => ({
   content: m.content,
   readByRecipient: m.readByRecipient,
   requested: m.requested,
+  editedAt: m.editedAt ?? null,
+  deletedAt: m.deletedAt ?? null,
   createdAt: m.createdAt,
   fromMe: m.senderId === viewerId,
 })
@@ -501,6 +515,32 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
       }
 
       // Live rooms -------------------------------------------------------
+      if (msg.kind === "typing") {
+        const to = msg.to
+        if (typeof to !== "string" || to === userId || to.length > 80) return
+        sendToUser(to, { kind: "typing", from: userId, at: Date.now() })
+        return
+      }
+
+      if (msg.kind === "group-typing") {
+        const groupId = msg.groupId
+        if (typeof groupId !== "string") return
+        const member = await prisma.groupMember.findUnique({
+          where: { groupId_userId: { groupId, userId } },
+          select: { id: true },
+        }).catch(() => null)
+        if (!member) return
+        const group = await prisma.groupChat.findUnique({
+          where: { id: groupId },
+          select: { members: { select: { userId: true } } },
+        }).catch(() => null)
+        if (!group) return
+        for (const other of group.members) {
+          if (other.userId !== userId) sendToUser(other.userId, { kind: "group-typing", groupId, from: userId, at: Date.now() })
+        }
+        return
+      }
+
       if (msg.kind === "live-start") {
         const liveId = msg.liveId
         const title = typeof msg.title === "string" ? msg.title.trim().slice(0, MAX_LIVE_TITLE) : ""
@@ -516,6 +556,9 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           viewers: new Set(),
           guests: new Set(),
           guestRequests: new Set(),
+          slowSeconds: 0,
+          lastChatAt: new Map(),
+          pinned: null,
           muted: new Set(),
           kicked: new Set(),
           chat: [],
@@ -568,7 +611,10 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true },
         })
-        ws.send(JSON.stringify(livePayload("live-welcome", room, { host, chat: room.chat, you: userId })))
+        ws.send(JSON.stringify(livePayload("live-welcome", room, {
+          host, chat: room.chat, you: userId,
+          slowSeconds: room.slowSeconds, pinned: room.pinned,
+        })))
         sendToUser(room.hostId, livePayload("live-viewer-joined", room, { viewer }))
         broadcastLive(room, livePayload("live-count", room))
         return
@@ -618,6 +664,14 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (userId !== room.hostId && !room.guests.has(userId) && room.muted.has(userId)) {
           return ws.send(JSON.stringify({ kind: "live-muted", liveId, muted: true }))
         }
+        if (room.slowSeconds > 0 && userId !== room.hostId) {
+          const last = room.lastChatAt.get(userId) ?? 0
+          const wait = room.slowSeconds * 1000 - (Date.now() - last)
+          if (wait > 0) {
+            return ws.send(JSON.stringify({ kind: "live-slow", liveId, seconds: Math.ceil(wait / 1000) }))
+          }
+        }
+        room.lastChatAt.set(userId, Date.now())
         const author = await prisma.user.findUnique({
           where: { id: userId },
           select: { id: true, username: true, displayName: true, avatarUrl: true },
@@ -627,6 +681,41 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         room.chat.push(chat)
         if (room.chat.length > MAX_LIVE_CHAT) room.chat.splice(0, room.chat.length - MAX_LIVE_CHAT)
         broadcastLive(room, livePayload("live-chat", room, { message: chat }))
+        return
+      }
+
+      // Slow mode and pinned chat are host controls. Both are broadcast so
+      // every client sees the same state.
+      if (msg.kind === "live-slow-mode") {
+        const liveId = msg.liveId
+        const seconds = Number(msg.seconds)
+        if (typeof liveId !== "string" || ![0, 5, 15, 30].includes(seconds)) return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId) return
+        room.slowSeconds = seconds
+        broadcastLive(room, livePayload("live-slow-mode", room, { seconds }))
+        return
+      }
+
+      if (msg.kind === "live-pin-chat") {
+        const liveId = msg.liveId
+        const messageId = msg.messageId
+        if (typeof liveId !== "string" || typeof messageId !== "string") return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId) return
+        const message = room.chat.find((item) => item.id === messageId) ?? null
+        room.pinned = message
+        broadcastLive(room, livePayload("live-pinned", room, { message }))
+        return
+      }
+
+      if (msg.kind === "live-unpin-chat") {
+        const liveId = msg.liveId
+        if (typeof liveId !== "string") return
+        const room = liveRooms.get(liveId)
+        if (!room || room.hostId !== userId) return
+        room.pinned = null
+        broadcastLive(room, livePayload("live-pinned", room, { message: null }))
         return
       }
 
@@ -719,7 +808,9 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true },
         })
         sendToUser(room.hostId, livePayload("live-cohost-joined", room, { cohost }))
-        sendToUser(userId, livePayload("live-cohost-welcome", room, { host, chat: room.chat }))
+        sendToUser(userId, livePayload("live-cohost-welcome", room, {
+          host, chat: room.chat, slowSeconds: room.slowSeconds, pinned: room.pinned,
+        }))
         return
       }
 
@@ -990,7 +1081,7 @@ export function registerDmRoutes(
       where: { OR: [{ senderId: me }, { recipientId: me }] },
       orderBy: { createdAt: "desc" },
       take: 500,
-      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const blocked = await blockedUserIds(prisma, me)
@@ -1029,7 +1120,7 @@ export function registerDmRoutes(
       .map(([, t]) => ({
         partner: partnerById.get(t.last!.from === me ? t.last!.to : t.last!.from) ?? null,
         unread: t.unread,
-        lastMessage: t.last ? { content: t.last.content, fromMe: t.last.fromMe, requested: t.last.requested, at: t.last.createdAt } : null,
+        lastMessage: t.last ? { content: t.last.content, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
       }))
       .filter((c) => c.partner !== null)
     res.json(ordered)
@@ -1129,7 +1220,7 @@ export function registerDmRoutes(
       ? await prisma.message.findMany({
           where: { recipientId: me, requested: true, senderId: { in: senderIds } },
           orderBy: { createdAt: "desc" },
-          select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, createdAt: true },
+          select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, editedAt: true, deletedAt: true, createdAt: true },
         })
       : []
     const latest = new Map<string, (typeof messages)[number]>()
@@ -1203,7 +1294,7 @@ export function registerDmRoutes(
         ],
       },
       orderBy: { createdAt: "asc" },
-      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const calls = await prisma.call.findMany({
@@ -1233,6 +1324,42 @@ export function registerDmRoutes(
     })
   })
 
+  // Edit and delete are soft: the row stays so a tombstone keeps the thread
+  // in order. Only the sender can change their own message.
+  const broadcastDirectMessage = (kind: string, message: Message) => {
+    sendToUser(message.senderId, { kind, message: serializeMessage(message, message.senderId) })
+    sendToUser(message.recipientId, { kind, message: serializeMessage(message, message.recipientId) })
+  }
+
+  app.patch("/dm/messages/:id", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+    const content = typeof req.body?.content === "string" ? req.body.content.trim() : ""
+    if (!content) return res.status(400).json({ error: "Message can't be empty" })
+    if (content.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: "Message is too long" })
+    const message = await prisma.message.findUnique({ where: { id: req.params.id } })
+    if (!message) return res.status(404).json({ error: "message not found" })
+    if (message.senderId !== req.user!.id) return res.status(403).json({ error: "You can only edit your own messages" })
+    if (message.deletedAt) return res.status(400).json({ error: "That message was deleted" })
+    const updated = await prisma.message.update({
+      where: { id: message.id },
+      data: { content, editedAt: new Date() },
+    })
+    broadcastDirectMessage("message-edited", updated)
+    res.json({ message: serializeMessage(updated, req.user!.id) })
+  })
+
+  app.delete("/dm/messages/:id", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+    const message = await prisma.message.findUnique({ where: { id: req.params.id } })
+    if (!message) return res.status(404).json({ error: "message not found" })
+    if (message.senderId !== req.user!.id) return res.status(403).json({ error: "You can only delete your own messages" })
+    if (message.deletedAt) return res.json({ message: serializeMessage(message, req.user!.id) })
+    const updated = await prisma.message.update({
+      where: { id: message.id },
+      data: { content: "", deletedAt: new Date() },
+    })
+    broadcastDirectMessage("message-deleted", updated)
+    res.json({ message: serializeMessage(updated, req.user!.id) })
+  })
+
   // -------------------------------------------------------------------------
   // Group chats
   // -------------------------------------------------------------------------
@@ -1242,11 +1369,13 @@ export function registerDmRoutes(
   const GROUP_INCLUDE = {
     members: { include: { user: { select: GROUP_USER_SELECT } } },
   } as const
-  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
+  const serializeGroupMessage = (m: { id: string; groupId: string; senderId: string; content: string; editedAt?: Date | null; deletedAt?: Date | null; createdAt: Date; sender: { id: string; username: string; displayName: string | null; avatarUrl: string | null; verifiedAt: Date | null } | null }) => ({
     id: m.id,
     groupId: m.groupId,
     senderId: m.senderId,
     content: m.content,
+    editedAt: m.editedAt ?? null,
+    deletedAt: m.deletedAt ?? null,
     createdAt: m.createdAt,
     sender: m.sender,
   })
@@ -1335,6 +1464,38 @@ export function registerDmRoutes(
       if (member.userId !== req.user!.id) sendToUser(member.userId, payload)
     }
     res.status(201).json(serializeGroupMessage(message))
+  })
+
+  app.patch("/groups/:id/messages/:messageId", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+    const content = typeof req.body?.content === "string" ? req.body.content.trim() : ""
+    if (!content) return res.status(400).json({ error: "Message can't be empty" })
+    if (content.length > MAX_MESSAGE_LENGTH) return res.status(400).json({ error: "Message is too long" })
+    const message = await prisma.groupMessage.findUnique({ where: { id: req.params.messageId }, include: { sender: { select: GROUP_USER_SELECT } } })
+    if (!message || message.groupId !== req.params.id) return res.status(404).json({ error: "message not found" })
+    if (message.senderId !== req.user!.id) return res.status(403).json({ error: "You can only edit your own messages" })
+    if (message.deletedAt) return res.status(400).json({ error: "That message was deleted" })
+    const updated = await prisma.groupMessage.update({
+      where: { id: message.id },
+      data: { content, editedAt: new Date() },
+      include: { sender: { select: GROUP_USER_SELECT } },
+    })
+    const members = await prisma.groupMember.findMany({ where: { groupId: updated.groupId }, select: { userId: true } })
+    for (const member of members) sendToUser(member.userId, { kind: "group-message-edited", groupId: updated.groupId, message: serializeGroupMessage(updated) })
+    res.json(serializeGroupMessage(updated))
+  })
+
+  app.delete("/groups/:id/messages/:messageId", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+    const message = await prisma.groupMessage.findUnique({ where: { id: req.params.messageId }, include: { sender: { select: GROUP_USER_SELECT } } })
+    if (!message || message.groupId !== req.params.id) return res.status(404).json({ error: "message not found" })
+    if (message.senderId !== req.user!.id) return res.status(403).json({ error: "You can only delete your own messages" })
+    const updated = await prisma.groupMessage.update({
+      where: { id: message.id },
+      data: { content: "", deletedAt: message.deletedAt ?? new Date() },
+      include: { sender: { select: GROUP_USER_SELECT } },
+    }) as NonNullable<typeof message>
+    const members = await prisma.groupMember.findMany({ where: { groupId: updated.groupId }, select: { userId: true } })
+    for (const member of members) sendToUser(member.userId, { kind: "group-message-deleted", groupId: updated.groupId, message: serializeGroupMessage(updated) })
+    res.json(serializeGroupMessage(updated))
   })
 
   app.post("/groups/:id/leave", requireAuth, async (req: Request, res: Response) => {

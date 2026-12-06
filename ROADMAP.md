@@ -28,7 +28,7 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: guest requests shipped in v1.2.26 (host WebRTC star).**
+**Status: host tools shipped in v1.2.27 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
@@ -39,12 +39,15 @@ Viewers still use one peer connection each. Live chat folds into a slim pill
 when it goes quiet, so a busy room no longer covers the video. Viewers can
 ask to join; the host sees the request on the video and accepts or declines.
 
+Host tools shipped in v1.2.27:
+
+- Layout controls: auto, grid, and host-full, with tap-to-pin guest tiles.
+- Slow mode (off/5/15/30s), pinned comments, and an end-of-live recap.
+
 Next for live:
 
-- Guest layout controls: pin, swap, equal grid, and a guest-only view.
 - Live replays and clips, voice-only live, and a live cover image.
-- Slow mode, pinned comments, and a moderator role for guests.
-- End-of-live safety card and a stream health indicator.
+- A moderator role for guests, slow-mode countdown in chat, and stream health.
 - A larger room needs an SFU, TURN, and recording; that is separate work.
 
 Still open for a public, large-audience version:
@@ -63,7 +66,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.26.**
+**Status: parity work continues in v1.2.27.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -83,6 +86,12 @@ Shipped in v1.2.26:
 - Group video calls start reliably again, with camera flip and a short
   network-drop grace period.
 
+Shipped in v1.2.27:
+
+- Typing indicators in 1:1 and group chats.
+- Edit and delete for your own messages with tombstones and an edited label.
+- Copy text from any message.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
@@ -96,9 +105,8 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, consent prompt for recording, block/report inside a call,
   and an end-to-end encryption indicator.
-- **Message polish:** edit/delete with tombstones, threads/replies, pinned
-  messages, forwarding, search inside a thread, drag-and-drop attachments,
-  and scheduled send.
+- **Message polish:** threads/replies, pinned messages, forwarding, search
+  inside a thread, drag-and-drop attachments, and scheduled send.
 - **Presence and inbox:** typing indicators in groups, per-chat mute/snooze,
   archive, folder tabs, and a unified unread badge across DMs and requests.
 
