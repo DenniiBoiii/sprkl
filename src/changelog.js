@@ -4,6 +4,14 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.45",
+    date: "2026-12-07",
+    title: "Photo hint aligns with the flag",
+    items: [
+      "The “swipe for N photos” hint now sits inline with the report flag at the top of the pulse instead of floating lower on the page.",
+    ],
+  },
+  {
     version: "1.2.44",
     date: "2026-12-07",
     title: "Live covers and a cleaner photo hint",

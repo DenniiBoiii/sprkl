@@ -325,7 +325,7 @@ function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange 
         <div
           className="absolute left-4 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl pointer-events-none"
           style={{
-            top: "104px",
+            top: "72px",
             background: "rgba(8, 11, 10, 0.62)",
             border: "1px solid rgba(255,255,255,0.16)",
             zIndex: 25,
