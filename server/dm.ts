@@ -180,6 +180,8 @@ type SerializedMessage = {
   from: string
   to: string
   content: string
+  mediaKey: string | null
+  mediaType: string | null
   readByRecipient: boolean
   requested: boolean
   replyTo: { id: string; content: string; author: string } | null
@@ -194,6 +196,8 @@ const serializeMessage = (m: Message, viewerId: string): SerializedMessage => ({
   from: m.senderId,
   to: m.recipientId,
   content: m.content,
+  mediaKey: m.mediaKey ?? null,
+  mediaType: m.mediaType ?? null,
   readByRecipient: m.readByRecipient,
   requested: m.requested,
   replyTo: m.replyToId ? { id: m.replyToId, content: m.replyPreview ?? "", author: m.replyAuthor ?? "" } : null,
@@ -916,11 +920,13 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const to = msg.to
         const tempId = msg.tempId
         const content = typeof msg.content === "string" ? (msg.content as string).trim() : ""
+        const mediaKey = typeof msg.mediaKey === "string" && /^photos\/[A-Za-z0-9._-]+$/.test(msg.mediaKey) ? msg.mediaKey : null
+        const mediaType = mediaKey ? "PHOTO" : null
 
         if (typeof to !== "string" || to === userId) {
           return ws.send(JSON.stringify({ kind: "error", tempId, message: "You can't message that person" }))
         }
-        if (!content) {
+        if (!content && !mediaKey) {
           return ws.send(JSON.stringify({ kind: "error", tempId, message: "Message can't be empty" }))
         }
         if (content.length > MAX_MESSAGE_LENGTH) {
@@ -976,17 +982,17 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof msg.replyToId === "string") {
           const ref = await prisma.message.findUnique({
             where: { id: msg.replyToId },
-            select: { id: true, senderId: true, recipientId: true, content: true, deletedAt: true, sender: { select: { username: true } } },
+            select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, deletedAt: true, sender: { select: { username: true } } },
           })
           const inThread = ref && ((ref.senderId === userId && ref.recipientId === to) || (ref.senderId === to && ref.recipientId === userId))
           if (inThread && !ref.deletedAt) {
             replyToId = ref.id
-            replyPreview = ref.content.slice(0, 140)
+            replyPreview = ref.content ? ref.content.slice(0, 140) : ref.mediaKey ? "Photo" : ""
             replyAuthor = ref.sender.username
           }
         }
         const message = await prisma.message.create({
-          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), requested, replyToId, replyPreview, replyAuthor },
+          data: { senderId: userId, recipientId: to, content: content.slice(0, MAX_MESSAGE_LENGTH), mediaKey, mediaType, requested, replyToId, replyPreview, replyAuthor },
         })
 
         const [sender, recipientUser, chatPref] = await Promise.all([
@@ -1010,7 +1016,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           if (!quiet && !chatMuted && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `Message request from @${sender.username}` : "Message request",
-              body: content.slice(0, 160),
+              body: content ? content.slice(0, 160) : "Photo",
               data: { kind: "dm", from: userId },
             })
           }
@@ -1022,7 +1028,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           if (!quiet && !chatMuted && prefs.messages !== false) {
             void sendPushToUser(prisma, to, {
               title: sender?.username ? `@${sender.username}` : "New message",
-              body: content.slice(0, 160),
+              body: content ? content.slice(0, 160) : "Photo",
               data: { kind: "dm", from: userId },
             })
           }
@@ -1127,7 +1133,7 @@ export function registerDmRoutes(
       where: { OR: [{ senderId: me }, { recipientId: me }] },
       orderBy: { createdAt: "desc" },
       take: 500,
-      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const blocked = await blockedUserIds(prisma, me)
@@ -1175,7 +1181,7 @@ export function registerDmRoutes(
           unread: t.unread,
           mutedUntil: pref?.mutedUntil ?? null,
           archived: pref?.archived ?? false,
-          lastMessage: t.last ? { content: t.last.content, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
+          lastMessage: t.last ? { content: t.last.content, mediaKey: t.last.mediaKey, mediaType: t.last.mediaType, fromMe: t.last.fromMe, requested: t.last.requested, deleted: Boolean(t.last.deletedAt), at: t.last.createdAt } : null,
         }
       })
       .filter((c) => c.partner !== null)
@@ -1276,7 +1282,7 @@ export function registerDmRoutes(
       ? await prisma.message.findMany({
           where: { recipientId: me, requested: true, senderId: { in: senderIds } },
           orderBy: { createdAt: "desc" },
-          select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
+          select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
         })
       : []
     const latest = new Map<string, (typeof messages)[number]>()
@@ -1350,7 +1356,7 @@ export function registerDmRoutes(
         ],
       },
       orderBy: { createdAt: "asc" },
-      select: { id: true, senderId: true, recipientId: true, content: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
+      select: { id: true, senderId: true, recipientId: true, content: true, mediaKey: true, mediaType: true, readByRecipient: true, requested: true, replyToId: true, replyPreview: true, replyAuthor: true, editedAt: true, deletedAt: true, createdAt: true },
     })
 
     const calls = await prisma.call.findMany({

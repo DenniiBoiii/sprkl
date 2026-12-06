@@ -2995,7 +2995,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
           <div className="w-0.5 self-stretch rounded-full" style={{ background: "var(--glint-1)" }} />
           <div className="min-w-0 flex-1">
             <p className="font-body text-[10px] font-bold" style={{ color: "var(--glint-1)" }}>Replying to @{replyTarget.sender?.username ?? "member"}</p>
-            <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{replyTarget.content || "Message deleted"}</p>
+            <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>{replyTarget.content || (replyTarget.mediaKey ? "Photo" : "Message deleted")}</p>
           </div>
           <button onClick={() => setReplyTarget(null)} aria-label="Cancel group reply" className="p-0.5 press"><X size={13} style={{ color: "var(--text-muted)" }} /></button>
         </div>
@@ -3111,6 +3111,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [forwardOpen, setForwardOpen] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoPct, setPhotoPct] = useState(0);
+  const photoInputRef = useRef(null);
   const typingSentRef = useRef(0);
   const typingClearRef = useRef(null);
   const [composeOpen, setComposeOpen] = useState(false);
@@ -3346,17 +3349,40 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     dm.signal({ kind: "typing", to: openUserId });
   };
 
-  const send = () => {
-    const content = input.trim();
-    if (!content || !openUserId) return;
+  const sendPayload = (content, mediaKey = null, mediaType = null) => {
+    if ((!content && !mediaKey) || !openUserId) return;
     hapticSend();
     const tempId = `tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     const reply = replyTarget;
-    setThread((t) => (t ? { ...t, messages: [...t.messages, { id: tempId, from: currentUser.id, to: openUserId, fromMe: true, content, readByRecipient: false, requested: false, createdAt: new Date().toISOString(), pending: true, replyTo: reply ? { id: reply.id, content: reply.content ?? "", author: reply.fromMe ? currentUser.username : t.partner.username } : null }] } : t));
+    setThread((t) => (t ? { ...t, messages: [...t.messages, { id: tempId, from: currentUser.id, to: openUserId, fromMe: true, content, mediaKey, mediaType, readByRecipient: false, requested: false, createdAt: new Date().toISOString(), pending: true, replyTo: reply ? { id: reply.id, content: reply.content || (reply.mediaKey ? "Photo" : ""), author: reply.fromMe ? currentUser.username : t.partner.username } : null }] } : t));
     setInput("");
     setSendError(null);
     setReplyTarget(null);
-    dm.send(openUserId, content, tempId, reply ? { replyToId: reply.id } : {});
+    dm.send(openUserId, content, tempId, {
+      ...(reply ? { replyToId: reply.id } : {}),
+      ...(mediaKey ? { mediaKey, mediaType } : {}),
+    });
+  };
+
+  const send = () => sendPayload(input.trim());
+
+  const attachPhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !openUserId) return;
+    setPhotoUploading(true);
+    setPhotoPct(0);
+    try {
+      const uploaded = await api.uploadPhoto(file, (pct) => setPhotoPct(pct));
+      const key = uploaded.photoKey ?? uploaded.key;
+      if (!key) throw new Error("The upload didn’t return a photo");
+      sendPayload(input.trim(), key, "PHOTO");
+    } catch (err) {
+      toast(err.message || "Couldn’t send that photo", { tone: "error" });
+    } finally {
+      setPhotoUploading(false);
+      setPhotoPct(0);
+    }
   };
 
   const startEditMessage = (message) => {
@@ -3703,10 +3729,13 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                   >
                     {deleted ? "Message deleted" : (
                       <>
+                        {m.mediaKey && (
+                          <img src={api.mediaUrl(m.mediaKey)} alt="Photo attachment" className="rounded-xl mb-1.5 max-h-64 w-full object-cover" style={{ maxWidth: 220 }} />
+                        )}
                         {m.replyTo && (
                           <div className="mb-1.5 pl-2 py-0.5 rounded" style={{ borderLeft: "2px solid currentColor", background: "rgba(0,0,0,0.1)", opacity: 0.9 }}>
                             <p className="font-body text-[10px] font-bold">@{m.replyTo.author}</p>
-                            <p className="font-body text-[11px] truncate max-w-[190px]">{m.replyTo.content || "Message deleted"}</p>
+                            <p className="font-body text-[11px] truncate max-w-[190px]">{m.replyTo.content || "Photo"}</p>
                           </div>
                         )}
                         {m.content}
@@ -3735,6 +3764,19 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         </div>
 
         {sendError && <p className="font-body text-[12px] px-4 pb-1" style={{ color: "var(--danger)" }}>{sendError}</p>}
+        {photoUploading && (
+          <div className="mx-3 mt-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+            <div className="flex items-center gap-2">
+              <Loader2 size={14} className="animate-spin" style={{ color: "var(--glint-1)" }} />
+              <p className="font-body text-[11px] flex-1" style={{ color: "var(--text-primary)" }}>Uploading photo…</p>
+              <p className="font-body text-[11px] font-semibold" style={{ color: "var(--glint-1)" }}>{photoPct}%</p>
+            </div>
+            <div className="mt-1.5 h-1 rounded-full overflow-hidden" style={{ background: "var(--surface-3)" }}>
+              <div className="h-full rounded-full" style={{ width: `${photoPct}%`, background: "linear-gradient(90deg,var(--glint-1),var(--glint-2))" }} />
+            </div>
+          </div>
+        )}
+
         {replyTarget && !editingMessage && (
           <div className="mx-3 mt-2 flex items-start gap-2 px-3 py-2 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
             <div className="w-0.5 self-stretch rounded-full" style={{ background: "var(--glint-1)" }} />
@@ -3770,6 +3812,24 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             className="flex items-center gap-2 px-3 pt-3 border-t"
             style={{ borderColor: "var(--hairline)", paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)" }}
           >
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={attachPhoto}
+              aria-label="Attach photo"
+            />
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              disabled={photoUploading || requestDeclined}
+              aria-label="Attach photo"
+              className="icon-button flex-shrink-0"
+              style={{ width: 44, height: 44, background: "var(--surface)", color: "var(--text-muted)", opacity: photoUploading || requestDeclined ? 0.5 : 1 }}
+            >
+              <ImageIcon size={18} />
+            </button>
             <input
               value={input}
               onChange={(e) => { setInput(e.target.value); notifyTyping(); }}
@@ -4075,7 +4135,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                     <div className="flex-1 min-w-0">
                       <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{c.partner.displayName || c.partner.username}</p>
                       <p className="font-body text-[12px] truncate" style={{ color: c.unread > 0 ? "var(--text-primary)" : "var(--text-muted)", fontWeight: c.unread > 0 ? 600 : 400 }}>
-                        {c.lastMessage?.requested && c.lastMessage.fromMe ? "Request sent · " : c.lastMessage?.fromMe ? "You: " : ""}{c.lastMessage?.content || ""}
+                        {c.lastMessage?.requested && c.lastMessage.fromMe ? "Request sent · " : c.lastMessage?.fromMe ? "You: " : ""}{c.lastMessage?.content || (c.lastMessage?.mediaKey ? "Photo" : "")}
                       </p>
                     </div>
                     <div className="flex flex-col items-end gap-1.5 flex-shrink-0">

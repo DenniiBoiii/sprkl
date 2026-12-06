@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.34",
+    date: "2026-12-06",
+    title: "Photo attachments in chats",
+    items: [
+      "Attach a photo in a 1:1 chat with the new photo button.",
+      "The upload shows its progress, then the photo appears in the thread and survives a reload.",
+      "Reply to a photo and the quoted snippet says “Photo”.",
+    ],
+  },
+  {
     version: "1.2.33",
     date: "2026-12-06",
     title: "Reply to messages",
