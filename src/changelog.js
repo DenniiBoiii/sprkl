@@ -4,6 +4,26 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.47",
+    date: "2026-12-07",
+    title: "Smoother editor scrubbing and a tighter feed",
+    items: [
+      "Editor play/pause no longer stutters: the seek head follows the frame actually playing.",
+      "Scrolling the timeline now seeks the preview to the same spot.",
+      "The feed’s like/comment rail and username/caption now sit 7px above the bottom nav instead of floating high above it.",
+    ],
+  },
+  {
+    version: "1.2.46",
+    date: "2026-12-07",
+    title: "Live replays, thread view, and Archived tab",
+    items: [
+      "Lives are recorded locally and saved to drafts when they end, ready to post as a replay.",
+      "Messages now have All / Unread / Archived tabs.",
+      "Tap a quoted reply to open the thread view with the root message and its replies.",
+    ],
+  },
+  {
     version: "1.2.45",
     date: "2026-12-07",
     title: "Photo hint aligns with the flag",

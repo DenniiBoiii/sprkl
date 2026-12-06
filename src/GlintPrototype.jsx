@@ -338,7 +338,7 @@ function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange 
         </div>
       )}
       {count > 1 && (
-        <div className="absolute flex items-center gap-1.5" style={{ bottom: "calc(env(safe-area-inset-bottom) + 96px)", left: 0, right: 0, justifyContent: "center", zIndex: 30 }}>
+        <div className="absolute flex items-center gap-1.5" style={{ bottom: "calc(env(safe-area-inset-bottom) + 88px)", left: 0, right: 0, justifyContent: "center", zIndex: 30 }}>
           {photos.map((src, i) => (
             <button
               key={src}
@@ -1391,7 +1391,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       )}
 
       {/* right action rail */}
-      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 92px)" }}>
+      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 84px)" }}>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
           aria-label={`View ${item.user}'s profile`}
@@ -1456,7 +1456,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       </div>
 
       {/* caption block */}
-      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 92px)" }}>
+      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 84px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
@@ -3266,6 +3266,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [scheduleCustom, setScheduleCustom] = useState("");
   const [callScheduleOpen, setCallScheduleOpen] = useState(false);
   const [callScheduleCustom, setCallScheduleCustom] = useState("");
+  const [threadView, setThreadView] = useState(null);
   const [callScheduleType, setCallScheduleType] = useState("video");
   const [scheduleListOpen, setScheduleListOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
@@ -3504,6 +3505,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     setThreadSearchOpen(false);
     setThreadSearch("");
     setForwardOpen(false);
+    setThreadView(null);
     setReplyTarget(null);
     try {
       const data = await api.getThread(user.id);
@@ -3828,6 +3830,8 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     const visibleTimeline = searchQuery
       ? timeline.filter((entry) => entry.kind === "message" && (entry.data.content ?? "").toLowerCase().includes(searchQuery))
       : timeline;
+    const threadRoot = threadView ? (thread.messages.find((m) => m.id === (threadView.replyTo?.id ?? threadView.id)) ?? threadView) : null;
+    const threadReplies = threadRoot ? thread.messages.filter((m) => m.replyTo?.id === threadRoot.id) : [];
     return (
       <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
         <div className="flex items-center gap-1 px-3 pt-3 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
@@ -3981,7 +3985,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                           <img src={api.mediaUrl(m.mediaKey)} alt="Photo attachment" className="rounded-xl mb-1.5 max-h-64 w-full object-cover" style={{ maxWidth: 220 }} />
                         )}
                         {m.replyTo && (
-                          <div className="mb-1.5 pl-2 py-0.5 rounded" style={{ borderLeft: "2px solid currentColor", background: "rgba(0,0,0,0.1)", opacity: 0.9 }}>
+                          <div onClick={() => setThreadView(m)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setThreadView(m); }} className="mb-1.5 pl-2 py-0.5 rounded" style={{ borderLeft: "2px solid currentColor", background: "rgba(0,0,0,0.1)", opacity: 0.9, cursor: "pointer" }}>
                             <p className="font-body text-[10px] font-bold">@{m.replyTo.author}</p>
                             <p className="font-body text-[11px] truncate max-w-[190px]">{m.replyTo.content || "Attachment"}</p>
                           </div>
@@ -4290,6 +4294,27 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           </div>
         )}
 
+        {threadRoot && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setThreadView(null)}>
+            <div className="rounded-t-3xl p-5 max-h-[70%] flex flex-col" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-3">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Thread</p>
+                <button onClick={() => setThreadView(null)} aria-label="Close thread" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <div className="overflow-y-scroll flex-1 min-h-0 space-y-2" style={{ scrollbarWidth: "none" }}>
+                {[threadRoot, ...threadReplies].map((m, index) => (
+                  <div key={m.id} className="rounded-xl px-3 py-2" style={{ background: index === 0 ? "var(--accent-faint)" : "var(--void)", border: "1px solid var(--hairline)" }}>
+                    <p className="font-body text-[10px] font-semibold" style={{ color: "var(--glint-1)" }}>@{m.fromMe ? currentUser.username : partner.username}{index === 0 ? " · root" : ""}</p>
+                    <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-primary)" }}>{m.content || (m.mediaType === "FILE" ? "File" : m.mediaKey ? "Photo" : "Message")}</p>
+                    <p className="font-body text-[10px] mt-1" style={{ color: "var(--text-muted)" }}>{timeAgo(m.createdAt)}</p>
+                  </div>
+                ))}
+                {threadReplies.length === 0 && <p className="font-body text-[11px] py-4 text-center" style={{ color: "var(--text-muted)" }}>No replies in this thread yet.</p>}
+              </div>
+            </div>
+          </div>
+        )}
+
         {muteOpen && (
           <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMuteOpen(false)}>
             <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
@@ -4498,13 +4523,11 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       >
         {inboxMode === "chats" ? (
           <div className="flex-1 min-h-0 flex flex-col">
-            {!archivedView && (
-              <div className="flex items-center justify-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
-                {[["all", "All"], ["unread", `Unread${unreadConversationCount ? ` ${unreadConversationCount}` : ""}`]].map(([id, label]) => (
-                  <button key={id} onClick={() => setChatFilter(id)} aria-pressed={chatFilter === id} className={`chip !py-1.5 !text-[11px] min-w-[92px] justify-center ${chatFilter === id ? "chip--solid" : ""}`}>{label}</button>
-                ))}
-              </div>
-            )}
+            <div className="flex items-center justify-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
+              <button onClick={() => { setArchivedView(false); setChatFilter("all"); }} aria-pressed={!archivedView && chatFilter === "all"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && chatFilter === "all" ? "chip--solid" : ""}`}>All</button>
+              <button onClick={() => { setArchivedView(false); setChatFilter("unread"); }} aria-pressed={!archivedView && chatFilter === "unread"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && chatFilter === "unread" ? "chip--solid" : ""}`}>Unread{unreadConversationCount ? ` ${unreadConversationCount}` : ""}</button>
+              <button onClick={() => { setArchivedView(true); setChatFilter("all"); }} aria-pressed={archivedView} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${archivedView ? "chip--solid" : ""}`}>Archived{archivedConversations.length ? ` ${archivedConversations.length}` : ""}</button>
+            </div>
             {archivedView && (
               <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
                 <button onClick={() => setArchivedView(false)} aria-label="Back to chats" className="icon-button"><ArrowLeft size={18} style={{ color: "var(--text-primary)" }} /></button>
@@ -4552,13 +4575,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 ))}
               </div>
             )}
-            {!archivedView && archivedConversations.length > 0 && (
-              <button onClick={() => setArchivedView(true)} className="flex items-center gap-2 px-4 py-3 border-t press" style={{ borderColor: "var(--hairline)", color: "var(--text-muted)" }}>
-                <Archive size={15} />
-                <span className="font-body text-[12px] font-semibold">Archived</span>
-                <span className="font-body text-[11px]">· {archivedConversations.length}</span>
-              </button>
-            )}
+
           </div>
         ) : inboxMode === "groups" ? (
           groups.length === 0 ? (
@@ -5402,7 +5419,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // For production-grade NAT traversal a TURN server is still needed.
 const MAX_LIVE_GUESTS = 3;
 
-function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoiceOnly, cohostRequest, onScheduleLive }) {
+function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoiceOnly, cohostRequest, onScheduleLive, onSaveReplay }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -5468,10 +5485,16 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   const layoutRef = useRef("auto");
   const pinnedGuestRef = useRef(null);
   const liveStartedAtRef = useRef(0);
+  const replayRecorderRef = useRef(null);
+  const replayChunksRef = useRef([]);
+  const replayStartedAtRef = useRef(0);
+  const replaySavedRef = useRef(false);
+  const onSaveReplayRef = useRef(onSaveReplay);
   const hostRemoteVideoRef = useRef(null);
   const cohostRequestHandledRef = useRef(false);
   const viewerWelcomeRef = useRef(false);
 
+  useEffect(() => { onSaveReplayRef.current = onSaveReplay; }, [onSaveReplay]);
   useEffect(() => { layoutRef.current = liveLayout; }, [liveLayout]);
   useEffect(() => { pinnedGuestRef.current = pinnedGuestId; }, [pinnedGuestId]);
   useEffect(() => {
@@ -5737,6 +5760,38 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     if (local) await applyOutboundStream(local);
   }
 
+  const finishReplay = () => {
+    const recorder = replayRecorderRef.current;
+    if (!recorder) return;
+    replayRecorderRef.current = null;
+    try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* noop */ }
+  };
+
+  const startReplayRecorder = (stream, title) => {
+    if (!onSaveReplayRef.current || !stream?.getVideoTracks?.().length || typeof MediaRecorder === "undefined") return;
+    try {
+      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm";
+      const recorder = new MediaRecorder(stream, { mimeType: mime });
+      replayChunksRef.current = [];
+      replayStartedAtRef.current = Date.now();
+      replaySavedRef.current = false;
+      recorder.ondataavailable = (event) => { if (event.data?.size) replayChunksRef.current.push(event.data); };
+      recorder.onstop = () => {
+        if (replaySavedRef.current) return;
+        replaySavedRef.current = true;
+        const chunks = replayChunksRef.current;
+        replayChunksRef.current = [];
+        if (!chunks.length) return;
+        const blob = new Blob(chunks, { type: mime.split(";")[0] });
+        const file = new File([blob], `live-replay-${Date.now()}.webm`, { type: blob.type });
+        const duration = Math.max(1, Math.round((Date.now() - replayStartedAtRef.current) / 1000));
+        onSaveReplayRef.current?.(file, duration, title);
+      };
+      recorder.start(1000);
+      replayRecorderRef.current = recorder;
+    } catch { /* replay is best-effort */ }
+  };
+
   const teardown = useCallback((notify = true) => {
     const dualSources = dualRef.current;
     if (dualSources) {
@@ -5744,6 +5799,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       dualRef.current = null;
       setDual(false);
     }
+    finishReplay();
     stopComposite();
     const liveId = liveIdRef.current;
     if (notify && liveId) {
@@ -6219,6 +6275,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       liveIdRef.current = liveId;
       roleRef.current = "host";
       setRoom({ id: liveId, title: clean, host: currentUser, voiceOnly: isVoice, coverKey });
+      startReplayRecorder(stream, clean);
       setChat([]);
       setViewerCount(0);
       guestIdsRef.current.clear();
@@ -14280,7 +14337,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   // Playhead is authoritative: switch the preview to whichever clip the
   // playhead is over and seek to the matching source frame. Playback therefore
   // runs across the whole project, not just the selected clip.
-  const syncProject = (t, play) => {
+  const syncProject = (t, play, seek = true) => {
     const clip = laidOut.find((c) => t >= c.timelineStart && t < c.timelineStart + c.timelineDuration) || laidOut[laidOut.length - 1];
     if (!clip) return;
     const at = Math.max(0, Math.min((clip.end ?? clip.duration ?? 0) - 0.02, clip.start + (t - clip.timelineStart) * (clip.speed ?? 1)));
@@ -14292,35 +14349,50 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     } else {
       const v = videoRef.current;
       if (v) {
-        try { v.currentTime = at; } catch { /* metadata not ready */ }
+        if (seek) { try { v.currentTime = at; } catch { /* metadata not ready */ } }
         v.playbackRate = rate;
         if (play) v.play().catch(() => {});
       }
     }
   };
   syncRef.current = syncProject;
+  const laidOutRef = useRef(laidOut);
+  laidOutRef.current = laidOut;
+  const previewUrlRef = useRef(previewUrl);
+  previewUrlRef.current = previewUrl;
 
   useEffect(() => { currentTimeRef.current = currentTime; }, [currentTime]);
 
+  // While playing, the preview video is the clock. Reading its currentTime
+  // keeps the seek head exactly over the frame being shown, and never seeks
+  // the video on every tick (which made playback stutter).
   useEffect(() => {
     if (!projectPlaying) return undefined;
-    let last = Date.now();
     const id = setInterval(() => {
-      const now = Date.now();
-      const dt = (now - last) / 1000;
-      last = now;
-      const next = currentTimeRef.current + dt;
-      if (next >= totalTimeline) {
-        currentTimeRef.current = totalTimeline;
-        setCurrentTime(totalTimeline);
-        setProjectPlaying(false);
-        videoRef.current?.pause();
+      const clip = laidOutRef.current.find((c) => c.url === previewUrlRef.current);
+      const video = videoRef.current;
+      if (!clip || !video) return;
+      const t = clip.timelineStart + Math.max(0, (video.currentTime - (clip.start ?? 0)) / (clip.speed ?? 1));
+      if (t >= clip.timelineStart + clip.timelineDuration - 0.03) {
+        const index = laidOutRef.current.indexOf(clip);
+        const next = laidOutRef.current[index + 1];
+        if (next) {
+          currentTimeRef.current = next.timelineStart;
+          setCurrentTime(next.timelineStart);
+          syncRef.current(next.timelineStart, true, true);
+        } else {
+          currentTimeRef.current = totalTimeline;
+          setCurrentTime(totalTimeline);
+          setProjectPlaying(false);
+          video.pause();
+        }
         return;
       }
-      currentTimeRef.current = next;
-      setCurrentTime(next);
-      syncRef.current(next, true);
-    }, 100);
+      if (t >= 0 && t <= totalTimeline) {
+        currentTimeRef.current = t;
+        setCurrentTime(t);
+      }
+    }, 80);
     return () => clearInterval(id);
   }, [projectPlaying, totalTimeline]);
 
@@ -14955,7 +15027,18 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
               {formatSeconds(currentTime)} / {formatSeconds(totalTimeline || outputSeconds)}
             </span>
             <button onClick={() => {
-              if (projectPlaying) { setProjectPlaying(false); videoRef.current?.pause(); return; }
+              if (projectPlaying) {
+                setProjectPlaying(false);
+                const video = videoRef.current;
+                video?.pause();
+                const clip = laidOut.find((c) => c.url === previewUrl);
+                if (video && clip) {
+                  const t = clip.timelineStart + Math.max(0, (video.currentTime - (clip.start ?? 0)) / (clip.speed ?? 1));
+                  currentTimeRef.current = t;
+                  setCurrentTime(t);
+                }
+                return;
+              }
               if (!totalTimeline) return;
               const t = currentTime >= totalTimeline - 0.1 ? 0 : Math.min(currentTime, totalTimeline - 0.05);
               currentTimeRef.current = t;
@@ -14991,8 +15074,10 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
               className="relative overflow-x-auto overflow-y-hidden no-scrollbar"
               style={{ height: "calc(100% - 40px)" }}
               onScroll={(e) => {
-                const t = e.currentTarget.scrollLeft / pxPerSecond;
-                setCurrentTime(Math.max(0, Math.min(totalTimeline, t)));
+                const t = Math.max(0, Math.min(totalTimeline, e.currentTarget.scrollLeft / pxPerSecond));
+                currentTimeRef.current = t;
+                setCurrentTime(t);
+                syncProject(t, projectPlaying, true);
               }}
             >
               <div className="relative h-full" style={{ width: totalTimeline * pxPerSecond + 44, marginLeft: "50%", marginRight: "50%" }}>
@@ -20448,6 +20533,20 @@ export default function GlintPrototype() {
   // Finishing in the camera with "Drafts" stores the take on the device instead
   // of uploading it. If storage fails the camera stays open on purpose, so the
   // take isn’t lost — the user can still hit Next.
+  const handleLiveReplay = async (file, duration, title) => {
+    try {
+      await saveDraft({
+        blob: file,
+        mode: "pulse",
+        duration,
+        caption: title ? `Live replay · ${title}` : "Live replay",
+      });
+      toast("Live replay saved to drafts");
+    } catch {
+      toast("Couldn’t save the live replay", { tone: "error" });
+    }
+  };
+
   const handleDraftSaved = async (deck) => {
     try {
       const clips = deck.map((clip) => ({ file: clip.file, duration: clip.duration ?? 0, poster: clip.poster ?? null }));
@@ -21207,6 +21306,7 @@ export default function GlintPrototype() {
                       initialTitle={liveAutoTitle}
                       initialVoiceOnly={liveAutoVoice}
                       cohostRequest={liveCohostRequest}
+                      onSaveReplay={handleLiveReplay}
                       onScheduleLive={() => { setLiveOpen(false); setCreateLivePreset(true); setCreateOpen(true); }}
                       onClose={() => {
                         setLiveOpen(false);

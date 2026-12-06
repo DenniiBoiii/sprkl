@@ -28,8 +28,7 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: live covers, moderators, health, and voice-only shipped through
-v1.2.44 (host WebRTC star).**
+**Status: live replays to drafts shipped in v1.2.46 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
@@ -59,9 +58,14 @@ Shipped in v1.2.44:
 
 - Live cover images from the Live centre setup, shown on live cards.
 
+Shipped in v1.2.46:
+
+- A live is recorded locally and saved to drafts when it ends, ready to post
+  as a replay.
+
 Next for live:
 
-- Live replays and clips.
+- Public live replays/clips and a clip button.
 - Slow-mode countdown in chat and more live moderation tools.
 - A larger room needs an SFU and recording; TURN config is already wired.
 
@@ -81,8 +85,8 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: core messaging/calls parity shipped through v1.2.45. Remaining:
-full threads, folder tabs, call transfer, captions, beauty filters, voicemail.**
+**Status: thread view and folder tabs shipped in v1.2.46. Remaining: call
+transfer, captions, beauty filters, voicemail.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -213,6 +217,13 @@ Shipped in v1.2.45:
 
 - The photo hint now sits inline with the report flag.
 
+Shipped in v1.2.46:
+
+- All / Unread / Archived tabs in Messages.
+- Tap a quoted reply to open the thread view with the root message and its
+  replies.
+- Live recordings save to drafts when the live ends.
+
 Next, in rough priority order:
 
 - **Call controls:** beauty and filters.
@@ -223,7 +234,7 @@ Next, in rough priority order:
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, block/report inside a call, and an end-to-end encryption
   indicator.
-- **Message polish:** full threads and folder tabs.
+- **Message polish:** full nested threads and custom folders.
 - **Presence and inbox:** a unified unread badge across DMs and requests.
 
 ### Group call follow-ups
