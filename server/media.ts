@@ -101,6 +101,10 @@ export const LENS_FILTERS: Record<string, string> = {
   fade: "eq=contrast=0.88:brightness=0.08:saturation=0.82",
   mono: "hue=s=0,eq=contrast=1.12",
   noir: "hue=s=0,eq=contrast=1.35:brightness=-0.06",
+  sunset: "eq=saturation=1.25:contrast=1.05,colorbalance=rm=0.18:gm=0.02:bm=-0.12",
+  forest: "hue=h=18,eq=saturation=1.2:contrast=1.05",
+  cyber: "hue=h=-25,eq=saturation=1.35:contrast=1.15",
+  film: "eq=contrast=1.08:saturation=0.9,colorbalance=rm=0.05:bm=0.04",
 }
 
 export const SPEED_CHOICES = [0.5, 1, 1.5, 2]

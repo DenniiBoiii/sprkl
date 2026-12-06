@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.42",
+    date: "2026-12-07",
+    title: "Centred tabs and new editor looks",
+    items: [
+      "All and Unread in Messages are centred and evenly sized.",
+      "Care Centre tabs are centred and spaced out on larger screens.",
+      "Four new editor looks: Sunset, Forest, Cyber, and Film, baked into the upload.",
+    ],
+  },
+  {
     version: "1.2.41",
     date: "2026-12-07",
     title: "Call effects, add people, and schedule calls",

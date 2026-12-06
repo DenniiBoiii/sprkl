@@ -4373,9 +4373,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         {inboxMode === "chats" ? (
           <div className="flex-1 min-h-0 flex flex-col">
             {!archivedView && (
-              <div className="flex items-center gap-1.5 px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+              <div className="flex items-center justify-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
                 {[["all", "All"], ["unread", `Unread${unreadConversationCount ? ` ${unreadConversationCount}` : ""}`]].map(([id, label]) => (
-                  <button key={id} onClick={() => setChatFilter(id)} aria-pressed={chatFilter === id} className={`chip !py-1 !text-[11px] ${chatFilter === id ? "chip--solid" : ""}`}>{label}</button>
+                  <button key={id} onClick={() => setChatFilter(id)} aria-pressed={chatFilter === id} className={`chip !py-1.5 !text-[11px] min-w-[92px] justify-center ${chatFilter === id ? "chip--solid" : ""}`}>{label}</button>
                 ))}
               </div>
             )}
@@ -11772,10 +11772,12 @@ function CareCentreBody({ onOpenMyModeration, onNavigate, embedded = false }) {
           <h2 className="font-display text-base font-bold" style={{ color: "var(--text-primary)" }}>Care Centre</h2>
         </div>
       )}
-      <div className="flex flex-wrap gap-2 px-4 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
-        {tabs.map(([id, label]) => (
-          <button key={id} onClick={() => setTab(id)} className={`chip !py-1.5 !text-[12px] flex-shrink-0 ${tab === id ? "chip--solid" : ""}`}>{label}</button>
-        ))}
+      <div className="px-4 py-3 border-b" style={{ borderColor: "var(--hairline)" }}>
+        <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2 sm:gap-3">
+          {tabs.map(([id, label]) => (
+            <button key={id} onClick={() => setTab(id)} className={`chip !py-1.5 !text-[12px] flex-shrink-0 justify-center ${tab === id ? "chip--solid" : ""}`}>{label}</button>
+          ))}
+        </div>
       </div>
 
       <div className={embedded ? "px-0 pt-4 pb-8" : "flex-1 overflow-y-scroll px-4 pt-4 pb-8"} style={{ scrollbarWidth: "none" }}>
@@ -13674,6 +13676,10 @@ const LENSES = [
   { id: "fade", label: "Fade", css: "contrast(0.88) brightness(1.08) saturate(0.82)" },
   { id: "mono", label: "Mono", css: "grayscale(1) contrast(1.12)" },
   { id: "noir", label: "Noir", css: "grayscale(1) contrast(1.35) brightness(0.94)" },
+  { id: "sunset", label: "Sunset", css: "sepia(0.35) saturate(1.45) hue-rotate(-12deg) contrast(1.05)" },
+  { id: "forest", label: "Forest", css: "hue-rotate(22deg) saturate(1.25) contrast(1.05)" },
+  { id: "cyber", label: "Cyber", css: "hue-rotate(-28deg) saturate(1.5) contrast(1.15)" },
+  { id: "film", label: "Film", css: "sepia(0.15) contrast(1.08) saturate(0.9)" },
 ];
 
 const SPEED_CHOICES = [0.5, 1, 1.5, 2];

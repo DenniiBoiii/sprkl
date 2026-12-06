@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: call effects and add-participant shipped in v1.2.41.**
+**Status: UI polish and new editor looks shipped in v1.2.42.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -181,6 +181,12 @@ Shipped in v1.2.41:
   people.
 - Schedule a call for later and get a device reminder with Call now.
 
+Shipped in v1.2.42:
+
+- All/Unread in Messages are centred and evenly sized.
+- Care Centre tabs are centred and spaced for larger screens.
+- New editor looks: Sunset, Forest, Cyber, and Film, baked server-side.
+
 Next, in rough priority order:
 
 - **Call controls:** beauty and filters. (Quality indicator in v1.2.36;
@@ -238,7 +244,7 @@ Instagram's JumpCut/IGLU editor:
 - Timeline: ripple delete, split at playhead, multi-track layers, keyframes,
   transitions, audio waveform, beat markers.
 - Colour: LUT/filter packs, tint/vignette/grain, HSL/curves, auto-enhance,
-  low-light. (Brightness/contrast/saturation/warmth shipped in v1.2.36.)
+  low-light. (Adjustments in v1.2.36; Sunset/Forest/Cyber/Film in v1.2.42.)
 - Effects: greenscreen/cutout, background blur, stabilisation, beauty/retouch,
   motion text, stickers/GIFs.
 - Audio: beat sync, auto-cut to beat, voice effects, voice translation/dubbing,
