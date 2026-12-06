@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.28",
+    date: "2026-12-06",
+    title: "Group call controls",
+    items: [
+      "Tap any participant in a group call to pin them large, then tap again to return to the grid.",
+      "Raise your hand in a group call. Everyone sees the hand on your tile.",
+      "Send reactions in 1:1 and group calls; they appear over the call with who sent them.",
+      "Share your screen in a group call on supported browsers.",
+      "Group call hosts can mute everyone else at once.",
+    ],
+  },
+  {
     version: "1.2.27",
     date: "2026-12-06",
     title: "Live tools, recap, and message edits",

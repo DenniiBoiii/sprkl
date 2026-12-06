@@ -66,7 +66,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: parity work continues in v1.2.27.**
+**Status: parity work continues in v1.2.28.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -92,12 +92,17 @@ Shipped in v1.2.27:
 - Edit and delete for your own messages with tombstones and an edited label.
 - Copy text from any message.
 
+Shipped in v1.2.28:
+
+- Group calls: tap a participant to pin/spotlight them, raise a hand, send
+  reactions, share your screen, and (as host) mute everyone else.
+- 1:1 calls: reactions.
+
 Next, in rough priority order:
 
 - **Call controls:** background blur, virtual backgrounds, low-light mode,
   beauty and filters, voice isolation, and a torch toggle.
-- **Group calls:** participant grid, pin/spotlight, active-speaker highlight,
-  raise hand, reactions, mute-all, and host controls.
+- **Group calls:** active-speaker highlight and more host controls.
 - **Reliability:** region-aware TURN, automatic reconnect with an ice-restart,
   call-quality indicator, and a clear "reconnecting" state.
 - **Call handling:** call waiting, switch between calls, add someone to a call,

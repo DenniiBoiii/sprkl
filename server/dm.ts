@@ -320,7 +320,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
       // WebRTC call signalling. The server is a dumb relay: it never inspects
       // SDP or candidates, it only validates the recipient and stamps the
       // authenticated sender id so a client can't spoof `from`.
-      if (msg.kind === "call-offer" || msg.kind === "call-answer" || msg.kind === "call-ice" || msg.kind === "call-end" || msg.kind === "call-reject") {
+      if (msg.kind === "call-offer" || msg.kind === "call-answer" || msg.kind === "call-ice" || msg.kind === "call-end" || msg.kind === "call-reject" || msg.kind === "call-reaction") {
         const to = msg.to
         const callId = msg.callId
         if (typeof to !== "string" || to === userId || typeof callId !== "string" || callId.length > 80) return
@@ -394,6 +394,11 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             where: { callId },
             data: { status: CallStatus.REJECTED, endedAt: new Date() },
           }).catch(() => {})
+        } else if (msg.kind === "call-reaction") {
+          const emoji = typeof msg.emoji === "string" ? msg.emoji.slice(0, 8) : ""
+          if (!emoji) return
+          sendToUser(to, { kind: "call-reaction", callId, emoji, from: userId })
+          return
         }
         sendToUser(to, payload)
         return
@@ -480,6 +485,21 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const call = groupCalls.get(callId)
         if (!call || !call.participants.has(userId) || !call.participants.has(to)) return
         sendToUser(to, { ...msg, from: userId })
+        return
+      }
+      if (msg.kind === "group-call-raise" || msg.kind === "group-call-reaction" || msg.kind === "group-call-mute-all") {
+        const callId = msg.callId
+        if (typeof callId !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call || !call.participants.has(userId)) return
+        if (msg.kind === "group-call-mute-all" && call.hostId !== userId) return
+        if (msg.kind === "group-call-reaction") {
+          const emoji = typeof msg.emoji === "string" ? msg.emoji.slice(0, 8) : ""
+          if (!emoji) return
+          broadcastGroupCall(call, { kind: msg.kind, callId, emoji, from: userId }, userId)
+          return
+        }
+        broadcastGroupCall(call, { ...msg, from: userId }, userId)
         return
       }
       if (msg.kind === "group-call-decline") {

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -3954,6 +3954,15 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(type === "video");
   const [facing, setFacing] = useState("user");
+  const [pinnedId, setPinnedId] = useState(null); // peer id or "local"
+  const [handRaised, setHandRaised] = useState(false);
+  const [raisedIds, setRaisedIds] = useState([]);
+  const [reactionNotice, setReactionNotice] = useState(null);
+  const [reactionOpen, setReactionOpen] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const screenStreamRef = useRef(null);
+  const reactionTimerRef = useRef(null);
+  const membersRef = useRef({});
   const [members, setMembers] = useState({});
   const [peers, setPeers] = useState({});
   const localVideoRef = useRef(null);
@@ -3996,6 +4005,8 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     return () => { cancelled = true; };
   }, [group?.id]);
 
+  useEffect(() => { membersRef.current = members; }, [members]);
+
   const getMedia = async () => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -4018,6 +4029,8 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       playCallEndSound();
     }
     if (notify) dm.signal({ kind: host ? "group-call-end" : "group-call-leave", callId });
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
     for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
@@ -4090,6 +4103,23 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   }, [status, type]);
 
   useEffect(() => {
+    const onRaise = (msg) => {
+      if (msg.callId !== callId || !msg.from) return;
+      setRaisedIds((prev) => msg.raised ? (prev.includes(msg.from) ? prev : [...prev, msg.from]) : prev.filter((id) => id !== msg.from));
+    };
+    const onReaction = (msg) => {
+      if (msg.callId !== callId || !msg.emoji) return;
+      const name = membersRef.current[msg.from]?.username;
+      setReactionNotice({ emoji: msg.emoji, name: name ? `@${name}` : "Someone" });
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+      reactionTimerRef.current = setTimeout(() => setReactionNotice(null), 3200);
+    };
+    const onMuteAll = (msg) => {
+      if (msg.callId !== callId || msg.from === currentUser.id) return;
+      localStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = false; });
+      setMuted(true);
+      toast("The host muted everyone");
+    };
     const onStarted = (msg) => {
       if (msg.callId !== callId) return;
       setStatus("calling");
@@ -4162,6 +4192,9 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       onClose?.();
     };
     dm.on("group-call-started", onStarted);
+    dm.on("group-call-raise", onRaise);
+    dm.on("group-call-reaction", onReaction);
+    dm.on("group-call-mute-all", onMuteAll);
     dm.on("group-call-joined", onJoined);
     dm.on("group-call-welcome", onWelcome);
     dm.on("group-call-offer", onOffer);
@@ -4171,6 +4204,10 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     dm.on("group-call-ended", onEnded);
     return () => {
       dm.off("group-call-started", onStarted);
+      dm.off("group-call-raise", onRaise);
+      dm.off("group-call-reaction", onReaction);
+      dm.off("group-call-mute-all", onMuteAll);
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
       dm.off("group-call-joined", onJoined);
       dm.off("group-call-welcome", onWelcome);
       dm.off("group-call-offer", onOffer);
@@ -4209,8 +4246,71 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     localStreamRef.current?.getVideoTracks().forEach((t) => { t.enabled = next; });
   };
 
+  const stopScreenShare = async () => {
+    const cameraTrack = localStreamRef.current?.getVideoTracks?.()[0];
+    if (cameraTrack) {
+      for (const pc of pcsRef.current.values()) {
+        const sender = pc.getSenders().find((item) => item.track?.kind === "video");
+        if (sender) await sender.replaceTrack(cameraTrack).catch(() => {});
+      }
+    }
+    screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+    screenStreamRef.current = null;
+    setScreenSharing(false);
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    if (type !== "video") return;
+    if (screenStreamRef.current) { await stopScreenShare(); return; }
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Screen sharing isn’t available on this device");
+      const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const track = display.getVideoTracks()[0];
+      if (!track) throw new Error("No screen was shared");
+      for (const pc of pcsRef.current.values()) {
+        const sender = pc.getSenders().find((item) => item.track?.kind === "video");
+        if (sender) await sender.replaceTrack(track).catch(() => {});
+      }
+      screenStreamRef.current = display;
+      setScreenSharing(true);
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = display;
+        localVideoRef.current.play?.().catch(() => {});
+      }
+      track.addEventListener("ended", () => { void stopScreenShare(); }, { once: true });
+    } catch (err) {
+      toast(err?.message || "Couldn’t share your screen", { tone: "error" });
+    }
+  };
+
+  const toggleHand = () => {
+    const next = !handRaised;
+    setHandRaised(next);
+    dm.signal({ kind: "group-call-raise", callId, raised: next });
+  };
+
+  const sendReaction = (emoji) => {
+    setReactionOpen(false);
+    dm.signal({ kind: "group-call-reaction", callId, emoji });
+    const name = currentUser?.username ? `@${currentUser.username}` : "You";
+    setReactionNotice({ emoji, name });
+    if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+    reactionTimerRef.current = setTimeout(() => setReactionNotice(null), 3200);
+  };
+
+  const muteAll = () => {
+    if (!host) return;
+    dm.signal({ kind: "group-call-mute-all", callId });
+    toast("Everyone else was muted");
+  };
+
   const flipCamera = async () => {
     if (type !== "video" || !localStreamRef.current) return;
+    if (screenStreamRef.current) await stopScreenShare();
     const next = facing === "user" ? "environment" : "user";
     try {
       const video = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
@@ -4255,6 +4355,60 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   }
 
   const peerEntries = Object.entries(peers);
+  const tiles = [
+    { key: "local", info: { username: currentUser?.username, displayName: "You", avatarUrl: currentUser?.avatarUrl }, local: true },
+    ...peerEntries.map(([peerId, peer]) => ({ key: peerId, info: members[peerId], stream: peer.stream, local: false })),
+  ];
+  const pinnedTile = pinnedId ? tiles.find((tile) => tile.key === pinnedId) : null;
+  const renderTile = (tile) => {
+    const isPinned = pinnedId === tile.key;
+    const hand = tile.local ? handRaised : raisedIds.includes(tile.key);
+    return (
+      <div
+        key={tile.key}
+        role="button"
+        tabIndex={0}
+        aria-label={isPinned ? `Unpin ${tile.local ? "your video" : `@${tile.info?.username || "participant"}`}` : `Pin ${tile.local ? "your video" : `@${tile.info?.username || "participant"}`}`}
+        aria-pressed={isPinned}
+        onClick={() => setPinnedId((prev) => (prev === tile.key ? null : tile.key))}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setPinnedId((prev) => (prev === tile.key ? null : tile.key)); }}
+        className="relative rounded-2xl overflow-hidden flex items-center justify-center press"
+        style={{ background: "var(--surface)", border: isPinned ? "2px solid var(--glint-1)" : "1px solid transparent", minHeight: 0, height: "100%" }}
+      >
+        {type === "video" ? (
+          tile.local ? (
+            <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+          ) : tile.stream ? (
+            <video
+              autoPlay
+              playsInline
+              className="w-full h-full object-cover"
+              ref={(el) => { if (el && tile.stream) el.srcObject = tile.stream; }}
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+              {avatarSrc(tile.info?.avatarUrl) ? <img src={avatarSrc(tile.info.avatarUrl)} alt="" className="w-full h-full object-cover" /> : <User size={26} />}
+            </div>
+          )
+        ) : (
+          <div className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+            {avatarSrc(tile.info?.avatarUrl) ? <img src={avatarSrc(tile.info.avatarUrl)} alt="" className="w-full h-full object-cover" /> : <User size={26} />}
+          </div>
+        )}
+        <span className="absolute left-2 bottom-2 px-2 py-0.5 rounded-full font-body text-[10px] font-semibold max-w-[80%] truncate" style={{ background: "rgba(0,0,0,0.55)", color: "#fff" }}>
+          {tile.local ? "You" : tile.info?.displayName || tile.info?.username || "Participant"}
+        </span>
+        {hand && (
+          <span className="absolute right-2 bottom-2 w-7 h-7 rounded-full flex items-center justify-center text-[14px]" style={{ background: "rgba(0,0,0,0.62)" }} aria-label={tile.local ? "You raised a hand" : `@${tile.info?.username || "participant"} raised a hand`}>✋</span>
+        )}
+        {isPinned && (
+          <span className="absolute left-2 top-2 w-5 h-5 rounded-full flex items-center justify-center" style={{ background: "var(--glint-1)", color: "var(--void)" }}>
+            <Pin size={11} />
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "#050807" }}>
@@ -4265,44 +4419,38 @@ function GroupCallSheet({ session, currentUser, onClose }) {
             {peerEntries.length + 1} in call{status === "calling" ? " · waiting for others" : ""}
           </p>
         </div>
+        {host && peerEntries.length > 0 && (
+          <button onClick={muteAll} aria-label="Mute everyone else" className="rounded-full px-2.5 py-1 font-body text-[10px] font-semibold press" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }}>
+            Mute all
+          </button>
+        )}
         <span className="font-body text-[11px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
           {type === "video" ? "Video" : "Voice"}
         </span>
       </div>
 
-      <div className="flex-1 min-h-0 p-1.5 grid gap-1.5" style={{ gridTemplateColumns: peerEntries.length > 0 ? "repeat(2, minmax(0, 1fr))" : "1fr" }}>
-        <div className="relative rounded-2xl overflow-hidden flex items-center justify-center" style={{ background: "var(--surface)" }}>
-          {type === "video" ? (
-            <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-20 h-20 rounded-full flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
-              <User size={30} />
-            </div>
-          )}
-          <span className="absolute left-2.5 bottom-2.5 px-2 py-0.5 rounded-full font-body text-[11px] font-semibold" style={{ background: "rgba(0,0,0,0.55)", color: "#fff" }}>You</span>
+      {reactionNotice && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-2 rounded-full" style={{ background: "rgba(5,8,7,0.84)", border: "1px solid var(--hairline)" }} aria-label={`${reactionNotice.name} reacted ${reactionNotice.emoji}`}>
+          <span className="text-[20px] leading-none">{reactionNotice.emoji}</span>
+          <span className="font-body text-[11px] font-semibold" style={{ color: "var(--text-primary)" }}>{reactionNotice.name}</span>
         </div>
-        {peerEntries.map(([peerId, peer]) => {
-          const info = members[peerId];
-          return (
-            <div key={peerId} className="relative rounded-2xl overflow-hidden flex items-center justify-center" style={{ background: "var(--surface)" }}>
-              {type === "video" && peer.stream ? (
-                <video
-                  autoPlay
-                  playsInline
-                  className="w-full h-full object-cover"
-                  ref={(el) => { if (el && peer.stream) el.srcObject = peer.stream; }}
-                />
-              ) : (
-                <div className="w-20 h-20 rounded-full overflow-hidden flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
-                  {avatarSrc(info?.avatarUrl) ? <img src={avatarSrc(info.avatarUrl)} alt="" className="w-full h-full object-cover" /> : <User size={30} />}
-                </div>
-              )}
-              <span className="absolute left-2.5 bottom-2.5 px-2 py-0.5 rounded-full font-body text-[11px] font-semibold" style={{ background: "rgba(0,0,0,0.55)", color: "#fff" }}>
-                {info?.displayName || info?.username || "Participant"}
-              </span>
+      )}
+
+      <div className="flex-1 min-h-0 p-1.5 flex flex-col gap-1.5">
+        {pinnedTile ? (
+          <>
+            <div className="flex-1 min-h-0">{renderTile(pinnedTile)}</div>
+            <div className="h-24 flex gap-1.5 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+              {tiles.filter((tile) => tile.key !== pinnedTile.key).map((tile) => (
+                <div key={tile.key} className="w-24 flex-shrink-0" style={{ height: "100%" }}>{renderTile(tile)}</div>
+              ))}
             </div>
-          );
-        })}
+          </>
+        ) : (
+          <div className="flex-1 min-h-0 grid gap-1.5" style={{ gridTemplateColumns: tiles.length > 1 ? "repeat(2, minmax(0, 1fr))" : "1fr" }}>
+            {tiles.map((tile) => renderTile(tile))}
+          </div>
+        )}
       </div>
 
       {(status === "connecting" || status === "error") && (
@@ -4313,23 +4461,45 @@ function GroupCallSheet({ session, currentUser, onClose }) {
         </div>
       )}
 
-      <div className="flex items-center justify-center gap-3 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+14px)]">
-        <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="icon-button" style={{ width: 48, height: 48, background: muted ? "var(--danger)" : "var(--surface-3)", color: muted ? "#fff" : "var(--text-primary)" }}>
-          {muted ? <MicOff size={20} /> : <Mic size={20} />}
-        </button>
-        {type === "video" && (
-          <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="icon-button" style={{ width: 48, height: 48, background: cameraOn ? "var(--surface-3)" : "var(--danger)", color: cameraOn ? "var(--text-primary)" : "#fff" }}>
-            {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
-          </button>
+      <div className="flex flex-col items-center px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+14px)]">
+        {reactionOpen && (
+          <div className="flex items-center justify-center gap-1.5 mb-2">
+            {["👍", "❤️", "😂", "👏", "🔥"].map((emoji) => (
+              <button key={emoji} onClick={() => sendReaction(emoji)} aria-label={`React ${emoji}`} className="w-10 h-10 rounded-full flex items-center justify-center text-[20px] press" style={{ background: "var(--surface-3)" }}>
+                {emoji}
+              </button>
+            ))}
+          </div>
         )}
-        {type === "video" && (
-          <button onClick={flipCamera} aria-label="Flip group camera" className="icon-button" style={{ width: 48, height: 48, background: "var(--surface-3)", color: "var(--text-primary)" }}>
-            <SwitchCamera size={20} />
+        <div className="flex items-center justify-center gap-1.5">
+          <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="icon-button" style={{ width: 44, height: 44, background: muted ? "var(--danger)" : "var(--surface-3)", color: muted ? "#fff" : "var(--text-primary)" }}>
+            {muted ? <MicOff size={19} /> : <Mic size={19} />}
           </button>
-        )}
-        <button onClick={() => cleanup(true)} aria-label="Leave group call" className="icon-button" style={{ width: 56, height: 56, background: "var(--danger)", color: "#fff" }}>
-          <PhoneOff size={22} />
-        </button>
+          {type === "video" && (
+            <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="icon-button" style={{ width: 44, height: 44, background: cameraOn ? "var(--surface-3)" : "var(--danger)", color: cameraOn ? "var(--text-primary)" : "#fff" }}>
+              {cameraOn ? <Video size={19} /> : <VideoOff size={19} />}
+            </button>
+          )}
+          {type === "video" && (
+            <button onClick={flipCamera} aria-label="Flip group camera" className="icon-button" style={{ width: 44, height: 44, background: "var(--surface-3)", color: "var(--text-primary)" }}>
+              <SwitchCamera size={19} />
+            </button>
+          )}
+          {type === "video" && Boolean(navigator.mediaDevices?.getDisplayMedia) && (
+            <button onClick={toggleScreenShare} aria-label={screenSharing ? "Stop sharing screen" : "Share screen"} className="icon-button" style={{ width: 44, height: 44, background: screenSharing ? "var(--glint-1)" : "var(--surface-3)", color: screenSharing ? "var(--void)" : "var(--text-primary)" }}>
+              <MonitorSmartphone size={19} />
+            </button>
+          )}
+          <button onClick={toggleHand} aria-label={handRaised ? "Lower hand" : "Raise hand"} className="icon-button" style={{ width: 44, height: 44, background: handRaised ? "var(--glint-1)" : "var(--surface-3)", color: handRaised ? "var(--void)" : "var(--text-primary)" }}>
+            <Hand size={19} />
+          </button>
+          <button onClick={() => setReactionOpen((open) => !open)} aria-label="Send a reaction" className="icon-button" style={{ width: 44, height: 44, background: reactionOpen ? "var(--accent-soft)" : "var(--surface-3)", color: reactionOpen ? "var(--glint-1)" : "var(--text-primary)" }}>
+            <Smile size={19} />
+          </button>
+          <button onClick={() => cleanup(true)} aria-label="Leave group call" className="icon-button" style={{ width: 54, height: 54, background: "var(--danger)", color: "#fff" }}>
+            <PhoneOff size={21} />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -6165,7 +6335,10 @@ function CallSheet({ session, onClose }) {
   const [facing, setFacing] = useState("user");
   const [minimized, setMinimized] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [reactionOpen, setReactionOpen] = useState(false);
+  const [reactionNotice, setReactionNotice] = useState(null);
   const screenStreamRef = useRef(null);
+  const reactionTimerRef = useRef(null);
   const [silenced, setSilenced] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState("Can’t talk right now — call you back?");
@@ -6261,15 +6434,24 @@ function CallSheet({ session, onClose }) {
       setStatus("declined");
       setTimeout(() => cleanup(false), 700);
     };
+    const onReaction = (msg) => {
+      if (msg.callId !== callId || !msg.emoji) return;
+      setReactionNotice({ emoji: msg.emoji, name: `@${partner.username}` });
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+      reactionTimerRef.current = setTimeout(() => setReactionNotice(null), 3200);
+    };
     dm.on("call-answer", onAnswer);
     dm.on("call-ice", onIce);
     dm.on("call-end", onEnd);
     dm.on("call-reject", onReject);
+    dm.on("call-reaction", onReaction);
     return () => {
       dm.off("call-answer", onAnswer);
       dm.off("call-ice", onIce);
       dm.off("call-end", onEnd);
       dm.off("call-reject", onReject);
+      dm.off("call-reaction", onReaction);
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
     };
   }, [callId, partner.id, cleanup]);
 
@@ -6507,6 +6689,14 @@ function CallSheet({ session, onClose }) {
   };
 
 
+  const sendReaction = (emoji) => {
+    setReactionOpen(false);
+    dm.signal({ kind: "call-reaction", to: partner.id, callId, emoji });
+    setReactionNotice({ emoji, name: "You" });
+    if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+    reactionTimerRef.current = setTimeout(() => setReactionNotice(null), 3200);
+  };
+
   const rejectIncoming = () => {
     dm.signal({ kind: "call-reject", to: partner.id, callId });
     cleanup(false);
@@ -6578,6 +6768,13 @@ function CallSheet({ session, onClose }) {
           />
         )}
 
+        {reactionNotice && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-2 rounded-full" style={{ background: "rgba(5,8,7,0.84)", border: "1px solid var(--hairline)" }} aria-label={`${reactionNotice.name} reacted ${reactionNotice.emoji}`}>
+            <span className="text-[20px] leading-none">{reactionNotice.emoji}</span>
+            <span className="font-body text-[11px] font-semibold" style={{ color: "var(--text-primary)" }}>{reactionNotice.name}</span>
+          </div>
+        )}
+
         {minimized && !showRemoteVideo && (
           <div className="absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
             <div className="w-10 h-10 rounded-full overflow-hidden mb-1" style={{ background: `linear-gradient(135deg, ${gradientFor(partner.id)[0]}, ${gradientFor(partner.id)[1]})` }}>
@@ -6619,6 +6816,15 @@ function CallSheet({ session, onClose }) {
           </>
         )}
 
+        {reactionOpen && !minimized && (
+          <div className="absolute inset-x-0 bottom-28 z-10 flex items-center justify-center gap-1.5">
+            {["👍", "❤️", "😂", "👏", "🔥"].map((emoji) => (
+              <button key={emoji} onClick={() => sendReaction(emoji)} aria-label={`React ${emoji}`} className="w-10 h-10 rounded-full flex items-center justify-center text-[20px] press" style={{ background: "rgba(255,255,255,0.16)" }}>
+                {emoji}
+              </button>
+            ))}
+          </div>
+        )}
         {!minimized && status !== "ringing" && status !== "ended" && status !== "declined" && status !== "error" && (
           <div className="absolute inset-x-0 bottom-8 flex items-center justify-center gap-4">
             <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
@@ -6639,6 +6845,9 @@ function CallSheet({ session, onClose }) {
                 <MonitorSmartphone size={22} color={screenSharing ? "var(--void)" : "#fff"} />
               </button>
             )}
+            <button onClick={() => setReactionOpen((open) => !open)} aria-label="Send a reaction" className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: reactionOpen ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
+              <Smile size={22} color={reactionOpen ? "var(--void)" : "#fff"} />
+            </button>
             <button onClick={() => setMinimized(true)} aria-label="Minimize call" className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
               <Minimize2 size={22} color="#fff" />
             </button>
