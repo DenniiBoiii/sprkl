@@ -3782,7 +3782,7 @@ app.get("/live", requireAuth, async (req: Request, res: Response) => {
     where: { status: "LIVE", hostId: { in: hostIds } },
     orderBy: { startedAt: "desc" },
     select: {
-      id: true, title: true, startedAt: true,
+      id: true, title: true, coverKey: true, startedAt: true,
       host: { select: { id: true, username: true, displayName: true, avatarUrl: true, verifiedAt: true } },
     },
   })

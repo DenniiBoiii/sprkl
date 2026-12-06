@@ -51,7 +51,7 @@ Shipped in v1.2.30:
 
 Next for live:
 
-- Live replays and clips, and a live cover image.
+- Live replays and clips.
 - Slow-mode countdown in chat and more live moderation tools.
 - A larger room needs an SFU, TURN, and recording; that is separate work.
 
@@ -71,7 +71,7 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: chat file attachments shipped in v1.2.43.**
+**Status: live cover images shipped in v1.2.44.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -191,6 +191,12 @@ Shipped in v1.2.43:
 
 - Attach any file up to 50MB in 1:1 and group chats. The bubble shows the
   name and size, downloads from the original file, and survives reloads.
+
+Shipped in v1.2.44:
+
+- Live cover images from the Live centre setup, shown on live cards.
+- The photo-carousel “swipe for N photos” hint moved to the left so the
+  report flag no longer covers it.
 
 Next, in rough priority order:
 

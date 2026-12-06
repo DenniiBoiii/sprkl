@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.44",
+    date: "2026-12-07",
+    title: "Live covers and a cleaner photo hint",
+    items: [
+      "Add a cover image when starting a live from the Live centre; it shows on live cards.",
+      "The “swipe for N photos” hint moved to the left side, away from the report flag.",
+    ],
+  },
+  {
     version: "1.2.43",
     date: "2026-12-07",
     title: "File attachments in chats",

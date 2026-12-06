@@ -6,6 +6,7 @@ import type { Express, RequestHandler, Request, Response } from "express"
 import { resolveSession } from "./auth"
 import { sendPushToUser } from "./push"
 import { sendDirectMessageEmail } from "./emailNotify"
+import { existsKey } from "./media"
 
 const MAX_MESSAGE_LENGTH = 2000
 
@@ -66,6 +67,7 @@ type ActiveLive = {
   id: string
   hostId: string
   title: string
+  coverKey: string | null
   voiceOnly: boolean
   viewers: Set<string>
   guests: Set<string>
@@ -89,7 +91,7 @@ const MAX_LIVE_TITLE = 80
 const MAX_LIVE_CHAT_LENGTH = 300
 
 function livePayload(kind: string, room: ActiveLive, extra: Record<string, unknown> = {}) {
-  return { kind, liveId: room.id, title: room.title, hostId: room.hostId, voiceOnly: room.voiceOnly, moderators: [...room.moderators], viewerCount: room.viewers.size, ...extra }
+  return { kind, liveId: room.id, title: room.title, coverKey: room.coverKey, hostId: room.hostId, voiceOnly: room.voiceOnly, moderators: [...room.moderators], viewerCount: room.viewers.size, ...extra }
 }
 
 function broadcastLive(room: ActiveLive, payload: Record<string, unknown>, except?: string) {
@@ -637,6 +639,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           id: liveId,
           hostId: userId,
           title,
+          coverKey: typeof msg.coverKey === "string" && (msg.coverKey.startsWith("photos/") || msg.coverKey.startsWith("covers/")) && existsKey(msg.coverKey) ? msg.coverKey : null,
           voiceOnly: msg.voiceOnly === true,
           viewers: new Set(),
           guests: new Set(),
@@ -654,7 +657,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         }
         liveRooms.set(liveId, room)
         await prisma.liveStream.create({
-          data: { id: liveId, hostId: userId, title, status: "LIVE" },
+          data: { id: liveId, hostId: userId, title, coverKey: room.coverKey, status: "LIVE" },
         }).catch(() => {})
         ws.send(JSON.stringify(livePayload("live-started", room)))
         return

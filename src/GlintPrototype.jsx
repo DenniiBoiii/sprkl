@@ -323,7 +323,7 @@ function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange 
       ))}
       {count > 1 && showSwipeHint && index === 0 && (
         <div
-          className="absolute right-4 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl pointer-events-none"
+          className="absolute left-4 flex items-center gap-1.5 px-3 py-1.5 rounded-2xl pointer-events-none"
           style={{
             top: "104px",
             background: "rgba(8, 11, 10, 0.62)",
@@ -5412,6 +5412,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   const [mode, setMode] = useState("list"); // list | host | watch
   const [title, setTitle] = useState(initialTitle ?? "");
   const [voiceOnly, setVoiceOnly] = useState(Boolean(initialVoiceOnly));
+  const [coverKey, setCoverKey] = useState(null);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const coverInputRef = useRef(null);
   const [room, setRoom] = useState(null);
   const [status, setStatus] = useState("idle"); // idle | connecting | live | ended | error
   const [chat, setChat] = useState([]);
@@ -6161,6 +6164,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     setStatus("idle");
     setRecap(null);
     setLiveToolsOpen(false);
+    setCoverKey(null);
     setRoom(null);
     setChat([]);
     setChatDraft("");
@@ -6182,6 +6186,22 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   };
   const leaveLive = () => { teardown(true); resetTo("list"); };
 
+  const uploadLiveCover = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setCoverUploading(true);
+    try {
+      const uploaded = await api.uploadPhoto(file);
+      const key = uploaded.photoKey ?? uploaded.key;
+      if (key) setCoverKey(key);
+    } catch (err) {
+      toast(err.message || "Couldn’t upload that cover", { tone: "error" });
+    } finally {
+      setCoverUploading(false);
+    }
+  };
+
   const startLive = async (overrideTitle, options = {}) => {
     const clean = String(overrideTitle ?? title).trim();
     if (!clean) { setError("Give your live a title first"); return; }
@@ -6198,7 +6218,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       const liveId = crypto.randomUUID ? crypto.randomUUID() : `live-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       liveIdRef.current = liveId;
       roleRef.current = "host";
-      setRoom({ id: liveId, title: clean, host: currentUser, voiceOnly: isVoice });
+      setRoom({ id: liveId, title: clean, host: currentUser, voiceOnly: isVoice, coverKey });
       setChat([]);
       setViewerCount(0);
       guestIdsRef.current.clear();
@@ -6218,7 +6238,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       setPinnedGuestId(null);
       liveStartedAtRef.current = Date.now();
       setMode("host");
-      dm.signal({ kind: "live-start", liveId, title: clean, voiceOnly: isVoice });
+      dm.signal({ kind: "live-start", liveId, title: clean, voiceOnly: isVoice, coverKey });
     } catch (err) {
       setError(err.message || "Couldn’t start your camera");
       setStatus("error");
@@ -7246,6 +7266,20 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
                 className="w-full rounded-xl px-3.5 py-2.5 font-body text-[13px] outline-none mb-2"
                 style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
               />
+              <input ref={coverInputRef} type="file" accept="image/*" className="hidden" onChange={uploadLiveCover} aria-label="Live cover image" />
+              {coverKey ? (
+                <div className="relative rounded-xl overflow-hidden mb-2" style={{ aspectRatio: "16 / 9", background: "var(--void)" }}>
+                  <img src={api.mediaUrl(coverKey)} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between px-2 py-1.5" style={{ background: "linear-gradient(0deg, rgba(5,8,7,0.8), transparent)" }}>
+                    <span className="font-body text-[10px] font-semibold text-white">Live cover</span>
+                    <button onClick={() => setCoverKey(null)} aria-label="Remove live cover" className="rounded-full px-2 py-0.5 font-body text-[10px] font-semibold" style={{ background: "rgba(5,8,7,0.72)", color: "#fff" }}>Remove</button>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => coverInputRef.current?.click()} disabled={coverUploading} className="chip w-full mb-2 !text-[12px]" style={{ opacity: coverUploading ? 0.5 : 1 }}>
+                  <ImageIcon size={13} /> {coverUploading ? "Uploading cover…" : "Add a cover image"}
+                </button>
+              )}
               <button
                 onClick={() => setVoiceOnly((value) => !value)}
                 aria-pressed={voiceOnly}
@@ -7285,6 +7319,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
                   border: "1px solid var(--hairline)",
                 }}
               >
+                {r.coverKey && <img src={api.mediaUrl(r.coverKey)} alt="" className="absolute inset-0 w-full h-full object-cover" />}
                 <div className="absolute inset-0" style={{ background: "linear-gradient(0deg, rgba(5,8,7,0.84), rgba(5,8,7,0.04) 68%)" }} />
                 <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full overflow-hidden opacity-90" style={{ background: "rgba(5,8,7,0.2)", border: "1px solid rgba(255,255,255,0.2)" }}>
                   {avatarSrc(r.host.avatarUrl) && <img src={avatarSrc(r.host.avatarUrl)} alt="" className="w-full h-full object-cover" />}

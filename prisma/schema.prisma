@@ -356,6 +356,7 @@ model LiveStream {
   hostId      String
   host        User     @relation("HostedLives", fields: [hostId], references: [id], onDelete: Cascade)
   title       String
+  coverKey    String?
   status      String   @default("LIVE") // LIVE | ENDED
   startedAt   DateTime @default(now())
   endedAt     DateTime?
