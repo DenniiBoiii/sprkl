@@ -5209,13 +5209,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostReques
           )}
           {isHost && cohost && (
             <div className="absolute top-3 right-3 w-24 rounded-xl overflow-hidden" style={{ aspectRatio: "3 / 4", border: "1px solid rgba(255,255,255,0.8)", background: "#050807" }}>
-              <video ref={cohostRemoteVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              <video ref={cohostRemoteVideoRef} autoPlay playsInline className="w-full h-full object-cover" />
               <span className="absolute left-1 bottom-1 px-1.5 py-0.5 rounded-full font-body text-[9px] font-bold text-white" style={{ background: "rgba(5,8,7,0.7)" }}>@{cohost.username}</span>
             </div>
           )}
           {isCohost && (
             <div className="absolute top-3 right-3 w-24 rounded-xl overflow-hidden" style={{ aspectRatio: "3 / 4", border: "1px solid rgba(255,255,255,0.8)", background: "#050807" }}>
-              <video ref={hostRemoteVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              <video ref={hostRemoteVideoRef} autoPlay playsInline className="w-full h-full object-cover" />
               <span className="absolute left-1 bottom-1 px-1.5 py-0.5 rounded-full font-body text-[9px] font-bold text-white" style={{ background: "rgba(5,8,7,0.7)" }}>@{room?.host?.username || "host"}</span>
             </div>
           )}

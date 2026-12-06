@@ -4,6 +4,14 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.24",
+    date: "2026-12-06",
+    title: "Hear your co-host",
+    items: [
+      "Co-hosts and hosts can now hear each other while the live is running. Viewers still get one mixed audio track.",
+    ],
+  },
+  {
     version: "1.2.23",
     date: "2026-12-06",
     title: "Co-host a live",
