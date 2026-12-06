@@ -28,12 +28,15 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: v1 shipped in v1.2.15 (host-only WebRTC star).**
+**Status: co-hosted live shipped in v1.2.23 (host WebRTC star).**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
-viewers, real-time chat, viewer counts, and persisted live history. Rooms are
-small by design (one peer connection per viewer) and there is no relay/TURN,
-recording, or live moderation delay yet.
+viewers, real-time chat, viewer counts, persisted live history, host
+moderation, scheduled lives, and one co-host. The co-host publishes to the
+host, who composites picture-in-picture video and mixed audio before fanning
+it out to viewers, so viewers still use one peer connection each. Rooms are
+small by design and there is no relay/TURN, recording, or moderation delay
+yet.
 
 Still open for a public, large-audience version:
 

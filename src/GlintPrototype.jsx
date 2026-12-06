@@ -4017,7 +4017,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // 1:1 audio/video calling over the DM WebSocket (WebRTC signalling only).
 // The server is a relay; media is peer-to-peer with a public STUN server.
 // For production-grade NAT traversal a TURN server is still needed.
-function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLive }) {
+function LiveHub({ onClose, currentUser, initialRoom, initialTitle, cohostRequest, onScheduleLive }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -4035,6 +4035,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
   const [moderating, setModerating] = useState(null);
   const [mutedUsers, setMutedUsers] = useState(() => new Set());
   const [muted, setMuted] = useState(false);
+  const [cohost, setCohost] = useState(null); // host side: the person publishing in
+  const [cohostConnected, setCohostConnected] = useState(false);
+  const [cohostRemoteStream, setCohostRemoteStream] = useState(null);
+  const [hostRemoteStream, setHostRemoteStream] = useState(null);
+  const [cohostPickerOpen, setCohostPickerOpen] = useState(false);
+  const [cohostTargets, setCohostTargets] = useState([]);
+  const [cohostLoading, setCohostLoading] = useState(false);
   const [cameraOn, setCameraOn] = useState(true);
   const [facing, setFacing] = useState("user");
   const [dual, setDual] = useState(false);
@@ -4051,6 +4058,14 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
   const hostOfferRef = useRef(null);
   const hiddenAtRef = useRef(0);
   const chatEndRef = useRef(null);
+  const cohostIdRef = useRef(null);
+  const cohostPcRef = useRef(null);
+  const cohostRemoteStreamRef = useRef(null);
+  const compositeRef = useRef(null);
+  const cohostRemoteVideoRef = useRef(null);
+  const hostRemoteVideoRef = useRef(null);
+  const cohostRequestHandledRef = useRef(false);
+  const viewerWelcomeRef = useRef(false);
 
   const loadRooms = useCallback(() => {
     setLoading(true);
@@ -4086,6 +4101,139 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     sources.composed?.getVideoTracks().forEach((track) => track.stop());
   };
 
+  // Host-side compositing. A co-host publishes one stream to the host; the
+  // host draws both cameras into one canvas and mixes both microphones, then
+  // swaps that single stream into every viewer connection. Viewers never need
+  // a second peer, and a phone only uploads one stream per participant.
+  function stopComposite() {
+    const comp = compositeRef.current;
+    if (!comp) return;
+    compositeRef.current = null;
+    try { cancelAnimationFrame(comp.raf); } catch { /* noop */ }
+    try { comp.audioCtx?.close(); } catch { /* noop */ }
+    for (const video of [comp.hostVideo, comp.guestVideo]) {
+      if (!video) continue;
+      video.srcObject = null;
+      try { video.remove(); } catch { /* noop */ }
+    }
+  }
+
+  async function applyOutboundStream(stream) {
+    const skip = cohostIdRef.current;
+    const video = stream?.getVideoTracks?.()[0] ?? null;
+    const audio = stream?.getAudioTracks?.()[0] ?? null;
+    for (const [id, pc] of [...pcsRef.current.entries()]) {
+      if (id === skip) continue;
+      for (const sender of pc.getSenders()) {
+        if (sender.track?.kind === "video" && video) await sender.replaceTrack(video).catch(() => {});
+        else if (sender.track?.kind === "audio" && audio) await sender.replaceTrack(audio).catch(() => {});
+      }
+    }
+  }
+
+  function buildCohostComposite(guestMedia) {
+    const hostMedia = localStreamRef.current;
+    if (!hostMedia || !guestMedia) return;
+    stopComposite();
+    const canvas = document.createElement("canvas");
+    canvas.width = 720;
+    canvas.height = 1280;
+    const ctx = canvas.getContext("2d");
+    // These decoders must actually render frames for canvas.captureStream to
+    // emit a picture, so keep them in the document (2px, transparent) and
+    // start playback from canplay as well as immediately.
+    const hostVideo = document.createElement("video");
+    hostVideo.srcObject = hostMedia;
+    const guestVideo = document.createElement("video");
+    guestVideo.srcObject = guestMedia;
+    for (const video of [hostVideo, guestVideo]) {
+      video.muted = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.style.cssText = "position:fixed;left:-4px;top:-4px;width:2px;height:2px;opacity:0;pointer-events:none";
+      document.body.appendChild(video);
+      const kick = () => { video.play?.().catch(() => {}); };
+      video.addEventListener("loadedmetadata", kick, { once: true });
+      video.addEventListener("canplay", kick, { once: true });
+      kick();
+    }
+    const composed = canvas.captureStream(24);
+
+    let audioCtx = null;
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioCtor();
+      audioCtx.resume?.().catch(() => {});
+      const dest = audioCtx.createMediaStreamDestination();
+      for (const source of [hostMedia, guestMedia]) {
+        const tracks = source.getAudioTracks?.() ?? [];
+        if (!tracks.length) continue;
+        const node = audioCtx.createMediaStreamSource(new MediaStream(tracks));
+        const gain = audioCtx.createGain();
+        gain.gain.value = 1;
+        node.connect(gain).connect(dest);
+      }
+      dest.stream.getAudioTracks().forEach((track) => composed.addTrack(track));
+    } catch { /* video-only if WebAudio is unavailable */ }
+
+    const drawCover = (video, x, y, w, h) => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
+      const dw = video.videoWidth * scale;
+      const dh = video.videoHeight * scale;
+      ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    };
+    let raf = 0;
+    const draw = () => {
+      ctx.fillStyle = "#050807";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawCover(hostVideo, 0, 0, canvas.width, canvas.height);
+      const pw = Math.round(canvas.width * 0.32);
+      const ph = Math.round(pw * 1.32);
+      const px = canvas.width - pw - 20;
+      const py = 24;
+      ctx.save();
+      ctx.fillStyle = "#050807";
+      ctx.fillRect(px - 4, py - 4, pw + 8, ph + 8);
+      ctx.beginPath();
+      ctx.rect(px, py, pw, ph);
+      ctx.clip();
+      drawCover(guestVideo, px, py, pw, ph);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(px, py, pw, ph);
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    compositeRef.current = { composed, raf, audioCtx, hostVideo, guestVideo };
+    applyOutboundStream(composed);
+    setCohostConnected(true);
+  }
+
+  async function syncOutbound() {
+    // Keep the co-host's own preview of the host current when the host flips
+    // camera or switches to the dual-camera composite. This peer carries the
+    // raw host stream, never the mixed composite (that would echo the guest).
+    const guestPc = cohostPcRef.current;
+    const local = localStreamRef.current;
+    if (guestPc && local) {
+      const video = local.getVideoTracks()[0];
+      const audio = local.getAudioTracks()[0];
+      for (const sender of guestPc.getSenders()) {
+        if (sender.track?.kind === "video" && video) await sender.replaceTrack(video).catch(() => {});
+        else if (sender.track?.kind === "audio" && audio) await sender.replaceTrack(audio).catch(() => {});
+      }
+    }
+    const guest = cohostRemoteStreamRef.current;
+    if (cohostIdRef.current && guest) {
+      buildCohostComposite(guest);
+      return;
+    }
+    if (local) await applyOutboundStream(local);
+  }
+
   const teardown = useCallback((notify = true) => {
     const dualSources = dualRef.current;
     if (dualSources) {
@@ -4093,16 +4241,26 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
       dualRef.current = null;
       setDual(false);
     }
+    stopComposite();
     const liveId = liveIdRef.current;
     if (notify && liveId) {
-      dm.signal({ kind: roleRef.current === "host" ? "live-end" : "live-leave", liveId });
+      dm.signal({ kind: roleRef.current === "host" ? "live-end" : roleRef.current === "cohost" ? "live-cohost-leave" : "live-leave", liveId });
     }
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
     for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
     pcsRef.current.clear();
     pendingIceRef.current.clear();
+    cohostPcRef.current = null;
+    cohostIdRef.current = null;
+    cohostRemoteStreamRef.current = null;
+    viewerWelcomeRef.current = false;
+    setCohost(null);
+    setCohostConnected(false);
+    setCohostRemoteStream(null);
+    setHostRemoteStream(null);
     liveIdRef.current = null;
+    roleRef.current = null;
   }, []);
 
   useEffect(() => () => teardown(true), [teardown]);
@@ -4115,7 +4273,11 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     const createHostPeer = (viewerId) => {
       const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
       pcsRef.current.set(viewerId, pc);
-      const stream = localStreamRef.current;
+      // If a co-host is already composited, hand the viewer the composite from
+      // the start instead of the raw host camera.
+      const stream = cohostIdRef.current && compositeRef.current?.composed
+        ? compositeRef.current.composed
+        : localStreamRef.current;
       stream?.getTracks().forEach((track) => pc.addTrack(track, stream));
       pc.onicecandidate = (e) => {
         if (e.candidate) dm.signal({ kind: "live-ice", liveId: liveIdRef.current, to: viewerId, candidate: e.candidate });
@@ -4153,6 +4315,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
 
     const onWelcome = (m) => {
       if (!owns(m)) return;
+      viewerWelcomeRef.current = true;
       setChat(m.chat ?? []);
       setViewerCount(m.viewerCount ?? 0);
       setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
@@ -4180,31 +4343,78 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     const onCount = (m) => { if (owns(m)) setViewerCount(m.viewerCount ?? 0); };
 
     const onOffer = async (m) => {
-      if (!owns(m) || roleRef.current !== "viewer") return;
-      try {
-        const existing = pcsRef.current.get(m.from);
-        if (existing) {
-          try { existing.close(); } catch { /* noop */ }
-          pcsRef.current.delete(m.from);
+      if (!owns(m)) return;
+      if (roleRef.current === "viewer") {
+        try {
+          const existing = pcsRef.current.get(m.from);
+          if (existing) {
+            try { existing.close(); } catch { /* noop */ }
+            pcsRef.current.delete(m.from);
+          }
+          const pc = createViewerPeer(m.from);
+          await pc.setRemoteDescription(m.sdp);
+          for (const candidate of pendingIceRef.current.get(m.from) ?? []) {
+            await pc.addIceCandidate(candidate).catch(() => {});
+          }
+          pendingIceRef.current.delete(m.from);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          dm.signal({ kind: "live-answer", liveId: liveIdRef.current, to: m.from, sdp: pc.localDescription });
+        } catch {
+          setError("Couldn’t connect to the live");
         }
-        const pc = createViewerPeer(m.from);
-        await pc.setRemoteDescription(m.sdp);
-        for (const candidate of pendingIceRef.current.get(m.from) ?? []) {
-          await pc.addIceCandidate(candidate).catch(() => {});
+        return;
+      }
+      // Co-host publishes into the host. The host answers with its own camera
+      // and mic so the co-host can see and hear the host too.
+      if (roleRef.current === "host" && cohostIdRef.current && m.from === cohostIdRef.current) {
+        try {
+          try { cohostPcRef.current?.close(); } catch { /* noop */ }
+          const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+          cohostPcRef.current = pc;
+          pcsRef.current.set(m.from, pc);
+          pc.onicecandidate = (e) => {
+            if (e.candidate) dm.signal({ kind: "live-ice", liveId: liveIdRef.current, to: m.from, candidate: e.candidate });
+          };
+          pc.ontrack = (e) => {
+            const remote = e.streams[0] ?? new MediaStream([e.track]);
+            cohostRemoteStreamRef.current = remote;
+            setCohostRemoteStream(remote);
+            if (cohostRemoteVideoRef.current) {
+              cohostRemoteVideoRef.current.srcObject = remote;
+              cohostRemoteVideoRef.current.play?.().catch(() => {});
+            }
+            buildCohostComposite(remote);
+          };
+          pc.onconnectionstatechange = () => {
+            if (pc.connectionState === "failed") {
+              toast("Co-host connection dropped", { tone: "error" });
+              setCohostConnected(false);
+            }
+          };
+          const stream = localStreamRef.current;
+          stream?.getTracks().forEach((track) => pc.addTrack(track, stream));
+          await pc.setRemoteDescription(m.sdp);
+          for (const candidate of pendingIceRef.current.get(m.from) ?? []) {
+            await pc.addIceCandidate(candidate).catch(() => {});
+          }
+          pendingIceRef.current.delete(m.from);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          dm.signal({ kind: "live-answer", liveId: liveIdRef.current, to: m.from, sdp: pc.localDescription });
+        } catch {
+          toast("Couldn’t connect the co-host", { tone: "error" });
         }
-        pendingIceRef.current.delete(m.from);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        dm.signal({ kind: "live-answer", liveId: liveIdRef.current, to: m.from, sdp: pc.localDescription });
-      } catch {
-        setError("Couldn’t connect to the live");
       }
     };
 
     const onAnswer = async (m) => {
-      if (!owns(m) || roleRef.current !== "host") return;
+      if (!owns(m)) return;
       const pc = pcsRef.current.get(m.from);
-      if (pc) await pc.setRemoteDescription(m.sdp).catch(() => {});
+      if (!pc) return;
+      if (roleRef.current === "host" || roleRef.current === "cohost") {
+        await pc.setRemoteDescription(m.sdp).catch(() => {});
+      }
     };
 
     const onIce = async (m) => {
@@ -4263,7 +4473,70 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
       });
     };
 
+    const onSocketOpen = () => {
+      // A deep link can fire while the socket is still connecting. Re-ask to
+      // join once it is open (the server treats a repeat join as a no-op).
+      if (roleRef.current === "viewer" && liveIdRef.current && !viewerWelcomeRef.current) {
+        dm.signal({ kind: "live-join", liveId: liveIdRef.current });
+      }
+    };
+    const onCohostJoined = (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      setCohost(m.cohost ?? null);
+      setCohostConnected(false);
+      cohostIdRef.current = m.cohost?.id ?? m.cohostId ?? null;
+      toast(`@${m.cohost?.username ?? "co-host"} joined as co-host`);
+    };
+    const onCohostWelcome = (m) => {
+      if (!owns(m) || roleRef.current !== "cohost") return;
+      setRoom((prev) => ({ ...(prev ?? {}), id: m.liveId, title: m.title, host: m.host ?? prev?.host }));
+      if (Array.isArray(m.chat)) setChat(m.chat);
+      setViewerCount(m.viewerCount ?? 0);
+      setStatus("live");
+      publishCohostOffer(m.liveId, m.host?.id);
+    };
+    const onCohostReady = (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      if (m.cohostId) cohostIdRef.current = m.cohostId;
+    };
+    const onCohostDeclined = (m) => {
+      if (!owns(m) || roleRef.current !== "host") return;
+      toast("Co-host invite declined");
+    };
+    const onCohostLeft = (m) => {
+      if (!owns(m)) return;
+      cohostIdRef.current = null;
+      cohostRemoteStreamRef.current = null;
+      const pc = cohostPcRef.current;
+      cohostPcRef.current = null;
+      if (pc) { try { pc.close(); } catch { /* noop */ } pcsRef.current.delete(m.userId); }
+      stopComposite();
+      setCohost(null);
+      setCohostConnected(false);
+      setCohostRemoteStream(null);
+      if (cohostRemoteVideoRef.current) cohostRemoteVideoRef.current.srcObject = null;
+      if (roleRef.current === "host") {
+        toast("Co-host left");
+        syncOutbound();
+      }
+    };
+    const onCohostEnded = (m) => {
+      if (!owns(m)) return;
+      if (roleRef.current === "cohost") {
+        teardown(false);
+        setStatus("error");
+        setError(m.by ? "The host ended your co-host session" : "The live ended");
+      }
+    };
+
+    dm.on("open", onSocketOpen);
     dm.on("live-started", onStarted);
+    dm.on("live-cohost-joined", onCohostJoined);
+    dm.on("live-cohost-welcome", onCohostWelcome);
+    dm.on("live-cohost-ready", onCohostReady);
+    dm.on("live-cohost-declined", onCohostDeclined);
+    dm.on("live-cohost-left", onCohostLeft);
+    dm.on("live-cohost-ended", onCohostEnded);
     dm.on("live-welcome", onWelcome);
     dm.on("live-viewer-joined", onViewerJoined);
     dm.on("live-viewer-left", onViewerLeft);
@@ -4279,7 +4552,14 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     dm.on("live-kicked", onKicked);
     dm.on("live-moderation", onModeration);
     return () => {
+      dm.off("open", onSocketOpen);
       dm.off("live-started", onStarted);
+      dm.off("live-cohost-joined", onCohostJoined);
+      dm.off("live-cohost-welcome", onCohostWelcome);
+      dm.off("live-cohost-ready", onCohostReady);
+      dm.off("live-cohost-declined", onCohostDeclined);
+      dm.off("live-cohost-left", onCohostLeft);
+      dm.off("live-cohost-ended", onCohostEnded);
       dm.off("live-welcome", onWelcome);
       dm.off("live-viewer-joined", onViewerJoined);
       dm.off("live-viewer-left", onViewerLeft);
@@ -4329,6 +4609,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
       setRoom({ id: liveId, title: clean, host: currentUser });
       setChat([]);
       setViewerCount(0);
+      setCohost(null);
+      setCohostConnected(false);
+      cohostIdRef.current = null;
       setMode("host");
       dm.signal({ kind: "live-start", liveId, title: clean });
     } catch (err) {
@@ -4337,6 +4620,110 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
       teardown(false);
       setMode("list");
     }
+  };
+
+  // Co-host side: take the camera, tell the room we accepted, then publish one
+  // stream to the host. The host composites and fans it out to viewers.
+  async function publishCohostOffer(liveId, hostId) {
+    if (!hostId || !localStreamRef.current || cohostPcRef.current) return;
+    try {
+      const media = localStreamRef.current;
+      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      cohostPcRef.current = pc;
+      pcsRef.current.set(hostId, pc);
+      pc.onicecandidate = (e) => {
+        if (e.candidate) dm.signal({ kind: "live-ice", liveId, to: hostId, candidate: e.candidate });
+      };
+      pc.ontrack = (e) => {
+        const remote = e.streams[0] ?? new MediaStream([e.track]);
+        setHostRemoteStream(remote);
+        if (hostRemoteVideoRef.current) {
+          hostRemoteVideoRef.current.srcObject = remote;
+          hostRemoteVideoRef.current.play?.().catch(() => {});
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed") {
+          setStatus("reconnecting");
+          setError("Co-host connection dropped. Leave and accept a new invite.");
+        }
+      };
+      media.getTracks().forEach((track) => pc.addTrack(track, media));
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      dm.signal({ kind: "live-offer", liveId, to: hostId, sdp: pc.localDescription });
+      dm.signal({ kind: "live-cohost-ready", liveId });
+    } catch {
+      setError("Couldn’t publish your co-host stream");
+      setStatus("error");
+    }
+  }
+
+  const startCohost = async (request) => {
+    if (!request?.liveId || !request?.host?.id) return;
+    setError(null);
+    setStatus("connecting");
+    setRoom({ id: request.liveId, title: request.title, host: request.host });
+    setChat([]);
+    setViewerCount(0);
+    liveIdRef.current = request.liveId;
+    roleRef.current = "cohost";
+    setMode("cohost");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This device can’t access the camera or microphone");
+      const media = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: facing } });
+      localStreamRef.current = media;
+      setMediaEpoch((n) => n + 1);
+      setMuted(false);
+      setCameraOn(true);
+      // The offer waits for the room to confirm us as co-host. Sending it in
+      // the same tick as the accept raced the server's co-host write and the
+      // relay dropped the offer.
+      dm.signal({ kind: "live-cohost-accept", liveId: request.liveId });
+    } catch (err) {
+      setError(err.message || "Couldn’t start co-hosting");
+      setStatus("error");
+      teardown(false);
+    }
+  };
+
+  // Deep link: the app hands the accepted invite into the hub.
+  useEffect(() => {
+    if (!cohostRequest) return;
+    // Strict-mode re-runs effects; only skip when the co-host session is
+    // actually live in this instance.
+    if (roleRef.current === "cohost" && cohostRequestHandledRef.current) return;
+    if (cohostRequest.host?.id === currentUser?.id) return;
+    cohostRequestHandledRef.current = true;
+    teardown(false);
+    startCohost(cohostRequest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cohostRequest]);
+
+  const openCohostPicker = async () => {
+    if (!liveIdRef.current || roleRef.current !== "host") return;
+    setCohostPickerOpen(true);
+    setCohostLoading(true);
+    try {
+      const rows = await api.getFollowing(currentUser.id);
+      setCohostTargets((Array.isArray(rows) ? rows : []).filter((user) => user.id !== currentUser.id));
+    } catch {
+      toast("Couldn’t load the people you follow", { tone: "error" });
+    } finally {
+      setCohostLoading(false);
+    }
+  };
+
+  const inviteCohost = (user) => {
+    if (!liveIdRef.current || !user?.id) return;
+    dm.signal({ kind: "live-cohost-invite", liveId: liveIdRef.current, to: user.id });
+    toast(`Invite sent to @${user.username}`);
+    setCohostPickerOpen(false);
+  };
+
+  const removeCohost = () => {
+    if (!liveIdRef.current) return;
+    dm.signal({ kind: "live-cohost-remove", liveId: liveIdRef.current });
   };
 
   // Reacquire the host camera after a call, lock screen, or app switch. The
@@ -4359,20 +4746,15 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
         localVideoRef.current.srcObject = stream;
         localVideoRef.current.play?.().catch(() => {});
       }
-      const videoTrack = stream.getVideoTracks()[0];
-      const audioTrack = stream.getAudioTracks()[0];
       for (const [viewerId, pc] of [...pcsRef.current.entries()]) {
+        if (viewerId === cohostIdRef.current) continue;
         if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
           try { pc.close(); } catch { /* noop */ }
           pcsRef.current.delete(viewerId);
           try { await hostOfferRef.current?.(viewerId); } catch { /* viewer may have left */ }
-          continue;
-        }
-        for (const sender of pc.getSenders()) {
-          if (sender.track?.kind === "video") await sender.replaceTrack(videoTrack).catch(() => {});
-          else if (sender.track?.kind === "audio") await sender.replaceTrack(audioTrack).catch(() => {});
         }
       }
+      await syncOutbound();
       old?.getTracks().forEach((track) => track.stop());
       setStatus("live");
       setError(null);
@@ -4400,12 +4782,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
         localStreamRef.current = stream;
         setMediaEpoch((n) => n + 1);
         if (localVideoRef.current) { localVideoRef.current.srcObject = stream; localVideoRef.current.play?.().catch(() => {}); }
-        for (const pc of pcsRef.current.values()) {
-          for (const sender of pc.getSenders()) {
-            if (sender.track?.kind === "video") await sender.replaceTrack(stream.getVideoTracks()[0]).catch(() => {});
-            else if (sender.track?.kind === "audio") await sender.replaceTrack(stream.getAudioTracks()[0]).catch(() => {});
-          }
-        }
+        await syncOutbound();
         old?.getTracks().forEach((track) => track.stop());
       } catch {
         toast("Couldn’t restore the camera", { tone: "error" });
@@ -4452,11 +4829,6 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
         raf = requestAnimationFrame(draw);
       };
       draw();
-      const newTrack = composed.getVideoTracks()[0];
-      for (const pc of pcsRef.current.values()) {
-        const sender = pc.getSenders().find((item) => item.track?.kind === "video");
-        if (sender) await sender.replaceTrack(newTrack).catch(() => {});
-      }
       localStreamRef.current = composed;
       setMediaEpoch((n) => n + 1);
       if (localVideoRef.current) {
@@ -4465,6 +4837,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
       }
       dualRef.current = { primary, secondary, composed, raf, v1, v2 };
       setDual(true);
+      await syncOutbound();
     } catch {
       toast("This device can’t use both cameras at once", { tone: "error" });
     }
@@ -4473,11 +4846,13 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
   const flipLiveCamera = async () => {
     if (dualRef.current) stopDualCamera();
     const next = facing === "user" ? "environment" : "user";
-    if (roleRef.current !== "host" || !liveIdRef.current) { setFacing(next); return; }
+    const role = roleRef.current;
+    if ((role !== "host" && role !== "cohost") || !liveIdRef.current) { setFacing(next); return; }
     try {
       const videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
       const newTrack = videoStream.getVideoTracks()[0];
       const old = localStreamRef.current;
+      const oldTrack = old?.getVideoTracks?.()[0];
       const combined = new MediaStream([newTrack, ...(old?.getAudioTracks() ?? [])]);
       localStreamRef.current = combined;
       setMediaEpoch((n) => n + 1);
@@ -4485,8 +4860,12 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
         localVideoRef.current.srcObject = combined;
         localVideoRef.current.play?.().catch(() => {});
       }
-      for (const pc of pcsRef.current.values()) {
-        const sender = pc.getSenders().find((item) => item.track?.kind === "video");
+      if (role === "host") {
+        await syncOutbound();
+      } else {
+        const pc = cohostPcRef.current;
+        const sender = pc?.getSenders().find((item) => item.track === oldTrack)
+          ?? pc?.getSenders().find((item) => item.track?.kind === "video");
         if (sender) await sender.replaceTrack(newTrack).catch(() => {});
       }
       old?.getVideoTracks().forEach((track) => track.stop());
@@ -4568,6 +4947,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
   }, [initialTitle]);
 
   const joinLive = (r) => {
+    viewerWelcomeRef.current = false;
     setError(null);
     setStatus("connecting");
     setRoom(r);
@@ -4590,6 +4970,18 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRoom]);
 
+  // A deep link can beat the socket's first open. Keep asking until the room
+  // welcomes us or ends; a repeated join is a no-op server-side.
+  useEffect(() => {
+    if (mode !== "watch" || status !== "connecting") return undefined;
+    const timer = setInterval(() => {
+      if (roleRef.current === "viewer" && liveIdRef.current && !viewerWelcomeRef.current) {
+        dm.signal({ kind: "live-join", liveId: liveIdRef.current });
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [mode, status]);
+
   const sendChat = () => {
     const content = chatDraft.trim();
     if (!content || !liveIdRef.current) return;
@@ -4610,7 +5002,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
   };
 
   const back = () => {
-    if (mode === "host") endLive();
+    if (mode === "host" || mode === "cohost") endLive();
     else if (mode === "watch") leaveLive();
     else onClose();
   };
@@ -4726,6 +5118,36 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     </div>
   );
 
+  const cohostPickerSheet = cohostPickerOpen && mode === "host" ? (
+    <div className="absolute inset-0 z-[85] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setCohostPickerOpen(false)}>
+      <div className="rounded-t-3xl p-5 max-h-[70%] flex flex-col" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-1">
+          <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Invite a co-host</p>
+          <button onClick={() => setCohostPickerOpen(false)} aria-label="Close co-host picker" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+        </div>
+        <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>One co-host joins your camera and mic. Viewers see both of you in one stream.</p>
+        <div className="overflow-y-scroll flex-1 min-h-0" style={{ scrollbarWidth: "none" }}>
+          {cohostLoading ? (
+            <p className="font-body text-[12px] py-6 text-center" style={{ color: "var(--text-muted)" }}>loading…</p>
+          ) : cohostTargets.length === 0 ? (
+            <p className="font-body text-[12px] py-6 text-center" style={{ color: "var(--text-muted)" }}>Follow someone first, then invite them here.</p>
+          ) : cohostTargets.map((user) => (
+            <button key={user.id} onClick={() => inviteCohost(user)} aria-label={`Invite @${user.username} as co-host`} className="w-full flex items-center gap-3 px-1 py-2.5 press">
+              <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(user.id)[0]}, ${gradientFor(user.id)[1]})` }}>
+                {avatarSrc(user.avatarUrl) && <img src={avatarSrc(user.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+              </div>
+              <div className="min-w-0 flex-1 text-left">
+                <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{user.displayName || user.username}</p>
+                <p className="font-body text-[11px] truncate" style={{ color: "var(--text-muted)" }}>@{user.username}</p>
+              </div>
+              <span className="rounded-full px-3 py-1 font-display text-[11px] font-bold flex-shrink-0" style={{ background: "var(--glint-1)", color: "var(--void)" }}>Invite</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   const moderationSheet = moderating && mode === "host" ? (
     <div className="absolute inset-0 z-[80] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setModerating(null)}>
       <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
@@ -4754,8 +5176,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
     </div>
   ) : null;
 
-  if (mode === "host" || mode === "watch") {
+  if (mode === "host" || mode === "watch" || mode === "cohost") {
     const isHost = mode === "host";
+    const isCohost = mode === "cohost";
     return (
       <div className="absolute inset-0 z-[75] flex flex-col" style={{ background: "#050807" }}>
         {header}
@@ -4779,10 +5202,22 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
               </button>
             </div>
           )}
-          {isHost ? (
+          {isHost || isCohost ? (
             <video ref={localVideoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
           ) : (
             <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+          )}
+          {isHost && cohost && (
+            <div className="absolute top-3 right-3 w-24 rounded-xl overflow-hidden" style={{ aspectRatio: "3 / 4", border: "1px solid rgba(255,255,255,0.8)", background: "#050807" }}>
+              <video ref={cohostRemoteVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              <span className="absolute left-1 bottom-1 px-1.5 py-0.5 rounded-full font-body text-[9px] font-bold text-white" style={{ background: "rgba(5,8,7,0.7)" }}>@{cohost.username}</span>
+            </div>
+          )}
+          {isCohost && (
+            <div className="absolute top-3 right-3 w-24 rounded-xl overflow-hidden" style={{ aspectRatio: "3 / 4", border: "1px solid rgba(255,255,255,0.8)", background: "#050807" }}>
+              <video ref={hostRemoteVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+              <span className="absolute left-1 bottom-1 px-1.5 py-0.5 rounded-full font-body text-[9px] font-bold text-white" style={{ background: "rgba(5,8,7,0.7)" }}>@{room?.host?.username || "host"}</span>
+            </div>
           )}
           {(!isHost && status !== "live") && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center" style={{ background: "#050807" }}>
@@ -4815,6 +5250,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
             {chatBox}
             {isHost ? (
               <div className="flex items-center justify-center gap-2.5">
+                <button onClick={cohost ? removeCohost : openCohostPicker} aria-label={cohost ? "Remove co-host" : "Invite co-host"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: cohost ? "var(--accent-soft)" : "rgba(8,11,10,0.72)", border: cohost ? "1px solid var(--glint-1)" : "1px solid var(--hairline)", color: cohost ? "var(--glint-1)" : "var(--text-primary)" }}>
+                  <UserPlus size={18} />
+                </button>
                 <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
                   {muted ? <MicOff size={18} /> : <Mic size={18} />}
                 </button>
@@ -4829,6 +5267,19 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
                 </button>
                 <button onClick={endLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>End live</button>
               </div>
+            ) : isCohost ? (
+              <div className="flex items-center justify-center gap-2.5">
+                <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                  {muted ? <MicOff size={18} /> : <Mic size={18} />}
+                </button>
+                <button onClick={flipLiveCamera} aria-label="Flip camera" className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                  <SwitchCamera size={18} />
+                </button>
+                <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="w-11 h-11 rounded-full flex items-center justify-center press" style={{ background: "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>
+                  {cameraOn ? <Video size={18} /> : <VideoOff size={18} />}
+                </button>
+                <button onClick={leaveLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>Leave</button>
+              </div>
             ) : (
               <div className="flex items-center justify-center">
                 <button onClick={leaveLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "rgba(8,11,10,0.78)", border: "1px solid var(--hairline)", color: "var(--text-primary)" }}>Leave live</button>
@@ -4837,6 +5288,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, onScheduleLi
           </div>
         </div>
         {moderationSheet}
+        {cohostPickerSheet}
       </div>
     );
   }
@@ -16470,6 +16922,8 @@ export default function GlintPrototype() {
   const [liveRooms, setLiveRooms] = useState([]);
   const [liveInitialRoom, setLiveInitialRoom] = useState(null);
   const [liveAutoTitle, setLiveAutoTitle] = useState("");
+  const [cohostInvite, setCohostInvite] = useState(null);
+  const [liveCohostRequest, setLiveCohostRequest] = useState(null);
   const [createLivePreset, setCreateLivePreset] = useState(false);
   const [activePulse, setActivePulse] = useState(null);
   const [stampSubmitOpen, setStampSubmitOpen] = useState(false);
@@ -17007,6 +17461,31 @@ export default function GlintPrototype() {
       })
       .catch(() => toast("That feedprint link is invalid or was revoked", { tone: "error" }));
   }, [currentUser?.id]);
+
+  // Co-host invites arrive on the shared socket, so they surface even when the
+  // Live centre is closed. Accepting opens the hub straight into co-host mode.
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    const onInvite = (m) => {
+      if (!m?.liveId || !m?.host) return;
+      setCohostInvite(m);
+    };
+    dm.on("live-cohost-invite", onInvite);
+    return () => dm.off("live-cohost-invite", onInvite);
+  }, [currentUser?.id]);
+
+  const acceptCohostInvite = () => {
+    const invite = cohostInvite;
+    setCohostInvite(null);
+    if (!invite) return;
+    setLiveCohostRequest(invite);
+    setLiveOpen(true);
+  };
+
+  const declineCohostInvite = () => {
+    if (cohostInvite) dm.signal({ kind: "live-cohost-decline", liveId: cohostInvite.liveId });
+    setCohostInvite(null);
+  };
 
   // A scheduled-live event links to /app?live=username. If that host is live
   // right now, open the room; otherwise the event time is the answer.
@@ -17877,14 +18356,36 @@ export default function GlintPrototype() {
                       currentUser={currentUser}
                       initialRoom={liveInitialRoom}
                       initialTitle={liveAutoTitle}
+                      cohostRequest={liveCohostRequest}
                       onScheduleLive={() => { setLiveOpen(false); setCreateLivePreset(true); setCreateOpen(true); }}
                       onClose={() => {
                         setLiveOpen(false);
                         setLiveInitialRoom(null);
                         setLiveAutoTitle("");
+                        setLiveCohostRequest(null);
                         api.getLiveRooms().then((rows) => setLiveRooms(rows)).catch(() => {});
                       }}
                     />
+                  )}
+                  {cohostInvite && (
+                    <div className="fixed inset-0 z-[90] flex items-center justify-center px-6" style={{ background: "rgba(0,0,0,0.62)" }}>
+                      <div className="w-full max-w-sm rounded-3xl p-5" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className="w-11 h-11 rounded-full overflow-hidden flex-shrink-0" style={{ background: `linear-gradient(135deg, ${gradientFor(cohostInvite.host?.id || "cohost")[0]}, ${gradientFor(cohostInvite.host?.id || "cohost")[1]})` }}>
+                            {avatarSrc(cohostInvite.host?.avatarUrl) && <img src={avatarSrc(cohostInvite.host.avatarUrl)} alt="" className="w-full h-full object-cover" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-display text-[15px] font-bold truncate" style={{ color: "var(--text-primary)" }}>@{cohostInvite.host?.username || "someone"} invited you</p>
+                            <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>{cohostInvite.title || "a live"}</p>
+                          </div>
+                        </div>
+                        <p className="font-body text-[12px] mb-4" style={{ color: "var(--text-muted)" }}>Join as co-host? Your camera and mic go live next to theirs.</p>
+                        <div className="flex gap-2">
+                          <button onClick={declineCohostInvite} className="flex-1 rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Not now</button>
+                          <button onClick={acceptCohostInvite} className="flex-1 rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>Co-host</button>
+                        </div>
+                      </div>
+                    </div>
                   )}
                    {createOpen && (
                      <CreateEventSheet

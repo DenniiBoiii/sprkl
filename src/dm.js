@@ -12,6 +12,10 @@ const WS_BASE = activeServer().ws;
 let ws = null;
 let reconnectTimer = null;
 let reconnectDelay = 1500;
+// Signals (live/call offer, answer, ICE) sent before the socket opens used to
+// vanish. Queue them and flush on connect so a deep-linked live or a fast
+// accept still negotiates.
+let pendingSignals = [];
 
 const listeners = new Map();
 
@@ -44,6 +48,11 @@ function open() {
   ws.onopen = () => {
     reconnectDelay = 1500;
     emit("open", null);
+    const queued = pendingSignals;
+    pendingSignals = [];
+    for (const payload of queued) {
+      try { ws?.send(JSON.stringify(payload)); } catch { /* socket closed again */ }
+    }
   };
 
   ws.onmessage = (e) => {
@@ -131,6 +140,9 @@ export const dm = {
   signal(payload) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
+    } else {
+      pendingSignals.push(payload);
+      if (pendingSignals.length > 60) pendingSignals.shift();
     }
   },
 };

@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.23",
+    date: "2026-12-06",
+    title: "Co-host a live",
+    items: [
+      "Invite one person you follow to co-host. Their camera joins yours in a picture-in-picture frame and both microphones are mixed into the stream.",
+      "The co-host gets their own preview, mute, camera flip and camera on/off controls, and can chat like everyone else.",
+      "Co-host invites arrive on the shared socket, so the person sees them even when the Live centre is closed.",
+      "Hosts can remove the co-host at any time. Viewers stay connected and the stream returns to the host camera.",
+      "Live join and call signalling now queue until the socket opens, so deep links and fast accepts no longer drop the first offer.",
+    ],
+  },
+  {
     version: "1.2.22",
     date: "2026-12-06",
     title: "Drafts remember the whole edit",
