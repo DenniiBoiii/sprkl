@@ -3295,6 +3295,15 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [inboxMode, setInboxMode] = useState("chats");
   const [archivedView, setArchivedView] = useState(false);
   const [chatFilter, setChatFilter] = useState("all");
+  // Custom folders are device-local, like drafts: simple, fast and never a
+  // reason to block the inbox on a server round-trip.
+  const folderStorageKey = currentUser?.id ? `sprkl.dmFolders.${currentUser.id}` : null;
+  const [folders, setFolders] = useState([]);
+  const [folderMap, setFolderMap] = useState({});
+  const [activeFolder, setActiveFolder] = useState(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [moveFolderOpen, setMoveFolderOpen] = useState(false);
   const [calls, setCalls] = useState(null);
   const [callsError, setCallsError] = useState(null);
   const [requests, setRequests] = useState([]);
@@ -3306,8 +3315,30 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const archivedConversations = (conversations ?? []).filter((c) => c.archived);
   const activeConversations = (conversations ?? []).filter((c) => !c.archived);
   const baseConversations = archivedView ? archivedConversations : activeConversations;
-  const shownConversations = chatFilter === "unread" ? baseConversations.filter((c) => c.unread > 0) : baseConversations;
+  const folderConversations = activeFolder ? baseConversations.filter((c) => folderMap[c.partner.id] === activeFolder) : baseConversations;
+  const shownConversations = chatFilter === "unread" ? folderConversations.filter((c) => c.unread > 0) : folderConversations;
   const unreadConversationCount = activeConversations.filter((c) => c.unread > 0).length;
+
+  useEffect(() => {
+    if (!folderStorageKey) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(folderStorageKey) || "{}");
+      setFolders(Array.isArray(saved.folders) ? saved.folders.filter((f) => f?.id && f?.name).slice(0, 8) : []);
+      setFolderMap(saved.map && typeof saved.map === "object" ? saved.map : {});
+    } catch {
+      setFolders([]);
+      setFolderMap({});
+    }
+  }, [folderStorageKey]);
+
+  useEffect(() => {
+    if (!folderStorageKey) return;
+    try { localStorage.setItem(folderStorageKey, JSON.stringify({ folders, map: folderMap })); } catch { /* storage full or private mode */ }
+  }, [folderStorageKey, folders, folderMap]);
+
+  useEffect(() => {
+    if (activeFolder && !folders.some((f) => f.id === activeFolder)) setActiveFolder(null);
+  }, [activeFolder, folders]);
 
   const refreshConversations = useCallback(() => {
     Promise.allSettled([api.getConversations(), api.getGroups(), api.getMessageRequests()])
@@ -3703,6 +3734,50 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     }
   };
 
+  const createFolder = () => {
+    const name = newFolderName.trim().slice(0, 24);
+    if (!name || folders.length >= 8) return;
+    if (folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
+      toast("That folder already exists");
+      return;
+    }
+    const id = `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setFolders((list) => [...list, { id, name }]);
+    setNewFolderName("");
+    setNewFolderOpen(false);
+    setActiveFolder(id);
+    setArchivedView(false);
+    setChatFilter("all");
+    toast(`Folder “${name}” created`);
+  };
+
+  const moveThreadToFolder = (folderId) => {
+    const partnerId = thread?.partner?.id;
+    if (!partnerId) return;
+    setFolderMap((map) => {
+      const next = { ...map };
+      if (folderId) next[partnerId] = folderId;
+      else delete next[partnerId];
+      return next;
+    });
+    setMoveFolderOpen(false);
+    const folder = folders.find((f) => f.id === folderId);
+    toast(folder ? `Moved to ${folder.name}` : "Removed from folder");
+  };
+
+  const deleteActiveFolder = () => {
+    if (!activeFolder) return;
+    const folder = folders.find((f) => f.id === activeFolder);
+    setFolders((list) => list.filter((f) => f.id !== activeFolder));
+    setFolderMap((map) => {
+      const next = { ...map };
+      for (const key of Object.keys(next)) if (next[key] === activeFolder) delete next[key];
+      return next;
+    });
+    setActiveFolder(null);
+    toast(folder ? `Deleted ${folder.name}` : "Folder deleted");
+  };
+
   const archiveThread = async (archived) => {
     if (!thread?.partner?.id) return;
     setMuteOpen(false);
@@ -3856,7 +3931,28 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       ? timeline.filter((entry) => entry.kind === "message" && (entry.data.content ?? "").toLowerCase().includes(searchQuery))
       : timeline;
     const threadRoot = threadView ? (thread.messages.find((m) => m.id === (threadView.replyTo?.id ?? threadView.id)) ?? threadView) : null;
-    const threadReplies = threadRoot ? thread.messages.filter((m) => m.replyTo?.id === threadRoot.id) : [];
+    // Threads nest. Walk every reply-to edge from the root so a reply to a
+    // reply still appears here, with its depth used only for indentation.
+    const threadLines = [];
+    if (threadRoot) {
+      const byParent = new Map();
+      for (const message of thread.messages) {
+        const parentId = message.replyTo?.id;
+        if (!parentId) continue;
+        if (!byParent.has(parentId)) byParent.set(parentId, []);
+        byParent.get(parentId).push(message);
+      }
+      const seen = new Set([threadRoot.id]);
+      const walk = (id, depth) => {
+        for (const child of byParent.get(id) ?? []) {
+          if (seen.has(child.id)) continue;
+          seen.add(child.id);
+          threadLines.push({ message: child, depth });
+          walk(child.id, depth + 1);
+        }
+      };
+      walk(threadRoot.id, 1);
+    }
     const lastOutgoingId = [...thread.messages].reverse().find((m) => m.fromMe)?.id ?? null;
     const sentDivider = (at) => {
       const date = new Date(at);
@@ -4352,14 +4448,24 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <button onClick={() => setThreadView(null)} aria-label="Close thread" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
               <div className="overflow-y-scroll flex-1 min-h-0 space-y-2" style={{ scrollbarWidth: "none" }}>
-                {[threadRoot, ...threadReplies].map((m, index) => (
-                  <div key={m.id} className="rounded-xl px-3 py-2" style={{ background: index === 0 ? "var(--accent-faint)" : "var(--void)", border: "1px solid var(--hairline)" }}>
-                    <p className="font-body text-[10px] font-semibold" style={{ color: "var(--glint-1)" }}>@{m.fromMe ? currentUser.username : partner.username}{index === 0 ? " · root" : ""}</p>
+                {[{ message: threadRoot, depth: 0 }, ...threadLines].map(({ message: m, depth }, index) => (
+                  <div key={m.id} className="rounded-xl px-3 py-2" style={{ background: index === 0 ? "var(--accent-faint)" : "var(--void)", border: "1px solid var(--hairline)", marginLeft: Math.min(3, Math.max(0, depth - 1)) * 14 }}>
+                    <div className="flex items-center gap-2">
+                      <p className="font-body text-[10px] font-semibold flex-1 min-w-0 truncate" style={{ color: "var(--glint-1)" }}>
+                        @{m.fromMe ? currentUser.username : partner.username}
+                        {index === 0 ? " · root" : m.replyTo?.author ? ` · replying to @${m.replyTo.author}` : ""}
+                      </p>
+                      {index > 0 && (
+                        <button onClick={() => { setReplyTarget(m); setThreadView(null); }} aria-label={`Reply to @${m.fromMe ? currentUser.username : partner.username} in thread`} className="font-body text-[10px] font-semibold press flex-shrink-0" style={{ color: "var(--glint-1)" }}>
+                          Reply
+                        </button>
+                      )}
+                    </div>
                     <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-primary)" }}>{m.content || (m.mediaType === "FILE" ? "File" : m.mediaKey ? "Photo" : "Message")}</p>
                     <p className="font-body text-[10px] mt-1" style={{ color: "var(--text-muted)" }}>{timeAgo(m.createdAt)}</p>
                   </div>
                 ))}
-                {threadReplies.length === 0 && <p className="font-body text-[11px] py-4 text-center" style={{ color: "var(--text-muted)" }}>No replies in this thread yet.</p>}
+                {threadLines.length === 0 && <p className="font-body text-[11px] py-4 text-center" style={{ color: "var(--text-muted)" }}>No replies in this thread yet.</p>}
               </div>
             </div>
           </div>
@@ -4382,6 +4488,10 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>View profile</span>
                 <User size={15} style={{ color: "var(--text-muted)" }} />
               </button>
+              <button onClick={() => { setThreadMenuOpen(false); setMoveFolderOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Organise in folder</span>
+                <Archive size={15} style={{ color: "var(--text-muted)" }} />
+              </button>
               <button onClick={() => { setThreadMenuOpen(false); setMuteOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{threadMuted ? "Notification settings · muted" : "Notification settings"}</span>
                 {threadMuted ? <BellOff size={15} style={{ color: "var(--glint-1)" }} /> : <Bell size={15} style={{ color: "var(--text-muted)" }} />}
@@ -4394,6 +4504,54 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--danger)" }}>Block @{partner.username}</span>
                 <ShieldAlert size={15} style={{ color: "var(--danger)" }} />
               </button>
+            </div>
+          </div>
+        )}
+
+        {newFolderOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setNewFolderOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>New chat folder</p>
+                <button onClick={() => setNewFolderOpen(false)} aria-label="Close new folder" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Folders stay on this device. Up to 8 folders, 24 characters each.</p>
+              <div className="flex items-center gap-2">
+                <input
+                  autoFocus
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") createFolder(); }}
+                  maxLength={24}
+                  placeholder="e.g. Family"
+                  aria-label="Folder name"
+                  className="flex-1 min-w-0 rounded-full px-4 py-3 font-body text-[13px] outline-none"
+                  style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+                />
+                <button onClick={createFolder} disabled={!newFolderName.trim()} className="rounded-full px-4 py-3 font-display text-[12px] font-bold press" style={{ background: newFolderName.trim() ? "var(--gradient)" : "var(--surface-2)", color: newFolderName.trim() ? "var(--void)" : "var(--text-muted)" }}>Create</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {moveFolderOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMoveFolderOpen(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Organise chat</p>
+                <button onClick={() => setMoveFolderOpen(false)} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <button onClick={() => moveThreadToFolder(null)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>No folder</span>
+                {!folderMap[partner.id] && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+              </button>
+              {folders.map((folder) => (
+                <button key={folder.id} onClick={() => moveThreadToFolder(folder.id)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
+                  {folderMap[partner.id] === folder.id ? <Check size={15} style={{ color: "var(--glint-1)" }} /> : <Archive size={14} style={{ color: "var(--text-muted)" }} />}
+                </button>
+              ))}
+              <button onClick={() => { setMoveFolderOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} className="w-full py-2 font-body text-[12px] press" style={{ color: "var(--glint-1)" }}>+ New folder</button>
             </div>
           </div>
         )}
@@ -4607,9 +4765,30 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         {inboxMode === "chats" ? (
           <div className="flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
-              <button onClick={() => { setArchivedView(false); setChatFilter("all"); }} aria-pressed={!archivedView && chatFilter === "all"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && chatFilter === "all" ? "chip--solid" : ""}`}>All</button>
-              <button onClick={() => { setArchivedView(false); setChatFilter("unread"); }} aria-pressed={!archivedView && chatFilter === "unread"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && chatFilter === "unread" ? "chip--solid" : ""}`}>Unread{unreadConversationCount ? ` ${unreadConversationCount}` : ""}</button>
-              <button onClick={() => { setArchivedView(true); setChatFilter("all"); }} aria-pressed={archivedView} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${archivedView ? "chip--solid" : ""}`}>Archived{archivedConversations.length ? ` ${archivedConversations.length}` : ""}</button>
+              <button onClick={() => { setArchivedView(false); setChatFilter("all"); setActiveFolder(null); }} aria-pressed={!archivedView && !activeFolder && chatFilter === "all"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && !activeFolder && chatFilter === "all" ? "chip--solid" : ""}`}>All</button>
+              <button onClick={() => { setArchivedView(false); setChatFilter("unread"); setActiveFolder(null); }} aria-pressed={!archivedView && !activeFolder && chatFilter === "unread"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && !activeFolder && chatFilter === "unread" ? "chip--solid" : ""}`}>Unread{unreadConversationCount ? ` ${unreadConversationCount}` : ""}</button>
+              <button onClick={() => { setArchivedView(true); setChatFilter("all"); setActiveFolder(null); }} aria-pressed={archivedView} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${archivedView ? "chip--solid" : ""}`}>Archived{archivedConversations.length ? ` ${archivedConversations.length}` : ""}</button>
+            </div>
+            <div className="flex items-center gap-1.5 px-3 pb-2 overflow-x-auto no-scrollbar" aria-label="Chat folders">
+              {folders.map((folder) => (
+                <button
+                  key={folder.id}
+                  onClick={() => { setActiveFolder(folder.id); setArchivedView(false); setChatFilter("all"); }}
+                  aria-pressed={activeFolder === folder.id}
+                  className={`chip !py-1 !text-[11px] flex-shrink-0 ${activeFolder === folder.id ? "chip--solid" : ""}`}
+                >
+                  <Archive size={11} /> {folder.name}
+                  <span className="font-body text-[10px] opacity-70">{baseConversations.filter((c) => folderMap[c.partner.id] === folder.id).length}</span>
+                </button>
+              ))}
+              {activeFolder && (
+                <button onClick={deleteActiveFolder} aria-label="Delete this folder" className="chip !py-1 !text-[11px] flex-shrink-0" style={{ color: "var(--danger)" }}>
+                  <Trash2 size={11} /> Delete
+                </button>
+              )}
+              <button onClick={() => { setNewFolderName(""); setNewFolderOpen(true); }} aria-label="New chat folder" className="chip !py-1 !text-[11px] flex-shrink-0">
+                <Plus size={11} /> Folder
+              </button>
             </div>
             {archivedView && (
               <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: "var(--hairline)" }}>
@@ -4630,7 +4809,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               <div className="flex flex-col items-center justify-center py-16 px-8">
                 {archivedView ? <Archive size={28} color="var(--text-muted)" /> : <Send size={28} color="var(--text-muted)" />}
                 <p className="font-body text-xs mt-3 text-center leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                  {archivedView ? "No archived chats." : chatFilter === "unread" ? "You’re all caught up." : "No private messages yet. Tap + to start one. Group chats live in their own tab."}
+                  {archivedView ? "No archived chats." : activeFolder ? "No chats in this folder yet. Open a chat’s options to move it here." : chatFilter === "unread" ? "You’re all caught up." : "No private messages yet. Tap + to start one. Group chats live in their own tab."}
                 </p>
               </div>
             ) : (
@@ -4804,6 +4983,31 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           )
         )}
       </div>
+      {newFolderOpen && (
+        <div className="absolute inset-0 z-50 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setNewFolderOpen(false)}>
+          <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-2">
+              <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>New chat folder</p>
+              <button onClick={() => setNewFolderOpen(false)} aria-label="Close new folder" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+            </div>
+            <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Folders stay on this device. Up to 8 folders, 24 characters each.</p>
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") createFolder(); }}
+                maxLength={24}
+                placeholder="e.g. Family"
+                aria-label="Folder name"
+                className="flex-1 min-w-0 rounded-full px-4 py-3 font-body text-[13px] outline-none"
+                style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+              />
+              <button onClick={createFolder} disabled={!newFolderName.trim()} className="rounded-full px-4 py-3 font-display text-[12px] font-bold press" style={{ background: newFolderName.trim() ? "var(--gradient)" : "var(--surface-2)", color: newFolderName.trim() ? "var(--void)" : "var(--text-muted)" }}>Create</button>
+            </div>
+          </div>
+        </div>
+      )}
       {requestConfirm && (
         <div className="absolute inset-0 z-50 flex items-end" style={{ background: "rgba(0,0,0,0.62)" }} onClick={() => setRequestConfirm(null)}>
           <div className="w-full rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
@@ -5532,7 +5736,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
 // For production-grade NAT traversal a TURN server is still needed.
 const MAX_LIVE_GUESTS = 3;
 
-function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoiceOnly, cohostRequest, onScheduleLive, onSaveReplay }) {
+function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoiceOnly, cohostRequest, onScheduleLive, onSaveReplay, onPostReplay }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -5574,6 +5778,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   const [slowWait, setSlowWait] = useState(0);
   const [pinnedMessage, setPinnedMessage] = useState(null);
   const [recap, setRecap] = useState(null);
+  const [replayReady, setReplayReady] = useState(null);
   const [cameraOn, setCameraOn] = useState(true);
   const [facing, setFacing] = useState("user");
   const [dual, setDual] = useState(false);
@@ -5899,6 +6104,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
         const file = new File([blob], `live-replay-${Date.now()}.webm`, { type: blob.type });
         const duration = Math.max(1, Math.round((Date.now() - replayStartedAtRef.current) / 1000));
         onSaveReplayRef.current?.(file, duration, title);
+        setReplayReady({ file, duration, title });
       };
       recorder.start(1000);
       replayRecorderRef.current = recorder;
@@ -6332,6 +6538,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     setMode(next);
     setStatus("idle");
     setRecap(null);
+    setReplayReady(null);
     setLiveToolsOpen(false);
     setCoverKey(null);
     setRoom(null);
@@ -6401,6 +6608,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       setGuestStreams({});
       setInvitedIds(new Set());
       setRecap(null);
+      setReplayReady(null);
       setSlowSeconds(0);
       setSlowWait(0);
       setPinnedMessage(null);
@@ -7223,7 +7431,16 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
                   ))}
                 </div>
               )}
-              <div className="flex gap-2 mt-1">
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                {replayReady && (
+                  <button
+                    onClick={() => onPostReplay?.(replayReady.file, replayReady.duration, replayReady.title)}
+                    className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold press"
+                    style={{ background: "var(--gradient)", color: "var(--void)" }}
+                  >
+                    Post replay
+                  </button>
+                )}
                 <button onClick={() => resetTo("list")} className="rounded-full px-5 py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Live centre</button>
                 <button
                   onClick={() => { const nextTitle = room?.title; const nextVoice = Boolean(room?.voiceOnly); setRecap(null); startLive(nextTitle, { voiceOnly: nextVoice }); }}
@@ -21022,6 +21239,24 @@ export default function GlintPrototype() {
     }
   };
 
+  // Publish the local live recording through the normal composer, so it gets
+  // the same upload, transcode, moderation and caption flow as any post.
+  const handlePostLiveReplay = (file, duration, title) => {
+    setLiveOpen(false);
+    setLiveInitialRoom(null);
+    setLiveAutoTitle(null);
+    setLiveAutoVoice(false);
+    setLiveCohostRequest(null);
+    setCapturedClips([{ file, duration, poster: null }]);
+    setDraftId(null);
+    setDraftCaption(title ? `Live replay · ${title}` : "Live replay");
+    setDraftAudio("");
+    setDraftProject(null);
+    setCaptureMode("pulse");
+    setPanelOpen(null);
+    setComposerMode("pulse");
+  };
+
   const handleDraftSaved = async (deck) => {
     try {
       const clips = deck.map((clip) => ({ file: clip.file, duration: clip.duration ?? 0, poster: clip.poster ?? null }));
@@ -21803,6 +22038,7 @@ export default function GlintPrototype() {
                       initialVoiceOnly={liveAutoVoice}
                       cohostRequest={liveCohostRequest}
                       onSaveReplay={handleLiveReplay}
+                      onPostReplay={handlePostLiveReplay}
                       onScheduleLive={() => { setLiveOpen(false); setCreateLivePreset(true); setCreateOpen(true); }}
                       onClose={() => {
                         setLiveOpen(false);

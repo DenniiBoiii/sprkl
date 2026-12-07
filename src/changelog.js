@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.53",
+    date: "2026-12-08",
+    title: "Replays, nested threads and folders",
+    items: [
+      "When a live ends, Post replay publishes the recording through the normal composer — same upload, transcode, captions and moderation as any post. It is still saved to drafts too.",
+      "Thread view now follows replies to replies. Nested replies are indented and labelled with who they answer, and Reply inside the thread jumps back to the composer with the quote attached.",
+      "Custom chat folders: create up to 8 and move a chat from Chat options → Organise in folder. Folders and assignments stay on this device, like drafts.",
+    ],
+  },
+  {
     version: "1.2.52",
     date: "2026-12-08",
     title: "Editor depth",

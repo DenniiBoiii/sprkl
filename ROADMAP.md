@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-07. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-08. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Now / next
@@ -28,7 +28,8 @@ context; the wiki explains how to use them.*
   small-cohort suppression on demographics.
 
 ### Live streaming
-**Status: live replays to drafts shipped in v1.2.46 (host WebRTC star).**
+**Status: live replays save to drafts (v1.2.46) and can be published from the
+recap (v1.2.53). Host WebRTC star.**
 
 Shipped: a Live hub, host camera/mic broadcast to followers, receive-only
 viewers, real-time chat, viewer counts, persisted live history, host
@@ -65,7 +66,7 @@ Shipped in v1.2.46:
 
 Next for live:
 
-- Public live replays/clips and a clip button.
+- A public replay library and a one-tap clip button during a live.
 - Slow-mode countdown in chat and more live moderation tools.
 - A larger room needs an SFU and recording; TURN config is already wired.
 
@@ -85,8 +86,9 @@ This is a separate service, not a new button on the composer. It needs its own
 capacity plan before it ships.
 
 ### Messaging and calls parity
-**Status: thread view and folder tabs shipped in v1.2.46. Remaining: call
-transfer, captions, beauty filters, voicemail.**
+**Status: nested threads, custom device folders, warm call transfer, video
+voicemail and an encrypted-media badge shipped through v1.2.53. Remaining:
+captions and beauty filters.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -224,17 +226,47 @@ Shipped in v1.2.46:
   replies.
 - Live recordings save to drafts when the live ends.
 
+Shipped in v1.2.47–v1.2.50:
+
+- Editor split uses the exact preview frame under the playhead.
+- Feed rail and caption sit tight above the bottom nav.
+- Message header decluttered into Search, calls and one options menu.
+- Only the latest outgoing message says Seen; older messages show their time.
+- “Sent on DD/MM/YY at 5:50 PM” dividers separate later messages.
+- Chat options includes View profile and Block.
+
+Shipped in v1.2.51:
+
+- Warm call transfer from Call effects: add the new person, leave once they
+  connect, and host passes automatically so the other two stay in the call.
+- Video voicemail from an incoming call: record up to 15 seconds and send it
+  as a video message.
+- iOS keyboard accessory bar removed; tap outside a field to dismiss.
+- Duplicate or reconnected call offers no longer reject a live call as busy.
+
+Shipped in v1.2.52:
+
+- Calls show an Encrypted badge while media is connected (WebRTC DTLS-SRTP).
+
+Shipped in v1.2.53:
+
+- Live recap has Post replay, which publishes the local recording through the
+  normal composer. It is still saved to drafts as well.
+- Thread view follows replies to replies, indents them, labels who each reply
+  answers, and can reply again from inside the sheet.
+- Up to 8 custom chat folders, device-local, with Organise in folder in chat
+  options.
+
 Next, in rough priority order:
 
 - **Call controls:** beauty and filters.
 - **Group calls:** more host controls and a larger participant cap.
 - **Reliability:** automatic reconnect with an ice-restart and a clear
   "reconnecting" state.
-- **Call handling:** transfer and video voicemail.
 - **Accessibility and safety:** live captions/transcription, sign-language
-  friendly layout, block/report inside a call, and an end-to-end encryption
-  indicator.
-- **Message polish:** full nested threads and custom folders.
+  friendly layout, and block/report inside a call.
+- **Message polish:** sync custom folders across devices, and let groups use
+  the same folders.
 - **Presence and inbox:** a unified unread badge across DMs and requests.
 
 ### Group call follow-ups
@@ -273,16 +305,18 @@ Next editor improvements, learned from TikTok's NLE/CutSame editor and
 Instagram's JumpCut/IGLU editor:
 
 - A save-draft action from every editor step and select-all/delete-selected.
-- Timeline: ripple delete, split at playhead, multi-track layers, keyframes,
-  transitions, audio waveform, beat markers.
+- Timeline: keyframes and transitions are still open. Ripple delete, split at
+  the playhead, multi-track layers, audio waveforms and a beat grid shipped
+  through v1.2.52.
 - Colour: LUT/filter packs, tint/vignette/grain, HSL/curves, auto-enhance,
   low-light. Brightness/contrast/saturation/warmth and Sunset/Forest/Cyber/
   Film shipped in v1.2.36/v1.2.42.
 - Effects: greenscreen/cutout, background blur, stabilisation, beauty/retouch,
   motion text, stickers/GIFs.
-- Audio: beat sync, auto-cut to beat, voice effects, voice translation/dubbing,
-  ducking, waveform.
-- Templates: CapCut-style templates, JumpCut-style smart edit, long-clip
+- Audio: beat sync, auto-cut to beat, voice effects, voice translation/dubbing
+  and ducking. Waveforms and a manual beat grid shipped in v1.2.52.
+- Templates: Clean, Bold, Film, Neon and Soft shipped in v1.2.52. Still open:
+  CapCut-style shareable templates, JumpCut-style smart edit, and long-clip
   highlight detection.
 - Captions: auto captions, translation, styled captions, text-to-speech.
 - Publish: edit posted video, publish preview, cloud drafts.
