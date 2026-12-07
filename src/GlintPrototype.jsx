@@ -5441,6 +5441,11 @@ function GroupCallSheet({ session, currentUser, onClose }) {
             {groupQuality}
           </span>
         )}
+        {status === "active" && (
+          <span aria-label="Group call media is encrypted between participants" className="flex items-center gap-1 font-body text-[10px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface-3)", color: "var(--glint-1)" }}>
+            <Lock size={10} /> Encrypted
+          </span>
+        )}
         <span className="font-body text-[11px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
           {type === "video" ? "Video" : "Voice"}
         </span>
@@ -8435,6 +8440,13 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full" style={{ background: "rgba(5,8,7,0.82)", border: "1px solid var(--danger)" }} aria-label="The other person is recording this call">
             <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
             <span className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>Call is being recorded</span>
+          </div>
+        )}
+
+        {!minimized && status === "active" && (
+          <div aria-label="Call media is encrypted between the two participants" className="absolute bottom-28 left-3 z-10 flex items-center gap-1 px-2 py-1 rounded-full" style={{ background: "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)" }}>
+            <Lock size={10} style={{ color: "var(--glint-1)" }} />
+            <span className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>Encrypted</span>
           </div>
         )}
 
@@ -14129,6 +14141,16 @@ const LENSES = [
   { id: "film", label: "Film", css: "sepia(0.15) contrast(1.08) saturate(0.9)" },
 ];
 
+// One-tap starting points. A template is just a look + a title layer; every
+// value can still be changed afterwards, and the text is a normal layer.
+const EDITOR_TEMPLATES = [
+  { id: "clean", label: "Clean", lens: "none", adjust: { brightness: 4, contrast: 0, saturation: 0, warmth: 0 }, title: "YOUR TITLE", color: "#FFFFFF", font: "display", size: 96, y: 0.2 },
+  { id: "bold", label: "Bold", lens: "vivid", adjust: { brightness: 2, contrast: 14, saturation: 8, warmth: 0 }, title: "WATCH THIS", color: "#C2F277", font: "display", size: 128, y: 0.24 },
+  { id: "film", label: "Film", lens: "film", adjust: { brightness: -2, contrast: 10, saturation: -8, warmth: 6 }, title: "a short film", color: "#FFFFFF", font: "serif", size: 92, y: 0.2 },
+  { id: "neon", label: "Neon", lens: "cyber", adjust: { brightness: 4, contrast: 8, saturation: 18, warmth: 0 }, title: "after dark", color: "#C2F277", font: "mono", size: 100, y: 0.24 },
+  { id: "soft", label: "Soft", lens: "fade", adjust: { brightness: 8, contrast: -6, saturation: -4, warmth: 4 }, title: "slow down", color: "#FFFFFF", font: "body", size: 88, y: 0.2 },
+];
+
 const SPEED_CHOICES = [0.5, 1, 1.5, 2];
 const STICKER_CHOICES = ["✨", "🔥", "💚", "😎", "🎉", "🫶", "⭐", "🌙", "🍀", "👀"];
 const TEXT_COLORS = ["#FFFFFF", "#C2F277", "#3FAE88", "#FFC24B", "#FF6B61"];
@@ -14374,6 +14396,10 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   const [textFont, setTextFont] = useState("display");
   // Real audio: uploaded music + recorded voiceover, mixed into the stitch.
   const [audioTracks, setAudioTracks] = useState([]);
+  const [waveforms, setWaveforms] = useState({});
+  const waveformTriedRef = useRef(new Set());
+  const [beatsOn, setBeatsOn] = useState(false);
+  const [bpm, setBpm] = useState(120);
   const [voiceState, setVoiceState] = useState("idle");
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const audioFileRef = useRef(null);
@@ -14382,6 +14408,43 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   const voiceStreamRef = useRef(null);
   const voiceTimerRef = useRef(null);
   const voiceStartRef = useRef(0);
+  // Decode each added music/voiceover once and cache a small peak array for
+  // the timeline. The waveform is visual only; the server still mixes the
+  // original file, so nothing here changes the output audio.
+  useEffect(() => {
+    let cancelled = false;
+    for (const track of audioTracks) {
+      if (waveforms[track.id] || waveformTriedRef.current.has(track.id) || !track.file) continue;
+      waveformTriedRef.current.add(track.id);
+      (async () => {
+        try {
+          const bytes = await track.file.arrayBuffer();
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          const ctx = new Ctx();
+          const buffer = await ctx.decodeAudioData(bytes);
+          const data = buffer.getChannelData(0);
+          const buckets = 72;
+          const step = Math.max(1, Math.floor(data.length / buckets));
+          const peaks = [];
+          for (let b = 0; b < buckets; b += 1) {
+            const from = b * step;
+            const to = Math.min(data.length, from + step);
+            const stride = Math.max(1, Math.floor(step / 48));
+            let peak = 0;
+            for (let i = from; i < to; i += stride) peak = Math.max(peak, Math.abs(data[i]));
+            peaks.push(peak);
+          }
+          ctx.close?.();
+          if (!cancelled) setWaveforms((map) => ({ ...map, [track.id]: peaks }));
+        } catch {
+          /* a codec the browser cannot decode still bakes on the server */
+        }
+      })();
+    }
+    return () => { cancelled = true; };
+  }, [audioTracks, waveforms]);
+
   const [caption, setCaption] = useState(initialCaption ?? "");
   const [audioLabel, setAudioLabel] = useState(initialAudioLabel ?? "");
   const [soundOpen, setSoundOpen] = useState(false);
@@ -14527,14 +14590,46 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   };
 
   const removeClip = (id) => {
-    const target = deck.find((c) => c.id === id);
+    const index = deck.findIndex((c) => c.id === id);
+    if (index < 0) return;
+    const target = deck[index];
+    // Ripple delete: everything after the removed slot moves left by exactly
+    // the clip's output length, including layer windows and music cues.
+    let timelineStart = 0;
+    for (let i = 0; i < index; i += 1) {
+      const clip = deck[i];
+      timelineStart += Math.max(0.1, ((clip.end ?? clip.duration ?? 0) - (clip.start ?? 0)) / (clip.speed ?? 1));
+    }
+    const removedLength = Math.max(0.1, ((target.end ?? target.duration ?? 0) - (target.start ?? 0)) / (target.speed ?? 1));
+    const shift = (start) => Math.max(0, start - removedLength);
+    setLayers((list) => list.map((layer) => (
+      layer.start >= timelineStart + removedLength - 0.01
+        ? { ...layer, start: shift(layer.start), end: shift(layer.end) }
+        : layer
+    )));
+    setAudioTracks((list) => list.map((track) => (
+      track.timelineStart >= timelineStart + removedLength - 0.01
+        ? { ...track, timelineStart: shift(track.timelineStart) }
+        : track
+    )));
     const next = deck.filter((c) => c.id !== id);
-    setDeck(next);
-    if (target) URL.revokeObjectURL(target.url);
+    commitDeck(next);
+    if (!next.some((c) => c.url === target.url)) URL.revokeObjectURL(target.url);
     if (id === selectedId) {
-      if (next.length) selectClip(next[0]);
+      if (next.length) selectClip(next[Math.min(index, next.length - 1)]);
       else { setSelectedId(null); setFile(null); setPreviewUrl(null); setSourceSeconds(null); setWindowStart(0); setWindowEnd(null); }
     }
+  };
+
+  const duplicateClip = (id) => {
+    const index = deck.findIndex((c) => c.id === id);
+    if (index < 0) return;
+    const source = deck[index];
+    const copy = { ...source, id: `${Date.now()}-dup-${Math.random()}` };
+    const next = [...deck.slice(0, index + 1), copy, ...deck.slice(index + 1)];
+    commitDeck(next);
+    selectClip(copy);
+    toast("Clip duplicated");
   };
 
   const moveClip = (id, targetId) => {
@@ -14719,6 +14814,27 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     }]);
     setSelectedLayerId(id);
     setTextValue("");
+  };
+
+  const applyTemplate = (template) => {
+    setLens(template.lens);
+    setAdjust({ ...template.adjust });
+    setFlip(false);
+    setTextColor(template.color);
+    setTextFont(template.font);
+    const span = Math.max(0.5, projectSeconds || 3);
+    const id = `${Date.now()}-template-${Math.random()}`;
+    setLayers((list) => [
+      ...list.filter((layer) => !layer.fromTemplate),
+      {
+        id, type: "text", value: template.title, x: 0.5, y: template.y,
+        size: template.size, color: template.color, font: template.font,
+        start: 0, end: span, fromTemplate: template.id,
+      },
+    ].slice(-10));
+    setSelectedLayerId(id);
+    setEditorTool("text");
+    toast(`${template.label} template applied — edit the title`);
   };
 
   const updateLayer = (id, patch) => setLayers((list) => list.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -15438,12 +15554,46 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                       }}
                       aria-label={`Edit audio ${a.name}`}
                     >
-                      <Music2 size={11} style={{ color: "#3FAE88" }} />
-                      <span className="truncate font-body text-[12px]" style={{ color: "#DCE6DF" }}>{a.name}</span>
+                      {waveforms[a.id] && (
+                        <span className="absolute inset-x-0 bottom-0 top-0 flex items-center gap-[1px] px-0.5 pointer-events-none" aria-hidden="true">
+                          {waveforms[a.id].map((peak, i) => (
+                            <span
+                              key={i}
+                              className="flex-1 rounded-full"
+                              style={{ height: `${Math.max(8, Math.min(100, peak * 130))}%`, background: "rgba(155,240,201,0.55)" }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                      <Music2 size={11} style={{ color: "#B9F5D2", position: "relative" }} />
+                      <span className="truncate font-body text-[12px]" style={{ color: "#ECFFF4", position: "relative", textShadow: "0 1px 2px rgba(0,0,0,0.45)" }}>{a.name}</span>
                     </button>
                   ))}
                 </div>
 
+                {beatsOn && totalTimeline > 0 && (
+                  <>
+                    {Array.from({ length: Math.floor((totalTimeline + 0.001) * bpm / 60) + 1 }).map((_, i) => {
+                      const at = (i * 60) / bpm;
+                      if (at > totalTimeline) return null;
+                      const downbeat = i % 4 === 0;
+                      return (
+                        <div
+                          key={`beat-${i}`}
+                          className="absolute pointer-events-none"
+                          style={{
+                            left: at * pxPerSecond,
+                            top: 58,
+                            height: 46,
+                            width: downbeat ? 2 : 1,
+                            background: downbeat ? "rgba(194,242,119,0.75)" : "rgba(194,242,119,0.3)",
+                            zIndex: 12,
+                          }}
+                        />
+                      );
+                    })}
+                  </>
+                )}
                 {snapLine !== null && (
                   <div className="absolute top-0 bottom-0 pointer-events-none" style={{ left: snapLine * pxPerSecond, width: 1, background: "var(--glint-1)", zIndex: 25 }} />
                 )}
@@ -15493,10 +15643,12 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                 { key: "done", Icon: Check, label: "Done", aria: "Confirm clip", color: "var(--glint-1)", clip: true, action: () => setSelectedId(null) },
                 { key: "split", Icon: Scissors, label: "Split", aria: "Split at playhead", color: "var(--glint-1)", clip: true, action: splitAtPlayhead },
                 { key: "replace", Icon: Repeat2, label: "Replace", aria: "Replace clip", color: "var(--text-muted)", clip: true, action: () => { setReplaceId(selectedId); inputRef.current?.click(); } },
-                { key: "delete", Icon: Trash2, label: "Delete", aria: "Delete clip", color: "var(--danger)", clip: true, action: () => removeClip(selectedId) },
+                { key: "duplicate", Icon: Copy, label: "Duplicate", aria: "Duplicate clip", color: "var(--text-muted)", clip: true, action: () => duplicateClip(selectedId) },
+                { key: "delete", Icon: Trash2, label: "Delete", aria: "Ripple delete clip", color: "var(--danger)", clip: true, action: () => removeClip(selectedId) },
                 { key: "speed", Icon: AudioLines, label: "Speed", aria: "Speed", color: "var(--text-muted)", clip: true, tool: true, action: () => setEditorTool("speed") },
                 { key: "crop", Icon: Crop, label: "Crop", aria: "Crop", color: "var(--text-muted)", clip: true, action: () => setGuides((g) => !g) },
                 { key: "looks", Icon: Sparkles, label: "Looks", aria: "Looks", color: "var(--text-muted)", tool: true, action: () => setEditorTool("looks") },
+                { key: "template", Icon: LayoutGrid, label: "Templates", aria: "Templates", color: "var(--text-muted)", tool: true, action: () => setEditorTool("template") },
                 { key: "text", Icon: Type, label: "Text", aria: "Text", color: "var(--text-muted)", tool: true, action: () => setEditorTool("text") },
                 { key: "sticker", Icon: Smile, label: "Stickers", aria: "Stickers", color: "var(--text-muted)", tool: true, action: () => setEditorTool("sticker") },
                 { key: "audio", Icon: Music2, label: "Audio", aria: "Audio", color: "var(--text-muted)", tool: true, action: () => setEditorTool("audio") },
@@ -15586,6 +15738,32 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                   ))}
                 </div>
               </>
+            )}
+
+            {editorTool === "template" && (
+              <div className="pt-1">
+                <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>A look and a title in one tap. Applying another template replaces the previous template title, not your own layers.</p>
+                <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                  {EDITOR_TEMPLATES.map((template) => {
+                    const css = LENSES.find((l) => l.id === template.lens)?.css ?? "none";
+                    return (
+                      <button
+                        key={template.id}
+                        onClick={() => applyTemplate(template)}
+                        disabled={busy}
+                        aria-label={`${template.label} template`}
+                        className="press flex flex-col items-center gap-1.5 flex-shrink-0"
+                        style={{ width: 66, opacity: busy ? 0.5 : 1 }}
+                      >
+                        <span className="w-14 h-14 rounded-xl block relative overflow-hidden" style={{ background: "linear-gradient(150deg,#9fd8b4 0%,#4a8f7c 45%,#e8b96a 100%)", filter: css, boxShadow: "0 0 0 1px var(--hairline-strong)" }}>
+                          <span className="absolute left-1 right-1 bottom-2 font-display text-[8px] leading-tight text-center" style={{ color: template.color }}>{template.title}</span>
+                        </span>
+                        <span className="font-body text-[12px]" style={{ color: "var(--text-primary)" }}>{template.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {editorTool === "speed" && (
@@ -15734,6 +15912,21 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                     <span className="w-2 h-2 rounded-full" style={{ background: voiceState === "recording" ? "var(--danger)" : "var(--glint-1)" }} />
                     {voiceState === "recording" ? `Stop · ${voiceSeconds.toFixed(1)}s` : "Voiceover"}
                   </button>
+                </div>
+                <div className="flex items-center gap-2 py-2">
+                  <button
+                    onClick={() => setBeatsOn((on) => !on)}
+                    aria-pressed={beatsOn}
+                    aria-label="Toggle beat grid"
+                    className={`chip !text-[12px] ${beatsOn ? "chip--solid" : ""}`}
+                  >
+                    <BarChart3 size={13} /> Beat grid
+                  </button>
+                  <div className="flex items-center gap-1 ml-auto">
+                    <button onClick={() => setBpm((v) => Math.max(60, v - 1))} disabled={!beatsOn} aria-label="Lower BPM" className="w-7 h-7 rounded-full font-display text-[13px] font-bold press" style={{ background: "var(--surface)", color: "var(--text-primary)", opacity: beatsOn ? 1 : 0.4 }}>−</button>
+                    <span className="font-body text-[12px] tabular-nums w-14 text-center" style={{ color: beatsOn ? "var(--glint-1)" : "var(--text-muted)" }}>{bpm} BPM</span>
+                    <button onClick={() => setBpm((v) => Math.min(200, v + 1))} disabled={!beatsOn} aria-label="Raise BPM" className="w-7 h-7 rounded-full font-display text-[13px] font-bold press" style={{ background: "var(--surface)", color: "var(--text-primary)", opacity: beatsOn ? 1 : 0.4 }}>+</button>
+                  </div>
                 </div>
                 {audioTracks.map((track) => (
                   <div key={track.id} className="py-2 border-t" style={{ borderColor: "var(--hairline)" }}>

@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.52",
+    date: "2026-12-08",
+    title: "Editor depth",
+    items: [
+      "Ripple delete now closes the gap across video, text layers and music cues in one tap.",
+      "Duplicate any clip without re-picking the file.",
+      "Music and voiceover tracks draw their real waveform, so cuts land on the sound you can see.",
+      "Optional beat grid with an adjustable BPM (60–200), with every fourth beat emphasised.",
+      "Five one-tap templates — Clean, Bold, Film, Neon and Soft — apply a look and an editable title.",
+      "Calls show an Encrypted badge while media is connected between participants (WebRTC DTLS-SRTP).",
+    ],
+  },
+  {
     version: "1.2.51",
     date: "2026-12-07",
     title: "Just the keyboard, and call transfer",
