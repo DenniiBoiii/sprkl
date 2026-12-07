@@ -1392,7 +1392,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       )}
 
       {/* right action rail */}
-      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 79px)" }}>
+      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 104px)" }}>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
           aria-label={`View ${item.user}'s profile`}
@@ -1457,7 +1457,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       </div>
 
       {/* caption block */}
-      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 79px)" }}>
+      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 104px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
@@ -5804,15 +5804,23 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   const pinnedGuestRef = useRef(null);
   const liveStartedAtRef = useRef(0);
   const replayRecorderRef = useRef(null);
+  const clipRecorderRef = useRef(null);
+  const clipTimerRef = useRef(null);
+  const clipStopTimerRef = useRef(null);
+  const clipChunksRef = useRef([]);
+  const [clipRecording, setClipRecording] = useState(false);
+  const [clipSeconds, setClipSeconds] = useState(0);
   const replayChunksRef = useRef([]);
   const replayStartedAtRef = useRef(0);
   const replaySavedRef = useRef(false);
+  const roomRef = useRef(null);
   const onSaveReplayRef = useRef(onSaveReplay);
   const hostRemoteVideoRef = useRef(null);
   const cohostRequestHandledRef = useRef(false);
   const viewerWelcomeRef = useRef(false);
 
   useEffect(() => { onSaveReplayRef.current = onSaveReplay; }, [onSaveReplay]);
+  useEffect(() => { roomRef.current = room; }, [room]);
   useEffect(() => { layoutRef.current = liveLayout; }, [liveLayout]);
   useEffect(() => { pinnedGuestRef.current = pinnedGuestId; }, [pinnedGuestId]);
   useEffect(() => {
@@ -6085,6 +6093,48 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* noop */ }
   };
 
+  const stopClip = () => {
+    const recorder = clipRecorderRef.current;
+    if (!recorder) return;
+    clipRecorderRef.current = null;
+    if (clipTimerRef.current) { clearInterval(clipTimerRef.current); clipTimerRef.current = null; }
+    if (clipStopTimerRef.current) { clearTimeout(clipStopTimerRef.current); clipStopTimerRef.current = null; }
+    try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* noop */ }
+  };
+
+  const startClip = () => {
+    if (clipRecording) { stopClip(); return; }
+    const stream = compositeRef.current?.composed ?? localStreamRef.current;
+    if (!stream?.getVideoTracks?.().length || typeof MediaRecorder === "undefined") {
+      toast("A clip needs a camera stream", { tone: "error" });
+      return;
+    }
+    try {
+      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm";
+      const recorder = new MediaRecorder(stream, { mimeType: mime });
+      clipChunksRef.current = [];
+      recorder.ondataavailable = (event) => { if (event.data?.size) clipChunksRef.current.push(event.data); };
+      recorder.onstop = () => {
+        const chunks = clipChunksRef.current;
+        clipChunksRef.current = [];
+        setClipRecording(false);
+        setClipSeconds(0);
+        if (!chunks.length) return;
+        const blob = new Blob(chunks, { type: mime.split(";")[0] });
+        const file = new File([blob], `live-clip-${Date.now()}.webm`, { type: blob.type });
+        onSaveReplayRef.current?.(file, 10, roomRef.current?.title ?? "Live", "Live clip");
+      };
+      clipRecorderRef.current = recorder;
+      recorder.start(250);
+      setClipRecording(true);
+      setClipSeconds(0);
+      clipTimerRef.current = setInterval(() => setClipSeconds((value) => value + 1), 1000);
+      clipStopTimerRef.current = setTimeout(stopClip, 10_000);
+    } catch (err) {
+      toast(err?.message || "Couldn’t start that clip", { tone: "error" });
+    }
+  };
+
   const startReplayRecorder = (stream, title) => {
     if (!onSaveReplayRef.current || !stream?.getVideoTracks?.().length || typeof MediaRecorder === "undefined") return;
     try {
@@ -6119,6 +6169,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       setDual(false);
     }
     finishReplay();
+    stopClip();
     stopComposite();
     const liveId = liveIdRef.current;
     if (notify && liveId) {
@@ -7591,6 +7642,17 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
                       {cameraOn ? <Video size={18} /> : <VideoOff size={18} />}
                     </button>
                   </>
+                )}
+                {!room?.voiceOnly && (
+                  <button
+                    onClick={startClip}
+                    aria-label={clipRecording ? "Stop clip recording" : "Record a 10 second clip"}
+                    aria-pressed={clipRecording}
+                    className="rounded-full px-3.5 h-11 font-display text-[12px] font-bold press flex items-center gap-1.5"
+                    style={{ background: clipRecording ? "rgba(255,90,95,0.88)" : "rgba(8,11,10,0.72)", border: "1px solid var(--hairline)", color: "#fff" }}
+                  >
+                    <Scissors size={14} /> {clipRecording ? `${10 - Math.min(10, clipSeconds)}s` : "Clip"}
+                  </button>
                 )}
                 <button onClick={endLive} className="rounded-full px-5 h-11 font-display text-[13px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>End live</button>
               </div>
@@ -20613,7 +20675,32 @@ export default function GlintPrototype() {
   // fallback elsewhere. The CSS owns the tint/highlight/border; the lib owns
   // the optics.
   const navRef = useRef(null);
+  const navTabRefs = useRef({});
+  const [navPuck, setNavPuck] = useState(null);
+  const [navMounted, setNavMounted] = useState(false);
   useLiquidGlass(navRef, { blur: 24, saturate: 1.4, scale: -80, chroma: 3, border: 0.14 });
+  const activeNavKey = panelOpen === "profile" ? "profile" : tab;
+  const ActiveNavIcon = { pulse: Sparkles, circles: CircleDashed, events: Calendar, profile: User }[activeNavKey] ?? null;
+  const activeNavLabel = { pulse: "Pulse", circles: "Circles", events: "Events", profile: "You" }[activeNavKey] ?? "";
+  useEffect(() => {
+    const measure = () => {
+      const button = navTabRefs.current[activeNavKey];
+      const nav = navRef.current;
+      if (!button || !nav) { setNavPuck(null); return; }
+      const b = button.getBoundingClientRect();
+      const n = nav.getBoundingClientRect();
+      setNavPuck(b.left - n.left + b.width / 2);
+    };
+    const frame = requestAnimationFrame(measure);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (observer && navRef.current) observer.observe(navRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [activeNavKey, unreadMessages, notificationsUnread, currentUser?.id, navMounted]);
 
   const loadAppData = useCallback(async ({ background = false, feedprintCode } = {}) => {
     if (!background) {
@@ -21225,17 +21312,17 @@ export default function GlintPrototype() {
   // Finishing in the camera with "Drafts" stores the take on the device instead
   // of uploading it. If storage fails the camera stays open on purpose, so the
   // take isn’t lost — the user can still hit Next.
-  const handleLiveReplay = async (file, duration, title) => {
+  const handleLiveReplay = async (file, duration, title, label = "Live replay") => {
     try {
       await saveDraft({
         blob: file,
         mode: "pulse",
         duration,
-        caption: title ? `Live replay · ${title}` : "Live replay",
+        caption: title ? `${label} · ${title}` : label,
       });
-      toast("Live replay saved to drafts");
+      toast(label === "Live clip" ? "Live clip saved to drafts" : "Live replay saved to drafts");
     } catch {
-      toast("Couldn’t save the live replay", { tone: "error" });
+      toast("Couldn’t save that recording", { tone: "error" });
     }
   };
 
@@ -22317,56 +22404,61 @@ export default function GlintPrototype() {
               )}
             </div>
 
-            <div className="app-nav" ref={navRef}>
-              <button
-                onClick={() => navigateToTab("pulse")}
-                aria-label="Pulse feed"
-                aria-current={tab === "pulse" && panelOpen !== "profile" ? "page" : undefined}
-                className={`nav-item ${tab === "pulse" && panelOpen !== "profile" ? "is-active" : ""}`}
-              >
-                <Sparkles size={23} strokeWidth={2.1} fill={tab === "pulse" && panelOpen !== "profile" ? "currentColor" : "none"} />
-                <span className="nav-item__label">Pulse</span>
-                <span className="nav-item__indicator" />
-              </button>
-              <button
-                onClick={() => navigateToTab("circles")}
-                aria-label="Circles"
-                aria-current={tab === "circles" && panelOpen !== "profile" ? "page" : undefined}
-                className={`nav-item ${tab === "circles" && panelOpen !== "profile" ? "is-active" : ""}`}
-              >
-                <CircleDashed size={23} strokeWidth={2.1} />
-                <span className="nav-item__label">Circles</span>
-                <span className="nav-item__indicator" />
-              </button>
-              <div className="create-control create-control--split">
-                <button onClick={handleOpenMessages} aria-label="Messages" className="create-split__btn">
-                  <Send size={19} strokeWidth={2.2} />
+            <div className="app-nav app-nav--bubble" role="navigation" aria-label="Primary" style={{ "--nav-puck-x": `${navPuck ?? 0}px` }} ref={(el) => { navRef.current = el; if (el) setNavMounted(true); }}>
+              <div className="app-nav__bar" aria-hidden="true" />
+              {navPuck !== null && ActiveNavIcon && (
+                <span className="app-nav__puck" style={{ left: navPuck }} aria-hidden="true">
+                  <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
+                  <span className="app-nav__puck-label">{activeNavLabel}</span>
+                </span>
+              )}
+              <div className="app-nav__items">
+                <button
+                  ref={(el) => { navTabRefs.current.pulse = el; }}
+                  onClick={() => navigateToTab("pulse")}
+                  aria-label="Pulse feed"
+                  aria-current={tab === "pulse" && panelOpen !== "profile" ? "page" : undefined}
+                  className={`nav-item ${tab === "pulse" && panelOpen !== "profile" ? "is-active" : ""}`}
+                >
+                  <span className="nav-item__icon"><Sparkles size={23} strokeWidth={2.1} /></span>
                 </button>
-                <span className="create-split__divider" aria-hidden="true" />
-                <button onClick={openCreateSheet} aria-label="Create" className="create-split__btn">
-                  <Plus size={24} strokeWidth={2.5} />
+                <button
+                  ref={(el) => { navTabRefs.current.circles = el; }}
+                  onClick={() => navigateToTab("circles")}
+                  aria-label="Circles"
+                  aria-current={tab === "circles" && panelOpen !== "profile" ? "page" : undefined}
+                  className={`nav-item ${tab === "circles" && panelOpen !== "profile" ? "is-active" : ""}`}
+                >
+                  <span className="nav-item__icon"><CircleDashed size={23} strokeWidth={2.1} /></span>
+                </button>
+                <div className="create-control create-control--split">
+                  <button onClick={handleOpenMessages} aria-label="Messages" className="create-split__btn">
+                    <Send size={18} strokeWidth={2.2} />
+                  </button>
+                  <span className="create-split__divider" aria-hidden="true" />
+                  <button onClick={openCreateSheet} aria-label="Create" className="create-split__btn">
+                    <Plus size={23} strokeWidth={2.5} />
+                  </button>
+                </div>
+                <button
+                  ref={(el) => { navTabRefs.current.events = el; }}
+                  onClick={() => navigateToTab("events")}
+                  aria-label="Events"
+                  aria-current={tab === "events" && panelOpen !== "profile" ? "page" : undefined}
+                  className={`nav-item ${tab === "events" && panelOpen !== "profile" ? "is-active" : ""}`}
+                >
+                  <span className="nav-item__icon"><Calendar size={23} strokeWidth={2.1} /></span>
+                </button>
+                <button
+                  ref={(el) => { navTabRefs.current.profile = el; }}
+                  onClick={() => setPanelOpen("profile")}
+                  aria-label="Your profile"
+                  aria-current={panelOpen === "profile" ? "page" : undefined}
+                  className={`nav-item ${panelOpen === "profile" ? "is-active" : ""}`}
+                >
+                  <span className="nav-item__icon"><User size={23} strokeWidth={2.1} /></span>
                 </button>
               </div>
-              <button
-                onClick={() => navigateToTab("events")}
-                aria-label="Events"
-                aria-current={tab === "events" && panelOpen !== "profile" ? "page" : undefined}
-                className={`nav-item ${tab === "events" && panelOpen !== "profile" ? "is-active" : ""}`}
-              >
-                <Calendar size={23} strokeWidth={2.1} fill={tab === "events" && panelOpen !== "profile" ? "currentColor" : "none"} />
-                <span className="nav-item__label">Events</span>
-                <span className="nav-item__indicator" />
-              </button>
-              <button
-                onClick={() => setPanelOpen("profile")}
-                aria-label="Your profile"
-                aria-current={panelOpen === "profile" ? "page" : undefined}
-                className={`nav-item ${panelOpen === "profile" ? "is-active" : ""}`}
-              >
-                <User size={23} strokeWidth={2.1} fill={panelOpen === "profile" ? "currentColor" : "none"} />
-                <span className="nav-item__label">You</span>
-                <span className="nav-item__indicator" />
-              </button>
             </div>
 
             <Toaster />

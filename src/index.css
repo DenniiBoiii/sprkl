@@ -471,75 +471,168 @@ video { display: block; }
 
 /* Bottom app dock — same glass treatment as the top bar, floated over the
    content so video scrolls beneath it and the blur is actually visible. */
+@property --nav-puck-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 .app-nav {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  left: 14px;
+  right: 14px;
   z-index: 20;
-  /* The dock is a visual layer only. Its empty areas pass touch and wheel
-     through to the feed underneath; just the buttons are interactive. */
+  height: 64px;
+  padding: 0;
   pointer-events: none;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-around;
-  padding: 6px 6px calc(env(safe-area-inset-bottom) + 6px);
-  background: linear-gradient(180deg, rgba(12, 18, 14, 0.55), rgba(12, 18, 14, 0.9));
-  box-shadow: inset 0 1px 1px var(--glass-highlight);
-  border-top: 1px solid var(--hairline);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  transition: --nav-puck-x 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-/* iOS already keeps the home indicator inside the safe area; don't add a
-   second full inset on top of it (that read as a big empty strip). */
-@supports (-webkit-touch-callout: none) {
-  .app-nav { padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 16px)); }
+.app-nav::after { display: none; }
+
+/* The nav is a floating graphite slab. The active item is a raised puck in
+   the same material, so the two shapes read as one piece rather than a badge
+   sitting on top. */
+.app-nav__bar {
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  background: #0A0E0B;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+  -webkit-mask-image:
+    radial-gradient(circle 7px at calc(var(--nav-puck-x) - 30px) 0px, transparent 6px, #000 7px),
+    radial-gradient(circle 7px at calc(var(--nav-puck-x) + 30px) 0px, transparent 6px, #000 7px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 7px at calc(var(--nav-puck-x) - 30px) 0px, transparent 6px, #000 7px),
+    radial-gradient(circle 7px at calc(var(--nav-puck-x) + 30px) 0px, transparent 6px, #000 7px);
+  mask-composite: intersect;
 }
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .app-nav {
-    backdrop-filter: blur(24px) saturate(1.4);
-    -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  }
-}
-.app-nav::after {
+.app-nav__bar::before {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 16px;
+  right: 16px;
   top: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
-  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+}
+.app-nav__items {
+  position: relative;
+  z-index: 3;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 0 22px;
 }
 .app-nav button { pointer-events: auto; }
+
 .nav-item {
-  min-width: 60px;
-  min-height: 52px;
+  position: relative;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  gap: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.62);
+  border-radius: 16px;
+  transition: color 180ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.nav-item__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 180ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nav-item.is-active { color: var(--glint-1); }
+.nav-item.is-active .nav-item__icon { opacity: 0; transform: translateY(-10px) scale(0.55); }
+.nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -30px;
+  width: 60px;
+  height: 90px;
+  transform: translateX(-50%);
+  border-radius: 30px;
+}
+.nav-item:not(.is-active):active { transform: scale(0.96); }
+@media (hover: hover) {
+  .nav-item:not(.is-active):hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+}
+
+.app-nav__puck {
+  position: absolute;
+  top: -26px;
+  width: 60px;
+  height: 60px;
+  margin-left: -30px;
+  border-radius: 50%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  color: var(--nav-idle);
-  border-radius: 14px;
-  transition: color 150ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  gap: 1px;
+  color: var(--glint-1);
+  background: #0A0E0B;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 -10px 20px rgba(0, 0, 0, 0.22);
+  z-index: 4;
+  pointer-events: none;
+  transition: left 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.nav-item:not(:disabled):active { transform: scale(0.96); }
-.nav-item.is-active { color: var(--glint-1); }
-.nav-item__label {
+.app-nav__puck-icon { animation: navPuckIn 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.app-nav__puck-label {
   font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-size: 8.5px;
+  font-weight: 700;
   line-height: 1;
+  color: rgba(255, 255, 255, 0.9);
 }
-.nav-item__indicator {
-  width: 16px;
-  height: 3px;
-  margin-top: 1px;
-  border-radius: 999px;
-  background: transparent;
-  transition: background-color 150ms ease;
+@keyframes navPuckIn {
+  from { opacity: 0; transform: scale(0.65); }
+  to { opacity: 1; transform: scale(1); }
 }
-.nav-item.is-active .nav-item__indicator { background: var(--gradient); }
+
+
+.app-nav .create-control {
+  position: relative;
+  z-index: 3;
+  width: 104px;
+  height: 50px;
+  margin: 0;
+  transform: none;
+  border-radius: 16px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.app-nav .create-control:not(:disabled):active { transform: scale(0.96); }
+.app-nav .create-control--split { width: 104px; height: 50px; padding: 3px; gap: 2px; border-radius: 16px; }
+.app-nav .create-split__btn { border-radius: 12px; }
+.app-nav .create-split__divider { height: 24px; background: rgba(8, 17, 12, 0.28); }
+
+@media (max-width: 350px) {
+  .app-nav { left: 8px; right: 8px; }
+  .app-nav__items { padding: 0 16px; }
+  .nav-item { width: 44px; min-width: 44px; }
+  .app-nav .create-control,
+  .app-nav .create-control--split { width: 88px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-nav { transition: none; }
+  .app-nav__puck { transition: none; }
+  .nav-item__icon { transition: none; }
+  .app-nav__puck-icon { animation: none; }
+}
 
 /* The raised Create control — a flat, fully-opaque, button-like action. */
 .create-control {

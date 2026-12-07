@@ -132,9 +132,13 @@ without its owner understanding the cryptography.
 - [x] Verify `X25519MLKEM768` on `sprkl.site`.
 - [x] Document the exact probe in the wiki.
 - [ ] Add the probe to the deploy script and fail closed if it regresses.
-- [ ] Add `Strict-Transport-Security` with a long max-age (after confirming all
-      subdomains are HTTPS-only).
-- [ ] Review backup encryption and key custody.
+- [x] Add `Strict-Transport-Security` with a long max-age. The public edge
+      sends `max-age=31536000` without `includeSubDomains`, because
+      `mail.sprkl.site` is a separate service. Add `includeSubDomains` only
+      after every subdomain is confirmed HTTPS-only.
+- [x] Review backup encryption and key custody. `deploy/backup.sh` encrypts
+      dumps and media with AES-256 when `BACKUP_PASSPHRASE` is set; the
+      passphrase must live off the server. See `DEPLOY.md`.
 - [ ] Track ML-DSA support in Caddy, the CA/Browser Forum, and the chosen CA.
 - [ ] For node identity, design a signed node card with a PQ signature and a
       classical fallback during the transition.

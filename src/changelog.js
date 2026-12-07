@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.54",
+    date: "2026-12-08",
+    title: "A nav bar that lifts",
+    items: [
+      "The bottom bar is now a floating graphite slab. The active tab rises into a circular puck that slides between tabs, with a rounded notch around its base and the tab name inside the puck.",
+      "All six actions are unchanged: Pulse, Circles, Messages, Create, Events and You. The bar keeps the app's own icons; the active one takes your theme colour.",
+      "The feed rail and caption sit 4px above the lifted puck, so the new bar never covers them.",
+      "Live hosts can record a 10-second clip from the live controls; it saves to Drafts.",
+      "Self-host: HSTS is on for the apex and www, and backups can be encrypted with BACKUP_PASSPHRASE.",
+    ],
+  },
+  {
     version: "1.2.53",
     date: "2026-12-08",
     title: "Replays, nested threads and folders",

@@ -10,6 +10,16 @@
 {$DOMAIN:sprkl.site} {
 	encode zstd gzip
 
+	# HSTS without includeSubDomains: the apex and www are HTTPS-only, but
+	# mail.sprkl.site is a separate service that may still present its own
+	# certificate. includeSubDomains would break it.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+	}
+
 	# API and WebSocket share one prefix. The frontend is built with
 	# VITE_API_BASE=https://sprkl.site/api, so /api/auth/login → /auth/login
 	# and /api/ws → /ws (the DM socket).
@@ -38,5 +48,6 @@
 
 # www → apex, so shared links don't split the origin.
 www.{$DOMAIN:sprkl.site} {
+	header Strict-Transport-Security "max-age=31536000"
 	redir https://{$DOMAIN:sprkl.site}{uri} permanent
 }
