@@ -341,7 +341,8 @@ Instagram's JumpCut/IGLU editor:
 
 ## Self-host and network
 
-- One-command self-host installer (Docker Compose bundle).
+- One-command self-host installer (shipped in v1.2.61 as
+  `deploy/selfhost.sh`; writes `.env`, generates secrets, builds the stack).
 - US media edge on community hardware.
 - Postgres read replica and read-only repeater API.
 - Regional coturn on repeaters.

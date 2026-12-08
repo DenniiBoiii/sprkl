@@ -37,27 +37,76 @@ const ARTICLES = [
           <li>Trim clips, add text, stickers, looks, and audio, then continue to details.</li>
           <li>Write a caption, add hashtags, and post.</li>
         </ol>
+        <h3>Timeline</h3>
+        <ul>
+          <li>Tap a clip to select it. Drag the white handles to trim.</li>
+          <li><strong>Split</strong> cuts at the exact preview frame under the playhead, not a fixed offset.</li>
+          <li><strong>Ripple delete</strong> removes a clip and closes the gap in the video, text layers and music cues.</li>
+          <li><strong>Duplicate</strong> adds another copy without picking the file again.</li>
+          <li>Scroll the timeline to scrub the preview; zoom changes how much time fits on screen.</li>
+        </ul>
+        <h3>Audio, templates and transitions</h3>
+        <p>Music and voiceover tracks draw a real waveform, and the beat grid marks every beat from 60 to 200 BPM. Duck the original camera sound under a music track when you want the music to lead.</p>
+        <p>Templates (Clean, Bold, Film, Neon, Soft) apply a look and an editable title in one tap. In <strong>Transition</strong>, choose <strong>Hard cut</strong> or <strong>Dissolve</strong>: each dissolve overlaps the cut by 0.4s, and the editor shows the shorter final length.</p>
         <h3>Drafts and background uploads</h3>
         <p>Finished takes can be saved as drafts on the device. If you leave the composer while an upload is running, sprkl returns to the feed and shows a square Processing tile in your profile grid until the post is ready.</p>
       </>
     ),
   },
   {
-    id: "roadmap",
-    category: "Start here",
-    title: "What is next: live streaming and the roadmap",
-    keywords: "roadmap live streaming stream obs rtmp hls group call sfu self host",
+    id: "editor",
+    category: "Create",
+    title: "Editor timeline, templates, and transitions",
+    keywords: "editor timeline split ripple delete duplicate waveform beat grid template transition dissolve keyframe",
     body: (
       <>
-        <p>These are the next builds, not shipped features. The repository roadmap is the source of truth; this page is the short version.</p>
-        <h3>Live streaming</h3>
-        <p>A live stream is a separate service from a call or a post. It needs an ingest path for OBS and phone cameras, low-latency playback at the edge, live chat on the existing group socket, a moderation delay and kill switch, and optional recording into the media pipeline. The cost is mostly egress and transcoding, so a regional media edge or repeater is the natural place to terminate it. Live streaming is planned, not built.</p>
-        <h3>Group call follow-ups</h3>
-        <p>Group calls currently use a small peer-to-peer mesh for a handful of people. Next: call history in the Calls tab, a region-aware TURN relay, and an SFU before raising the participant cap.</p>
-        <h3>Network</h3>
-        <p>One-command self-host installer, a US media edge on community hardware, a read replica and repeater API, and regional TURN. The full plan is in the repository network notes.</p>
-        <h3>Security</h3>
-        <p>Hybrid post-quantum TLS is already on. Post-quantum signatures wait on the certificate ecosystem, and backups need a key-rotation review.</p>
+        <p>The editor is a small non-linear timeline. Every clip keeps its own trim, speed, look and grade; the finished project is baked once on the server.</p>
+        <h3>Moving around</h3>
+        <ul>
+          <li>Tap a clip to select it; the white handles trim the start and end.</li>
+          <li><strong>Split</strong> uses the actual frame playing under the playhead. If the playhead is too close to an edge, sprkl asks you to move it inside the clip.</li>
+          <li>Scrolling the timeline seeks the preview to the same spot, so scrubbing and micro-edits line up.</li>
+          <li><strong>Ripple delete</strong> closes the gap across video, text layers and music cues. Duplicate keeps the same source without a re-upload.</li>
+        </ul>
+        <h3>Sound</h3>
+        <p>Music and voiceover tracks draw their real waveform. The beat grid runs from 60 to 200 BPM and emphasises every fourth beat. Use <strong>Duck original</strong> to lower the camera audio beneath a music track.</p>
+        <h3>Templates</h3>
+        <p>Five starting points — <strong>Clean, Bold, Film, Neon and Soft</strong> — set a look and add an editable title layer. Applying another template replaces the previous template title, not your own layers.</p>
+        <h3>Dissolve transitions</h3>
+        <p>Open <strong>Transition</strong> and choose <strong>Dissolve</strong>. Each cut overlaps by 0.4s, shortened automatically for very short clips. The editor shows the final length; overlays and music after a cut are re-timed to the shorter bake. <strong>Hard cut</strong> is the default.</p>
+        <h3>What still bakes</h3>
+        <p>Split, trim, speed, looks, colour adjustments, flip, text and sticker layers, music, voiceover, ducking, templates and dissolve are all baked into the uploaded file. Keyframes and auto captions are not shipped yet.</p>
+      </>
+    ),
+  },
+  {
+    id: "roadmap",
+    category: "Start here",
+    title: "Roadmap: what has shipped and what is next",
+    keywords: "roadmap live replay library sfu group call editor keyframes captions self host security",
+    body: (
+      <>
+        <p><code>ROADMAP.md</code> in the repository is the source of truth. This page is the short version.</p>
+        <h3>Shipped</h3>
+        <ul>
+          <li><strong>Live:</strong> host camera/mic, up to three guests, voice-only, layouts, slow mode, pinned comments, guest moderators, stream health, a 10-second clip to Drafts, and a replay saved to Drafts plus Post replay from the recap.</li>
+          <li><strong>Calls:</strong> 1:1 and small group calls, waiting, recording, screen share, effects, add participant, scheduled reminders, warm transfer, 15-second video messages and an encrypted-media badge.</li>
+          <li><strong>Messages:</strong> requests, groups, replies, nested threads, custom device folders, pins, mute, archive, search, scheduled send, photo and file attachments.</li>
+          <li><strong>Editor:</strong> split at the playhead, ripple delete, duplicate, waveforms, beat grid, templates, looks, colour adjustments and dissolve transitions.</li>
+          <li><strong>Security:</strong> hybrid post-quantum TLS, HSTS on the apex and www, optional AES-256 encrypted backups.</li>
+          <li><strong>Interface:</strong> the floating dock with the raised active puck and the tap-first nav island.</li>
+          <li><strong>Self-host:</strong> a one-command installer at <code>deploy/selfhost.sh</code>, with generated secrets and a dry run.</li>
+        </ul>
+        <h3>Next</h3>
+        <ul>
+          <li>A public replay library and a slow-mode countdown in live chat.</li>
+          <li>Editor keyframes, and auto captions once a speech-to-text service is in place.</li>
+          <li>Beauty and retouch filters for calls; live captions are blocked on the same transcription service.</li>
+          <li>A US media edge and a read-only repeater API.</li>
+          <li>A key-rotation review for backups and node identity.</li>
+        </ul>
+        <h3>Infrastructure</h3>
+        <p>A larger live room and a bigger group call need an SFU and edge recording. The current live path is a host-star mesh; group calls are a small peer-to-peer mesh. Read replicas, a node registry, and optional federation are planned after the media edge.</p>
       </>
     ),
   },
@@ -180,6 +229,9 @@ const ARTICLES = [
         <p>Open <strong>Messages</strong> from the dock or the desktop rail. The inbox has four views: <strong>Chats</strong> for private threads, <strong>Groups</strong> for group chats, <strong>Requests</strong> for people you do not follow yet, and <strong>Calls</strong> for call history. Swipe left or right across the list to move between them, or tap the switch.</p>
         <h3>One-to-one</h3>
         <p>Tap a person to open the thread. Messages send over a WebSocket, so they arrive live when the app is open. Press the phone or video control in the thread header to start a call.</p>
+        <h3>Threads and folders</h3>
+        <p>Tap a quoted reply to open the thread sheet. It follows replies to replies, indents them, and labels who each one answers. Press <strong>Reply</strong> inside the sheet to jump back to the composer with the quote attached.</p>
+        <p>Open <strong>Chat options, Organise in folder</strong> to put a private chat into one of up to eight folders. The folder row sits under All / Unread / Archived. Folders and their assignments stay on this device, like drafts.</p>
         <h3>Groups</h3>
         <p>Press <strong>New message</strong>, then <strong>New group</strong>, give the group a name, and select people. Group messages live in the <strong>Groups</strong> tab so they do not push private chats down. The owner can remove the group; members can leave it.</p>
         <h3>Group calls</h3>
@@ -190,6 +242,41 @@ const ARTICLES = [
         <p>Switch to <strong>Calls</strong>. The log shows incoming, outgoing, missed, declined, and completed calls with the call type, duration, and time. Tap a row to open the thread, or press the trailing phone or video control to call again.</p>
         <h3>1:1 calls</h3>
         <p>Calls are peer-to-peer WebRTC with STUN and TURN relays for difficult networks. Both people need the app open. If a call sticks on Connecting, try again on Wi-Fi, or ask the node owner to add a regional TURN relay.</p>
+        <h3>Transfer and video messages</h3>
+        <ul>
+          <li><strong>Transfer this call</strong> is in <strong>Call effects</strong>. Pick someone; they join with the other person, and you leave once they connect. The host passes automatically so the other two stay in the call.</li>
+          <li>On an incoming call, press <strong>Video message</strong> to record up to 15 seconds. It sends as a video message and declines the call.</li>
+          <li>While call media is connected, an <strong>Encrypted</strong> badge shows that WebRTC is using DTLS-SRTP between participants. It is media encryption, not a claim that the server stores nothing.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "live",
+    category: "Connect",
+    title: "Go live, save a clip, and post a replay",
+    keywords: "live stream go live host guest clip replay recap 10 seconds live centre",
+    body: (
+      <>
+        <p>Live is a host-first stream, not a group call. The host publishes camera and mic to followers; viewers watch, chat, and can ask to join as a guest. Up to three guests publish to the host, who composites the cameras and mixes the microphones before sending one stream to viewers.</p>
+        <h3>Start a live</h3>
+        <ol>
+          <li>Open <strong>Live centre</strong> from Settings, or the live control in the camera.</li>
+          <li>Add a title, an optional cover image, and choose camera or <strong>Voice only</strong>.</li>
+          <li>Press <strong>Start live</strong>. Followers see it in the live rail and the Live centre.</li>
+        </ol>
+        <h3>Host tools</h3>
+        <ul>
+          <li>Layout: auto, grid, or host-full, with tap-to-pin guest tiles.</li>
+          <li>Slow mode (off/5/15/30s), pinned comments, and an end-of-live recap.</li>
+          <li>Guest moderators with mute, kick, and report; stream health shows Strong, Fair or Weak.</li>
+        </ul>
+        <h3>Clips</h3>
+        <p>While you are live, press <strong>Clip</strong> in the host controls. It records the next 10 seconds of the outgoing stream and saves it to <strong>Drafts</strong>, ready to edit or post. The clip is local to your device.</p>
+        <h3>Replays</h3>
+        <p>When the live ends, sprkl saves the full local recording to Drafts. The recap also has <strong>Post replay</strong>: it opens the normal composer with the recording already attached, so the replay goes through the same upload, transcode, captions and moderation as any post. The draft stays in Drafts too.</p>
+        <h3>What a replay is not</h3>
+        <p>There is no public replay library yet, and a large room still needs an SFU and edge recording. The current live path is a small host-star mesh for a few guests, not a broadcast-scale service.</p>
       </>
     ),
   },
@@ -383,7 +470,14 @@ const ARTICLES = [
           <li>Run database migrations, then serve the app on your domain.</li>
           <li>Print the DNS records to create and a health check URL.</li>
         </ol>
-        <p>The self-host build is not public yet. <a href="/#host">Join the host list</a> and we will send the setup guide when it is ready. The network plan, including read replicas and TURN relays, is written up in the repository.</p>
+        <h3>Install it now</h3>
+        <p>On a Debian or Ubuntu box with Docker and Docker Compose installed, run:</p>
+        <pre><code>git clone https://github.com/DenniiBoiii/sprkl.git
+cd sprkl
+./deploy/selfhost.sh sprkl.example.com</code></pre>
+        <p>The script generates <code>deploy/.env</code> with a Postgres password and a backup passphrase, writes your domain into the API and socket URLs, then builds and starts the stack. Add <code>--dry-run</code> before the domain to preview what it will write. It refuses to overwrite an existing <code>deploy/.env</code>.</p>
+        <p>Point the domain's A/AAAA record at the box before the first request so Caddy can issue the certificate. Backups run from <code>deploy/backup.sh</code> and are encrypted with the generated <code>BACKUP_PASSPHRASE</code>; store that passphrase off the server.</p>
+        <p>The <a href="/#host">host list</a> is for help with the first node and the repeater registry, not a gate on the installer. Read replicas, a media edge, and regional TURN are still on the network roadmap.</p>
       </>
     ),
   },

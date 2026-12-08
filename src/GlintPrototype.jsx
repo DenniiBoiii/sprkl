@@ -1616,7 +1616,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
           {item.user}{item.verified && <VerifiedBadge size={13} />}
           {item.postedAgo && <span className="font-body text-[12px] font-normal ml-2" style={{ color: "rgba(255,255,255,0.7)" }}>· {item.postedAgo}</span>}
         </button>
-        <p className="font-body text-[14px] leading-[1.5] mb-2.5 text-pretty" style={{ color: "var(--text-primary)", opacity: 0.94 }}>
+        <p className="font-body text-[15px] leading-[1.5] mb-2.5 text-pretty" style={{ color: "var(--text-primary)", opacity: 0.94 }}>
           {item.caption}
         </p>
         {item.mediaType === "PHOTO" || !item.audio ? (
@@ -3162,7 +3162,7 @@ function GroupThread({ groupId, currentUser, onClose, onLeft, onStartGroupCall }
               <div className={`max-w-[230px] ${mine ? "text-right" : "text-left"}`}>
                 {!mine && <p className="font-body text-[12px] font-semibold mb-0.5" style={{ color: "var(--text-muted)" }}>@{m.sender?.username ?? "member"}</p>}
                 <div
-                  className="px-3 py-2 rounded-2xl font-body text-[13px] break-words inline-block"
+                  className="px-3 py-2 rounded-2xl font-body text-[14px] leading-[1.45] break-words inline-block"
                   style={deleted
                     ? { background: "var(--surface)", color: "var(--text-muted)", border: "1px dashed var(--hairline-strong)", fontStyle: "italic" }
                     : mine
@@ -4231,7 +4231,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 )}
                 <div className="max-w-[230px]" style={{ opacity: m.pending ? 0.6 : 1 }}>
                   <div
-                    className="px-3 py-2 rounded-2xl font-body text-[13px] break-words"
+                    className="px-3 py-2 rounded-2xl font-body text-[14px] leading-[1.45] break-words"
                     style={
                       deleted
                         ? { background: "var(--surface)", color: "var(--text-muted)", border: "1px dashed var(--hairline-strong)", fontStyle: "italic" }
@@ -17354,7 +17354,7 @@ function VideoViewer({ pulse, onClose, liked, bookmarked, onToggleLike, onToggle
           {pulse?.postedAgo && <span className="font-body text-[12px] font-normal ml-2" style={{ color: "rgba(255,255,255,0.72)" }}>· {pulse.postedAgo}</span>}
         </button>
         {pulse?.caption && (
-          <p className="font-body text-[14px] leading-[1.5] mb-2.5 text-pretty" style={{ color: "#fff" }}>{pulse.caption}</p>
+          <p className="font-body text-[15px] leading-[1.5] mb-2.5 text-pretty" style={{ color: "#fff" }}>{pulse.caption}</p>
         )}
         {isPhoto || !pulse?.audio ? (
           <div className="audio-chip">

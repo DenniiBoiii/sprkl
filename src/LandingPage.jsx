@@ -34,6 +34,7 @@ const TICKER = [
   "No black box",
   "Chronological by default",
   "Your circle, not their algorithm",
+  "Live, calls, and 10-second clips",
 ]
 
 function formatBytes(bytes) {
@@ -172,6 +173,34 @@ const INSIDE_TABS = [
       "Report suppression and reputation keep discovery clean",
     ],
     link: "/help#algorithm",
+  },
+  {
+    id: "craft",
+    label: "04 / Craft",
+    title: "An editor that keeps up.",
+    copy: "Split at the playhead, ripple delete, duplicate a clip, see real waveforms, and cut on a beat grid. Apply a look and title in one tap, or dissolve between shots. Live clips and replay posts use the same media pipeline.",
+    points: [
+      "Templates, looks, colour adjustments, and text layers",
+      "Split, ripple delete, duplicate, and trim on a timeline",
+      "Real audio waveforms and a 60–200 BPM beat grid",
+      "Dissolve transitions, baked server-side with ffmpeg",
+      "10-second live clips and replay posts from the recap",
+    ],
+    link: "/help#editor",
+  },
+  {
+    id: "open",
+    label: "05 / Open",
+    title: "Yours to run.",
+    copy: "The same API, web app, Postgres database, and media store run on your own box. The public server uses hybrid post-quantum TLS, HSTS, and optional encrypted backups; calls use WebRTC media encryption between participants.",
+    points: [
+      "AGPL-3.0 source and self-host bundle",
+      "Hybrid X25519MLKEM768 TLS on the public server",
+      "HSTS on the apex and www",
+      "AES-256 encrypted backups with BACKUP_PASSPHRASE",
+      "TURN configuration for difficult call networks",
+    ],
+    link: "/help#security",
   },
 ]
 
@@ -334,7 +363,7 @@ export default function LandingPage() {
             <article className="lp-feature">
               <span className="lp-feature__index">02</span>
               <h3>Messages that feel close</h3>
-              <p>One-to-one threads, group chats, photo drops, and calls, all in the same warm, uncluttered surface.</p>
+              <p>Nested threads, custom folders, photo and file drops, and calls you can hand to someone else. A 15-second video message covers the calls you miss.</p>
               <span className="lp-feature__tag">DM</span>
             </article>
             <article className="lp-feature">
@@ -360,13 +389,15 @@ export default function LandingPage() {
               <h2>Close is a design decision.</h2>
               <p>
                 Message requests keep strangers out of the inbox until you say yes.
-                Groups get their own tab. Calls show direction, duration, and missed
-                calls. Presence is yours to show or hide.
+                Nested threads and up to eight device folders keep the rest tidy.
+                Transfer a call, leave a video message when you cannot pick up, and
+                see an encrypted badge while call media is connected.
               </p>
               <ul className="lp-message-band__points">
                 <li><Check size={14} /> Message requests gate strangers before the inbox</li>
-                <li><Check size={14} /> Groups, calls, and presence live in one thread</li>
-                <li><Check size={14} /> Online status and last seen are yours to control</li>
+                <li><Check size={14} /> Nested threads and custom device folders</li>
+                <li><Check size={14} /> Warm call transfer and 15-second video messages</li>
+                <li><Check size={14} /> Encrypted media badge on live calls</li>
               </ul>
               <a className="lp-text-link" href="/app">Open your messages <ArrowRight size={15} /></a>
             </div>
@@ -456,14 +487,16 @@ export default function LandingPage() {
         <section id="host" className="lp-section lp-host">
           <div className="lp-host__card">
             <div className="lp-host__copy">
-              <p className="lp-eyebrow"><Server size={14} /> Coming soon / Self-host</p>
+              <p className="lp-eyebrow"><Server size={14} /> Available now / Self-host</p>
               <h2>Your own private sprkl.</h2>
               <p>
                 Run a server for your family, school, or circle. Keep the feed,
                 photos, and messages on hardware you control, and stay connected
                 to the wider network only if you choose. This is how sprkl
                 decentralises from the main internet: the primary stays the
-                default, but a private node can stand on its own.
+                default, but a private node can stand on its own. On a fresh
+                Linux box, the installer is one command:
+                <code> ./deploy/selfhost.sh your.domain</code>.
               </p>
               <ul>
                 <li><Check size={15} /> One command to boot the API, web app, and Postgres.</li>
@@ -473,14 +506,14 @@ export default function LandingPage() {
               </ul>
             </div>
             <div className="lp-host__form">
-              <h3>Get notified when it opens</h3>
-              <p>Leave an email and we’ll send the setup guide when the first node build is ready.</p>
+              <h3>Join the host network</h3>
+              <p>Leave an email if you want a hand with the first node, or want to hear when the repeater registry opens.</p>
               {interestState === "done" ? (
                 <div className="lp-host__success">
                   <span><Check size={16} /></span>
                   <div>
                     <strong>You’re on the list.</strong>
-                    <p>We’ll only email you about the self-host release.</p>
+                    <p>We’ll only email you about the host network.</p>
                   </div>
                 </div>
               ) : (
@@ -496,12 +529,12 @@ export default function LandingPage() {
                       placeholder="you@example.com"
                       autoComplete="email"
                     />
-                    <button type="submit" disabled={interestState === "sending"} aria-label="Join the host waitlist">
+                    <button type="submit" disabled={interestState === "sending"} aria-label="Join the host network">
                       {interestState === "sending" ? <Loader2 size={17} className="lp-spin" /> : <ArrowRight size={17} />}
                     </button>
                   </div>
                   {interestError && <p className="lp-field__error">{interestError}</p>}
-                  <p className="lp-form__fine">No spam. One release email, then you can leave the list.</p>
+                  <p className="lp-form__fine">No spam. One host-network email, then you can leave the list.</p>
                 </form>
               )}
             </div>

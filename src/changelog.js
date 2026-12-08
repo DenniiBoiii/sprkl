@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.61",
+    date: "2026-12-09",
+    title: "A sharper site and a clearer app",
+    items: [
+      "The website now shows dissolve transitions, templates, nested threads, custom folders, call transfer and video messages, live clips/replays, and the self-host installer.",
+      "The wiki has new editor and live guides; messages, roadmap, security and hosting are updated to match the app.",
+      "Self-host: deploy/selfhost.sh writes .env, generates Postgres and backup secrets, and builds the stack. Use --dry-run to preview; it never overwrites an existing .env.",
+      "Design pass: lime is reserved for actions and the active state, mint marks status and verification. Feed captions, message text and wiki body text are larger, and the site respects reduced transparency.",
+    ],
+  },
+  {
     version: "1.2.60",
     date: "2026-12-09",
     title: "Dissolve between clips",

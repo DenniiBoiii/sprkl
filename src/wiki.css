@@ -55,7 +55,7 @@
   outline: 0;
   background: transparent;
   color: var(--lp-ink);
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 .wiki-search input::placeholder { color: rgba(169, 182, 174, 0.6); }
 
@@ -64,7 +64,7 @@
   margin: 0 0 6px;
   color: var(--lp-muted);
   font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -128,26 +128,26 @@
 }
 .wiki-article__body { max-width: 70ch; }
 .wiki-article__body h3 {
-  margin: 22px 0 8px;
+  margin: 24px 0 9px;
   color: var(--lp-ink);
   font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 .wiki-article__body p {
   margin: 0 0 12px;
   color: var(--lp-muted);
-  font-size: 14px;
-  line-height: 1.72;
+  font-size: 15px;
+  line-height: 1.75;
 }
 .wiki-article__body ul,
 .wiki-article__body ol {
   margin: 0 0 14px;
   padding-left: 20px;
   color: var(--lp-muted);
-  font-size: 14px;
-  line-height: 1.72;
+  font-size: 15px;
+  line-height: 1.75;
 }
 .wiki-article__body li { margin-bottom: 5px; }
 .wiki-article__body strong { color: var(--lp-ink); font-weight: 600; }
