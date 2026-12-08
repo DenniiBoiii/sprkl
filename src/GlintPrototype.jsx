@@ -1392,7 +1392,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       )}
 
       {/* right action rail */}
-      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 104px)" }}>
+      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 106px)" }}>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
           aria-label={`View ${item.user}'s profile`}
@@ -1457,7 +1457,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       </div>
 
       {/* caption block */}
-      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 104px)" }}>
+      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 106px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
@@ -20678,6 +20678,9 @@ export default function GlintPrototype() {
   const navTabRefs = useRef({});
   const [navPuck, setNavPuck] = useState(null);
   const [navMounted, setNavMounted] = useState(false);
+  const [navMoving, setNavMoving] = useState(false);
+  const prevNavKeyRef = useRef(null);
+  const navMoveTimerRef = useRef(null);
   useLiquidGlass(navRef, { blur: 24, saturate: 1.4, scale: -80, chroma: 3, border: 0.14 });
   const activeNavKey = panelOpen === "profile" ? "profile" : tab;
   const ActiveNavIcon = { pulse: Sparkles, circles: CircleDashed, events: Calendar, profile: User }[activeNavKey] ?? null;
@@ -20701,6 +20704,20 @@ export default function GlintPrototype() {
       window.removeEventListener("resize", measure);
     };
   }, [activeNavKey, unreadMessages, notificationsUnread, currentUser?.id, navMounted]);
+
+  // The puck travels empty, then the destination icon appears when it lands.
+  useEffect(() => {
+    if (prevNavKeyRef.current === null) { prevNavKeyRef.current = activeNavKey; return undefined; }
+    if (prevNavKeyRef.current === activeNavKey) return undefined;
+    prevNavKeyRef.current = activeNavKey;
+    setNavMoving(true);
+    if (navMoveTimerRef.current) clearTimeout(navMoveTimerRef.current);
+    navMoveTimerRef.current = setTimeout(() => {
+      navMoveTimerRef.current = null;
+      setNavMoving(false);
+    }, 300);
+    return () => { if (navMoveTimerRef.current) { clearTimeout(navMoveTimerRef.current); navMoveTimerRef.current = null; } };
+  }, [activeNavKey]);
 
   const loadAppData = useCallback(async ({ background = false, feedprintCode } = {}) => {
     if (!background) {
@@ -22404,12 +22421,16 @@ export default function GlintPrototype() {
               )}
             </div>
 
-            <div className="app-nav app-nav--bubble" role="navigation" aria-label="Primary" style={{ "--nav-puck-x": `${navPuck ?? 0}px` }} ref={(el) => { navRef.current = el; if (el) setNavMounted(true); }}>
+            <div className={`app-nav app-nav--bubble ${navMoving ? "is-moving" : ""}`} role="navigation" aria-label="Primary" style={{ "--nav-puck-x": `${navPuck ?? 0}px` }} ref={(el) => { navRef.current = el; if (el) setNavMounted(true); }}>
               <div className="app-nav__bar" aria-hidden="true" />
               {navPuck !== null && ActiveNavIcon && (
                 <span className="app-nav__puck" style={{ left: navPuck }} aria-hidden="true">
-                  <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
-                  <span className="app-nav__puck-label">{activeNavLabel}</span>
+                  {!navMoving && (
+                    <>
+                      <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
+                      <span className="app-nav__puck-label">{activeNavLabel}</span>
+                    </>
+                  )}
                 </span>
               )}
               <div className="app-nav__items">

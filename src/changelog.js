@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.55",
+    date: "2026-12-08",
+    title: "Nav motion, matched to the reference",
+    items: [
+      "The active puck now travels empty and the tab icon lands when it arrives, matching the prototype recording.",
+      "The slide is 300ms, and the puck is a little larger with a deeper notch around its base.",
+      "The active tab name still appears inside the puck; all six actions and our own icons are unchanged.",
+    ],
+  },
+  {
     version: "1.2.54",
     date: "2026-12-08",
     title: "A nav bar that lifts",
