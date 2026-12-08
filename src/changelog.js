@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.58",
+    date: "2026-12-08",
+    title: "The puck stays above the bar",
+    items: [
+      "The active puck is now its own fixed top layer above the nav, so the Messages/Create capsule can no longer clip it mid-slide.",
+      "Tab slots and the capsule have breathing room, so the puck no longer overlaps the capsule at rest.",
+      "The bar sits lower on iPhone, aligned to the safe area, with 16–22px of feed clearance above the puck.",
+      "The nav still starts on the tap and the tab screen swaps in a transition; the icon and label land with the puck.",
+      "The Messages/Create capsule stays enlarged with bigger icons and a 2px lift.",
+    ],
+  },
+  {
     version: "1.2.57",
     date: "2026-12-08",
     title: "The nav responds on the tap",

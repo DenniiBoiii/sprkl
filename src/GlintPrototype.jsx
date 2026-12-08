@@ -20679,7 +20679,7 @@ export default function GlintPrototype() {
   // the optics.
   const navRef = useRef(null);
   const navTabRefs = useRef({});
-  const [navPuck, setNavPuck] = useState(null);
+  const [navPuck, setNavPuck] = useState(null); // { x, y } in viewport pixels
   const [navMounted, setNavMounted] = useState(false);
   const [navMoving, setNavMoving] = useState(false);
   const prevNavKeyRef = useRef(null);
@@ -20689,11 +20689,9 @@ export default function GlintPrototype() {
   const activeNavLabel = { pulse: "Pulse", circles: "Circles", events: "Events", profile: "You" }[activeNavKey] ?? "";
   const measurePuck = useCallback(() => {
     const button = navTabRefs.current[activeNavKey];
-    const nav = navRef.current;
-    if (!button || !nav) { setNavPuck(null); return; }
+    if (!button) { setNavPuck(null); return; }
     const b = button.getBoundingClientRect();
-    const n = nav.getBoundingClientRect();
-    setNavPuck(b.left - n.left + b.width / 2);
+    setNavPuck({ x: b.left + b.width / 2, y: b.top + b.height / 2 - 28 });
   }, [activeNavKey]);
 
   // Measure before paint so the active state and the puck target land in the
@@ -20704,8 +20702,7 @@ export default function GlintPrototype() {
     const nav = navRef.current;
     if (!button || !nav) { setNavPuck(null); return; }
     const b = button.getBoundingClientRect();
-    const n = nav.getBoundingClientRect();
-    setNavPuck(b.left - n.left + b.width / 2);
+    setNavPuck({ x: b.left + b.width / 2, y: b.top + b.height / 2 - 28 });
     if (prevNavKeyRef.current === null) { prevNavKeyRef.current = activeNavKey; return; }
     if (prevNavKeyRef.current === activeNavKey) return;
     prevNavKeyRef.current = activeNavKey;
@@ -22440,16 +22437,6 @@ export default function GlintPrototype() {
 
             <div className={`app-nav app-nav--bubble ${navMoving ? "is-moving" : ""}`} role="navigation" aria-label="Primary" style={{ "--nav-puck-x": `${navPuck ?? 0}px` }} ref={(el) => { navRef.current = el; if (el) setNavMounted(true); }}>
               <div className="app-nav__bar" aria-hidden="true" />
-              {navPuck !== null && ActiveNavIcon && (
-                <span className="app-nav__puck" style={{ transform: `translateX(${navPuck ?? 0}px)` }} aria-hidden="true">
-                  {!navMoving && (
-                    <>
-                      <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
-                      <span className="app-nav__puck-label">{activeNavLabel}</span>
-                    </>
-                  )}
-                </span>
-              )}
               <div className="app-nav__items">
                 <button
                   ref={(el) => { navTabRefs.current.pulse = el; }}
@@ -22498,6 +22485,16 @@ export default function GlintPrototype() {
                 </button>
               </div>
             </div>
+              {navPuck !== null && ActiveNavIcon && (
+                <span className="app-nav__puck" style={navPuck ? { transform: `translate3d(${navPuck.x}px, ${navPuck.y}px, 0)` } : undefined} aria-hidden="true">
+                  {!navMoving && (
+                    <>
+                      <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
+                      <span className="app-nav__puck-label">{activeNavLabel}</span>
+                    </>
+                  )}
+                </span>
+              )}
 
             <Toaster />
           </>
