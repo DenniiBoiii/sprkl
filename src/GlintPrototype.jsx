@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useEffect, useCallback } from "react";
+import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, startTransition } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
 import { Keyboard } from "@capacitor/keyboard";
@@ -1392,7 +1392,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       )}
 
       {/* right action rail */}
-      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 118px)" }}>
+      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 114px)" }}>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
           aria-label={`View ${item.user}'s profile`}
@@ -1457,7 +1457,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       </div>
 
       {/* caption block */}
-      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 118px)" }}>
+      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 114px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
@@ -20457,6 +20457,9 @@ function useScreenTimeLimit(limit) {
 
 export default function GlintPrototype() {
   const [tab, setTab] = useState("pulse");
+  // The nav switches immediately; the heavier tab screen swaps in a transition
+  // so the puck animation is never blocked by mounting the feed / circles.
+  const [screenTab, setScreenTab] = useState("pulse");
   // Wide screens get the desktop workspace; phones (and tablets, even when
   // they report a wide viewport) keep the edge-to-edge native shape.
   const desktopViewport = useMediaQuery("(min-width: 900px)");
@@ -20680,44 +20683,53 @@ export default function GlintPrototype() {
   const [navMounted, setNavMounted] = useState(false);
   const [navMoving, setNavMoving] = useState(false);
   const prevNavKeyRef = useRef(null);
-  const navMoveTimerRef = useRef(null);
   useLiquidGlass(navRef, { blur: 24, saturate: 1.4, scale: -80, chroma: 3, border: 0.14 });
   const activeNavKey = panelOpen === "profile" ? "profile" : tab;
   const ActiveNavIcon = { pulse: Sparkles, circles: CircleDashed, events: Calendar, profile: User }[activeNavKey] ?? null;
   const activeNavLabel = { pulse: "Pulse", circles: "Circles", events: "Events", profile: "You" }[activeNavKey] ?? "";
-  useEffect(() => {
-    const measure = () => {
-      const button = navTabRefs.current[activeNavKey];
-      const nav = navRef.current;
-      if (!button || !nav) { setNavPuck(null); return; }
-      const b = button.getBoundingClientRect();
-      const n = nav.getBoundingClientRect();
-      setNavPuck(b.left - n.left + b.width / 2);
-    };
-    const frame = requestAnimationFrame(measure);
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    if (observer && navRef.current) observer.observe(navRef.current);
-    window.addEventListener("resize", measure);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [activeNavKey, currentUser?.id, navMounted]);
+  const measurePuck = useCallback(() => {
+    const button = navTabRefs.current[activeNavKey];
+    const nav = navRef.current;
+    if (!button || !nav) { setNavPuck(null); return; }
+    const b = button.getBoundingClientRect();
+    const n = nav.getBoundingClientRect();
+    setNavPuck(b.left - n.left + b.width / 2);
+  }, [activeNavKey]);
 
-  // The puck travels empty, then the destination icon appears when it lands.
-  useEffect(() => {
-    if (prevNavKeyRef.current === null) { prevNavKeyRef.current = activeNavKey; return undefined; }
-    if (prevNavKeyRef.current === activeNavKey) return undefined;
+  // Measure before paint so the active state and the puck target land in the
+  // same frame. Updating this in useEffect left one painted frame with the
+  // icon in the wrong place, which read as flicker.
+  useLayoutEffect(() => {
+    const button = navTabRefs.current[activeNavKey];
+    const nav = navRef.current;
+    if (!button || !nav) { setNavPuck(null); return; }
+    const b = button.getBoundingClientRect();
+    const n = nav.getBoundingClientRect();
+    setNavPuck(b.left - n.left + b.width / 2);
+    if (prevNavKeyRef.current === null) { prevNavKeyRef.current = activeNavKey; return; }
+    if (prevNavKeyRef.current === activeNavKey) return;
     prevNavKeyRef.current = activeNavKey;
     setNavMoving(true);
-    if (navMoveTimerRef.current) clearTimeout(navMoveTimerRef.current);
-    navMoveTimerRef.current = setTimeout(() => {
-      navMoveTimerRef.current = null;
-      setNavMoving(false);
-    }, 300);
-    return () => { if (navMoveTimerRef.current) { clearTimeout(navMoveTimerRef.current); navMoveTimerRef.current = null; } };
-  }, [activeNavKey]);
+  }, [activeNavKey, navMounted, currentUser?.id]);
+
+  useLayoutEffect(() => {
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measurePuck) : null;
+    if (observer && navRef.current) observer.observe(navRef.current);
+    window.addEventListener("resize", measurePuck);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measurePuck);
+    };
+  }, [measurePuck, navMounted]);
+
+  // Start the landing timer after the first painted frame of the slide, not at
+  // the tap. A fixed timer from the tap could expire while a heavy tab was
+  // still rendering, then reveal the icon before the puck had moved.
+  useEffect(() => {
+    if (!navMoving) return undefined;
+    const timer = setTimeout(() => setNavMoving(false), 300);
+    return () => clearTimeout(timer);
+  }, [activeNavKey, navMoving]);
 
   const loadAppData = useCallback(async ({ background = false, feedprintCode } = {}) => {
     if (!background) {
@@ -21255,6 +21267,11 @@ export default function GlintPrototype() {
     setProfileUserId(null);
     setShareTarget(null);
   };
+
+  useEffect(() => {
+    if (screenTab === tab) return;
+    startTransition(() => setScreenTab(tab));
+  }, [tab, screenTab]);
 
   const navigateToTab = (nextTab) => {
     hapticSelect();
@@ -21829,7 +21846,7 @@ export default function GlintPrototype() {
   // plays audio only while nothing is stacked on top of it, so opening the
   // viewer, comments or a panel doesn't leave two clips talking at once.
   const feedOnTop =
-    tab === "pulse" &&
+    screenTab === "pulse" &&
     panelOpen === null &&
     profileUserId === null &&
     !searchOpen &&
@@ -21942,10 +21959,10 @@ export default function GlintPrototype() {
                   {/* The brand/feed-switch bar belongs to the Pulse feed. Circles
                       and Events have their own title rows, so drawing this one
                       there just overlapped them. */}
-                  {tab === "pulse" && (
+                  {screenTab === "pulse" && (
                     <>
                       <AppHeader
-                        tab={tab}
+                        tab={screenTab}
                         feedMode={currentUser?.feedMode}
                         onFeedModeChange={handleFeedModeChange}
                         onOpenSearch={() => { setSearchQuery(""); setSearchInitialTab(null); setSearchOpen(true); }}
@@ -21972,7 +21989,7 @@ export default function GlintPrototype() {
                     </>
                   )}
 
-                  {tab === "pulse" && (
+                  {screenTab === "pulse" && (
                     <PulseScreen
                       pulses={pulses}
                       active={feedOnTop}
@@ -21996,7 +22013,7 @@ export default function GlintPrototype() {
                       onActiveChange={setActivePulse}
                     />
                   )}
-                  {tab === "circles" && (
+                  {screenTab === "circles" && (
                     <CirclesScreen
                       circles={circles}
                       unreadMessages={unreadMessages}
@@ -22007,7 +22024,7 @@ export default function GlintPrototype() {
                       onOpenProfile={() => setPanelOpen("profile")}
                     />
                   )}
-                  {tab === "events" && (
+                  {screenTab === "events" && (
                     <EventsScreen
                       events={events}
                       currentUser={currentUser}

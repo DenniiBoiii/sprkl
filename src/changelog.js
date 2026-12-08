@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.57",
+    date: "2026-12-08",
+    title: "The nav responds on the tap",
+    items: [
+      "The active tab and the puck target now commit before paint, and the heavy tab screen swaps in a transition. The puck starts moving on the tap instead of waiting for the screen to render.",
+      "The landing timer starts after the first painted frame and restarts on rapid taps, so the icon and label no longer appear early or flicker.",
+      "The bar sits lower on iPhone, aligned to the safe area, and the feed keeps 16–22px of clearance above the raised puck.",
+      "The Messages/Create capsule stays enlarged with bigger icons and a 2px lift.",
+    ],
+  },
+  {
     version: "1.2.56",
     date: "2026-12-08",
     title: "Smoother nav, more breathing room",
