@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.59",
+    date: "2026-12-08",
+    title: "The nav moves on the tap, not after the app",
+    items: [
+      "The bottom nav is now its own memoized component. A tap updates only the nav, paints, and only then starts the next tab screen in a transition.",
+      "Tab centres are measured once on mount and resize. A tap no longer forces a layout read of the whole feed, which was costing the first tap.",
+      "The active icon now rises into the puck and the old icon drops back into the bar. There is no empty puck, no delayed icon, and no pop-in after 300ms.",
+      "The capsule sits below the puck and the icons sit above it, so nothing clips the puck as it crosses the middle.",
+      "The bar stays lower on iPhone with 16–22px of feed clearance.",
+    ],
+  },
+  {
     version: "1.2.58",
     date: "2026-12-08",
     title: "The puck stays above the bar",

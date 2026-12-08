@@ -509,7 +509,6 @@ video { display: block; }
 }
 .app-nav__items {
   position: relative;
-  z-index: 1;
   height: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr auto 1fr 1fr;
@@ -521,6 +520,7 @@ video { display: block; }
 
 .nav-item {
   position: relative;
+  z-index: 3;
   width: 44px;
   height: 48px;
   min-width: 44px;
@@ -532,65 +532,53 @@ video { display: block; }
   justify-content: center;
   color: rgba(255, 255, 255, 0.62);
   border-radius: 16px;
-  transition: color 180ms ease, transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  transition: color 180ms ease;
 }
 .nav-item__icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity 180ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease;
 }
 .nav-item.is-active { color: var(--glint-1); }
-.nav-item.is-active .nav-item__icon { opacity: 0; transform: translateY(-10px) scale(0.55); }
-.app-nav.is-moving .nav-item.is-active .nav-item__icon { opacity: 1; transform: none; transition: none; }
-.nav-item.is-active::before {
-  content: "";
+.nav-item.is-active .nav-item__icon { transform: translateY(-33px) scale(0.92); }
+.nav-item__label {
   position: absolute;
+  top: 3px;
   left: 50%;
-  top: -40px;
   width: 64px;
-  height: 104px;
-  transform: translateX(-50%);
-  border-radius: 32px;
+  margin-left: -32px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.92);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 160ms ease 80ms, transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
 }
+.nav-item.is-active .nav-item__label { opacity: 1; transform: translateY(0); }
 .nav-item:not(.is-active):active { transform: scale(0.96); }
 @media (hover: hover) {
   .nav-item:not(.is-active):hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
 }
 
 .app-nav__puck {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   width: 64px;
   height: 64px;
   margin: -32px 0 0 -32px;
   border-radius: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  color: var(--glint-1);
   background: #0A0E0B;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 -10px 20px rgba(0, 0, 0, 0.22);
-  z-index: 25;
+  z-index: 2;
   pointer-events: none;
-  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.app-nav__puck-icon { animation: navPuckIn 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-.app-nav__puck-label {
-  font-family: var(--font-display);
-  font-size: 8.5px;
-  font-weight: 700;
-  line-height: 1;
-  color: rgba(255, 255, 255, 0.9);
-}
-@keyframes navPuckIn {
-  from { opacity: 0; transform: scale(0.65); }
-  to { opacity: 1; transform: scale(1); }
-}
-
+.app-nav__puck.is-ready { transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1); }
 
 .app-nav .create-control {
   position: relative;
@@ -614,13 +602,13 @@ video { display: block; }
   .app-nav .create-control,
   .app-nav .create-control--split { width: 96px; margin-left: 14px; margin-right: 14px; }
   .app-nav__puck { width: 56px; height: 56px; margin: -28px 0 0 -28px; }
-  .nav-item.is-active::before { top: -36px; width: 56px; height: 96px; }
+  .nav-item__label { width: 56px; margin-left: -28px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-nav__puck { transition: none; }
-  .nav-item__icon { transition: none; }
-  .app-nav__puck-icon { animation: none; }
+  .app-nav__puck,
+  .nav-item__icon,
+  .nav-item__label { transition: none; }
 }
 
 /* The raised Create control — a flat, fully-opaque, button-like action. */

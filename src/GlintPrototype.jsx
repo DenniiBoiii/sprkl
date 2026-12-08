@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, startTransition } from "react";
+import { Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallback, startTransition } from "react";
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
 import { Keyboard } from "@capacitor/keyboard";
@@ -654,6 +654,137 @@ function ProfileBanner({ banner, bannerUrl, focusX, focusY, zoom }) {
   if (!banner || banner === "none") return null;
   return <div className={`profile-banner profile-banner--${banner}`} aria-hidden="true" />;
 }
+
+// ---------------------------------------------------------------------------
+// Bottom navigation
+//
+// Kept as its own memoized island. A tap changes this component's local active
+// state and starts the CSS transitions immediately; the heavier tab screen is
+// updated by the parent inside startTransition. That is what makes the puck
+// start on the tap instead of after the app has re-rendered.
+// ---------------------------------------------------------------------------
+const NAV_ITEMS = [
+  { key: "pulse", label: "Pulse", aria: "Pulse feed", Icon: Sparkles },
+  { key: "circles", label: "Circles", aria: "Circles", Icon: CircleDashed },
+  { key: "events", label: "Events", aria: "Events", Icon: Calendar },
+  { key: "profile", label: "You", aria: "Your profile", Icon: User },
+];
+
+const BottomNav = memo(function BottomNav({ active, onSelect, onMessages, onCreate }) {
+  const [current, setCurrent] = useState(active);
+  const [puck, setPuck] = useState(null);
+  const [ready, setReady] = useState(false);
+  const navRef = useRef(null);
+  const itemRefs = useRef({});
+  const pendingRef = useRef(null);
+  const positionsRef = useRef({});
+  const currentRef = useRef(current);
+  currentRef.current = current;
+
+  // Tab centres are measured once, on mount and resize. A tap must never read
+  // layout: getBoundingClientRect mid-gesture forces a synchronous layout of
+  // the whole feed and is what made the first tap wait.
+  const measurePositions = useCallback(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const n = nav.getBoundingClientRect();
+    const next = {};
+    for (const item of NAV_ITEMS) {
+      const el = itemRefs.current[item.key];
+      if (!el) continue;
+      const b = el.getBoundingClientRect();
+      next[item.key] = { x: b.left - n.left + b.width / 2, y: b.top - n.top + b.height / 2 - 28 };
+    }
+    positionsRef.current = next;
+    const at = next[currentRef.current];
+    if (at) setPuck(at);
+  }, []);
+
+  useLayoutEffect(() => {
+    measurePositions();
+    const frame = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, [measurePositions]);
+
+  useEffect(() => {
+    const onResize = () => measurePositions();
+    window.addEventListener("resize", onResize);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    if (observer && navRef.current) observer.observe(navRef.current);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+    };
+  }, [measurePositions]);
+
+  // The parent's active tab arrives after its transition commits. While a tap
+  // is pending, keep the local selection so the parent's intermediate renders
+  // can never snap the puck back.
+  useEffect(() => {
+    if (pendingRef.current === active) pendingRef.current = null;
+    if (pendingRef.current !== null) return;
+    if (active === currentRef.current) return;
+    setCurrent(active);
+    const at = positionsRef.current[active];
+    if (at) setPuck(at);
+  }, [active]);
+
+  const choose = (key) => {
+    pendingRef.current = key;
+    setCurrent(key);
+    const at = positionsRef.current[key];
+    if (at) setPuck(at);
+    onSelect(key);
+  };
+
+  return (
+    <div className="app-nav app-nav--bubble" role="navigation" aria-label="Primary" ref={navRef}>
+      <div className="app-nav__bar" aria-hidden="true" />
+      <span
+        className={`app-nav__puck ${ready ? "is-ready" : ""}`}
+        style={puck ? { transform: `translate3d(${puck.x}px, ${puck.y}px, 0)` } : undefined}
+        aria-hidden="true"
+      />
+      <div className="app-nav__items">
+        {NAV_ITEMS.slice(0, 2).map(({ key, label, aria, Icon }) => (
+          <button
+            key={key}
+            ref={(el) => { itemRefs.current[key] = el; }}
+            onClick={() => choose(key)}
+            aria-label={aria}
+            aria-current={current === key ? "page" : undefined}
+            className={`nav-item ${current === key ? "is-active" : ""}`}
+          >
+            <span className="nav-item__icon"><Icon size={23} strokeWidth={2.1} /></span>
+            <span className="nav-item__label">{label}</span>
+          </button>
+        ))}
+        <div className="create-control create-control--split">
+          <button onClick={onMessages} aria-label="Messages" className="create-split__btn">
+            <Send size={20} strokeWidth={2.2} />
+          </button>
+          <span className="create-split__divider" aria-hidden="true" />
+          <button onClick={onCreate} aria-label="Create" className="create-split__btn">
+            <Plus size={26} strokeWidth={2.5} />
+          </button>
+        </div>
+        {NAV_ITEMS.slice(2).map(({ key, label, aria, Icon }) => (
+          <button
+            key={key}
+            ref={(el) => { itemRefs.current[key] = el; }}
+            onClick={() => choose(key)}
+            aria-label={aria}
+            aria-current={current === key ? "page" : undefined}
+            className={`nav-item ${current === key ? "is-active" : ""}`}
+          >
+            <span className="nav-item__icon"><Icon size={23} strokeWidth={2.1} /></span>
+            <span className="nav-item__label">{label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 function AppHeader({ tab, feedMode, onFeedModeChange, onOpenSearch, onOpenFeedprint, activeFeedprint, onClearFeedprint }) {
   const headerRef = useRef(null);
@@ -9343,7 +9474,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       el.classList.add("comment-highlight");
       setTimeout(() => el.classList.remove("comment-highlight"), 2600);
-    }, 120);
+    }, 48);
     return () => clearTimeout(timer);
   }, [initialCommentId, loading, comments]);
 
@@ -20674,59 +20805,24 @@ export default function GlintPrototype() {
   const [transferCallTargets, setTransferCallTargets] = useState([]);
   const [groupCallSession, setGroupCallSession] = useState(null); // active/incoming mesh group call | null
 
-  // Real liquid-glass refraction on the bottom dock (Chromium) with frosted
-  // fallback elsewhere. The CSS owns the tint/highlight/border; the lib owns
-  // the optics.
-  const navRef = useRef(null);
-  const navTabRefs = useRef({});
-  const [navPuck, setNavPuck] = useState(null); // { x, y } in viewport pixels
-  const [navMounted, setNavMounted] = useState(false);
-  const [navMoving, setNavMoving] = useState(false);
-  const prevNavKeyRef = useRef(null);
-  useLiquidGlass(navRef, { blur: 24, saturate: 1.4, scale: -80, chroma: 3, border: 0.14 });
   const activeNavKey = panelOpen === "profile" ? "profile" : tab;
-  const ActiveNavIcon = { pulse: Sparkles, circles: CircleDashed, events: Calendar, profile: User }[activeNavKey] ?? null;
-  const activeNavLabel = { pulse: "Pulse", circles: "Circles", events: "Events", profile: "You" }[activeNavKey] ?? "";
-  const measurePuck = useCallback(() => {
-    const button = navTabRefs.current[activeNavKey];
-    if (!button) { setNavPuck(null); return; }
-    const b = button.getBoundingClientRect();
-    setNavPuck({ x: b.left + b.width / 2, y: b.top + b.height / 2 - 28 });
-  }, [activeNavKey]);
-
-  // Measure before paint so the active state and the puck target land in the
-  // same frame. Updating this in useEffect left one painted frame with the
-  // icon in the wrong place, which read as flicker.
-  useLayoutEffect(() => {
-    const button = navTabRefs.current[activeNavKey];
-    const nav = navRef.current;
-    if (!button || !nav) { setNavPuck(null); return; }
-    const b = button.getBoundingClientRect();
-    setNavPuck({ x: b.left + b.width / 2, y: b.top + b.height / 2 - 28 });
-    if (prevNavKeyRef.current === null) { prevNavKeyRef.current = activeNavKey; return; }
-    if (prevNavKeyRef.current === activeNavKey) return;
-    prevNavKeyRef.current = activeNavKey;
-    setNavMoving(true);
-  }, [activeNavKey, navMounted, currentUser?.id]);
-
-  useLayoutEffect(() => {
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measurePuck) : null;
-    if (observer && navRef.current) observer.observe(navRef.current);
-    window.addEventListener("resize", measurePuck);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measurePuck);
-    };
-  }, [measurePuck, navMounted]);
-
-  // Start the landing timer after the first painted frame of the slide, not at
-  // the tap. A fixed timer from the tap could expire while a heavy tab was
-  // still rendering, then reveal the icon before the puck had moved.
-  useEffect(() => {
-    if (!navMoving) return undefined;
-    const timer = setTimeout(() => setNavMoving(false), 300);
-    return () => clearTimeout(timer);
-  }, [activeNavKey, navMoving]);
+  // Stable handlers for the memoized nav. A tab tap updates the nav's local
+  // state immediately; the app tree (tab + screen) is the transition.
+  const navActionsRef = useRef({});
+  const navSelectSeqRef = useRef(0);
+  const navSelect = useCallback((key) => {
+    hapticSelect();
+    // Give the nav two frames to paint its own state before the app tree
+    // starts rendering the next tab. The nav animation is compositor-only;
+    // the screen can catch up after it has started.
+    const seq = ++navSelectSeqRef.current;
+    setTimeout(() => {
+      if (seq !== navSelectSeqRef.current) return;
+      startTransition(() => navActionsRef.current.select(key));
+    }, 48);
+  }, []);
+  const navMessages = useCallback(() => navActionsRef.current.messages(), []);
+  const navCreate = useCallback(() => navActionsRef.current.create(), []);
 
   const loadAppData = useCallback(async ({ background = false, feedprintCode } = {}) => {
     if (!background) {
@@ -21270,10 +21366,11 @@ export default function GlintPrototype() {
     startTransition(() => setScreenTab(tab));
   }, [tab, screenTab]);
 
-  const navigateToTab = (nextTab) => {
-    hapticSelect();
+  const navigateToTab = (nextTab, { haptic = true } = {}) => {
+    if (haptic) hapticSelect();
     closeAllOverlays();
     setTab(nextTab);
+    startTransition(() => setScreenTab(nextTab));
   };
 
   // Straight to the camera, the way the raised button works in every
@@ -21862,6 +21959,15 @@ export default function GlintPrototype() {
     shareTarget === null &&
     repostTarget === null;
 
+  navActionsRef.current = {
+    select: (key) => {
+      if (key === "profile") { setPanelOpen("profile"); return; }
+      navigateToTab(key, { haptic: false });
+    },
+    messages: () => handleOpenMessages(),
+    create: () => openCreateSheet(),
+  };
+
   const desktopChrome = desktopViewport && !mobileOrNative && !!currentUser;
 
   return (
@@ -22435,66 +22541,7 @@ export default function GlintPrototype() {
               )}
             </div>
 
-            <div className={`app-nav app-nav--bubble ${navMoving ? "is-moving" : ""}`} role="navigation" aria-label="Primary" style={{ "--nav-puck-x": `${navPuck ?? 0}px` }} ref={(el) => { navRef.current = el; if (el) setNavMounted(true); }}>
-              <div className="app-nav__bar" aria-hidden="true" />
-              <div className="app-nav__items">
-                <button
-                  ref={(el) => { navTabRefs.current.pulse = el; }}
-                  onClick={() => navigateToTab("pulse")}
-                  aria-label="Pulse feed"
-                  aria-current={tab === "pulse" && panelOpen !== "profile" ? "page" : undefined}
-                  className={`nav-item ${tab === "pulse" && panelOpen !== "profile" ? "is-active" : ""}`}
-                >
-                  <span className="nav-item__icon"><Sparkles size={23} strokeWidth={2.1} /></span>
-                </button>
-                <button
-                  ref={(el) => { navTabRefs.current.circles = el; }}
-                  onClick={() => navigateToTab("circles")}
-                  aria-label="Circles"
-                  aria-current={tab === "circles" && panelOpen !== "profile" ? "page" : undefined}
-                  className={`nav-item ${tab === "circles" && panelOpen !== "profile" ? "is-active" : ""}`}
-                >
-                  <span className="nav-item__icon"><CircleDashed size={23} strokeWidth={2.1} /></span>
-                </button>
-                <div className="create-control create-control--split">
-                  <button onClick={handleOpenMessages} aria-label="Messages" className="create-split__btn">
-                    <Send size={20} strokeWidth={2.2} />
-                  </button>
-                  <span className="create-split__divider" aria-hidden="true" />
-                  <button onClick={openCreateSheet} aria-label="Create" className="create-split__btn">
-                    <Plus size={26} strokeWidth={2.5} />
-                  </button>
-                </div>
-                <button
-                  ref={(el) => { navTabRefs.current.events = el; }}
-                  onClick={() => navigateToTab("events")}
-                  aria-label="Events"
-                  aria-current={tab === "events" && panelOpen !== "profile" ? "page" : undefined}
-                  className={`nav-item ${tab === "events" && panelOpen !== "profile" ? "is-active" : ""}`}
-                >
-                  <span className="nav-item__icon"><Calendar size={23} strokeWidth={2.1} /></span>
-                </button>
-                <button
-                  ref={(el) => { navTabRefs.current.profile = el; }}
-                  onClick={() => setPanelOpen("profile")}
-                  aria-label="Your profile"
-                  aria-current={panelOpen === "profile" ? "page" : undefined}
-                  className={`nav-item ${panelOpen === "profile" ? "is-active" : ""}`}
-                >
-                  <span className="nav-item__icon"><User size={23} strokeWidth={2.1} /></span>
-                </button>
-              </div>
-            </div>
-              {navPuck !== null && ActiveNavIcon && (
-                <span className="app-nav__puck" style={navPuck ? { transform: `translate3d(${navPuck.x}px, ${navPuck.y}px, 0)` } : undefined} aria-hidden="true">
-                  {!navMoving && (
-                    <>
-                      <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
-                      <span className="app-nav__puck-label">{activeNavLabel}</span>
-                    </>
-                  )}
-                </span>
-              )}
+            <BottomNav active={activeNavKey} onSelect={navSelect} onMessages={navMessages} onCreate={navCreate} />
 
             <Toaster />
           </>
