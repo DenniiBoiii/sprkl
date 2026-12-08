@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.60",
+    date: "2026-12-09",
+    title: "Dissolve between clips",
+    items: [
+      "Editor → Transition: Hard cut or Dissolve. Each dissolve overlaps the cut by 0.4s, shortened for very short clips.",
+      "Text, stickers and music after a cut are re-timed to the shorter baked timeline, so they stay on the shot they were placed on.",
+      "The editor shows the final length after overlaps and refuses a project that drops below the 3s minimum.",
+      "The transition is saved in project drafts and baked server-side with ffmpeg.",
+    ],
+  },
+  {
     version: "1.2.59",
     date: "2026-12-08",
     title: "The nav moves on the tap, not after the app",

@@ -39,6 +39,7 @@ import {
   clipExtForMime,
   saveClip,
   stitchClips,
+  parseTransition,
   parseClipEdits,
   parseOverlayEdits,
   parseAudioEdits,
@@ -2927,16 +2928,18 @@ app.post("/media/stitch", requireAuth, async (req: Request, res: Response) => {
   let edits
   let overlays
   let audioTracks
+  let transition
   try {
     edits = parseClipEdits(req.body?.clips)
     overlays = parseOverlayEdits(req.body?.overlays)
     audioTracks = parseAudioEdits(req.body?.audio)
+    transition = parseTransition(req.body?.transition)
   } catch (err: any) {
     return res.status(err instanceof MediaError ? err.status : 400).json({ error: err.message ?? "invalid timeline" })
   }
   const baked = `${newTempPath()}.mp4`
   try {
-    await stitchClips(edits, baked, overlays, audioTracks)
+    await stitchClips(edits, baked, overlays, audioTracks, transition)
     const processed = await processUpload(baked, DEFAULT_EFFECTS)
     res.status(201).json({ ...processed, sizeBytes: fs.statSync(baked).size })
   } catch (err: any) {

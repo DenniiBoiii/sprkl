@@ -594,10 +594,50 @@ export function parseAudioEdits(raw: unknown): AudioEdit[] {
   })
 }
 
-export async function stitchClips(edits: ClipEdit[], dest: string, overlays: OverlayEdit[] = [], audioTracks: AudioEdit[] = []): Promise<number> {
+export type ClipTransition = "none" | "dissolve"
+
+export function parseTransition(raw: unknown): ClipTransition {
+  return raw === "dissolve" ? "dissolve" : "none"
+}
+
+export async function stitchClips(edits: ClipEdit[], dest: string, overlays: OverlayEdit[] = [], audioTracks: AudioEdit[] = [], transition: ClipTransition = "none"): Promise<number> {
   // Validate the finished length before spending time on ffmpeg. Sum of each
-  // window divided by its speed is the actual output length.
-  const outputSeconds = edits.reduce((n, e) => n + (e.end - e.start) / e.speed, 0)
+  // window divided by its speed is the actual length when every cut is hard.
+  const lengths = edits.map((e) => (e.end - e.start) / e.speed)
+  const baseSeconds = lengths.reduce((n, len) => n + len, 0)
+  const overlap = transition === "dissolve" && edits.length > 1
+    ? Math.min(0.4, Math.min(...lengths) / 2)
+    : 0
+  const dissolve = overlap >= 0.1
+  const outputSeconds = baseSeconds - (dissolve ? overlap * (edits.length - 1) : 0)
+
+  // When clips overlap, every layer and music cue after a cut also moves
+  // earlier by one overlap. Map those client-side times onto the baked
+  // timeline so text and sound stay attached to the shot they were placed on.
+  const cutTimes: number[] = []
+  let cutAt = 0
+  for (let i = 0; i < lengths.length - 1; i += 1) {
+    cutAt += lengths[i]
+    cutTimes.push(cutAt)
+  }
+  const mapTime = (t: number) => {
+    let shift = 0
+    for (const cut of cutTimes) {
+      if (t >= cut) shift += overlap
+      else break
+    }
+    return Math.max(0, Math.min(outputSeconds, t - shift))
+  }
+  const placedOverlays = dissolve
+    ? overlays.map((o) => {
+        const start = mapTime(o.start)
+        return { ...o, start, end: Math.max(start + 0.1, mapTime(o.end)) }
+      })
+    : overlays
+  const placedAudioTracks = dissolve
+    ? audioTracks.map((a) => ({ ...a, timelineStart: mapTime(a.timelineStart) }))
+    : audioTracks
+
   if (outputSeconds > SPEC.maxDurationSeconds + DURATION_TOLERANCE_S) {
     throw new MediaError(`that project is ${outputSeconds.toFixed(1)}s — Sprkl accepts up to ${SPEC.maxDurationSeconds}s`, 413)
   }
@@ -624,12 +664,12 @@ export async function stitchClips(edits: ClipEdit[], dest: string, overlays: Ove
   // Overlay PNGs are full-frame transparent images. The client already placed
   // the text/sticker at its final pixel position on that canvas.
   const overlayInputStart = nextInput
-  overlays.forEach((o) => args.push("-i", keyPath(o.key)))
-  nextInput += overlays.length
+  placedOverlays.forEach((o) => args.push("-i", keyPath(o.key)))
+  nextInput += placedOverlays.length
 
   // Extra audio (music / voiceover) comes after the video + overlay inputs.
   const audioInputStart = nextInput
-  audioTracks.forEach((a) => {
+  placedAudioTracks.forEach((a) => {
     args.push("-ss", String(a.sourceStart), "-t", String(a.duration), "-i", keyPath(a.key))
     nextInput += 1
   })
@@ -647,6 +687,7 @@ export async function stitchClips(edits: ClipEdit[], dest: string, overlays: Ove
     const grade = gradeChain(e)
     if (grade) video.push(grade)
     video.push(NORMALIZE_FILTER)
+    if (dissolve) video.push("fps=30", "settb=AVTB")
     chains.push(video.join(",") + `[v${i}]`)
 
     const silent = silentInput[i] !== undefined
@@ -656,27 +697,47 @@ export async function stitchClips(edits: ClipEdit[], dest: string, overlays: Ove
     const outLen = (e.end - e.start) / e.speed
     chains.push(
       `[${aIdx}:a:0]atrim=start=${aStart}:end=${aEnd},asetpts=PTS-STARTPTS,` +
-      `atempo=${e.speed},aresample=async=1,apad,atrim=duration=${outLen}[a${i}]`
+      `atempo=${e.speed},aresample=async=1` +
+      (dissolve ? `,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo` : "") +
+      `,apad,atrim=duration=${outLen}[a${i}]`
     )
     labels.push(`[v${i}][a${i}]`)
   })
-  chains.push(`${labels.join("")}concat=n=${edits.length}:v=1:a=1[v][a]`)
-  let videoLabel = "v"
-  overlays.forEach((o, i) => {
+  let videoLabel: string
+  let audioLabel: string
+  if (dissolve) {
+    videoLabel = "v0"
+    audioLabel = "a0"
+    let elapsed = lengths[0]
+    for (let i = 1; i < edits.length; i += 1) {
+      const nextVideo = `xv${i}`
+      const nextAudio = `xa${i}`
+      const offset = Math.max(0, elapsed - overlap)
+      chains.push(`[${videoLabel}][v${i}]xfade=transition=fade:duration=${overlap}:offset=${offset.toFixed(3)}[${nextVideo}]`)
+      chains.push(`[${audioLabel}][a${i}]acrossfade=d=${overlap}:c1=tri:c2=tri[${nextAudio}]`)
+      videoLabel = nextVideo
+      audioLabel = nextAudio
+      elapsed += lengths[i] - overlap
+    }
+  } else {
+    chains.push(`${labels.join("")}concat=n=${edits.length}:v=1:a=1[v][a]`)
+    videoLabel = "v"
+    audioLabel = "a"
+  }
+  placedOverlays.forEach((o, i) => {
     const next = `layer${i}`
     chains.push(`[${videoLabel}][${overlayInputStart + i}:v:0]overlay=0:0:enable='between(t,${o.start},${o.end})'[${next}]`)
     videoLabel = next
   })
 
-  let audioLabel = "a"
-  if (audioTracks.length) {
+  if (placedAudioTracks.length) {
     // The original camera audio can be lowered under a music/voiceover track.
-    if (audioTracks.some((a) => a.duck)) {
+    if (placedAudioTracks.some((a) => a.duck)) {
       chains.push(`[${audioLabel}]volume=0.25[ducked]`)
       audioLabel = "ducked"
     }
     const mixLabels = [audioLabel]
-    audioTracks.forEach((a, i) => {
+    placedAudioTracks.forEach((a, i) => {
       const delay = Math.round(a.timelineStart * 1000)
       const next = `mix${i}`
       chains.push(

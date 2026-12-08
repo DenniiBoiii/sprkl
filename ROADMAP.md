@@ -1,9 +1,25 @@
 # sprkl roadmap
 
-*Last updated 2026-12-08. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-09. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Now / next
+
+### Interface and navigation
+**Status: bottom dock redesigned in v1.2.54–v1.2.59; editor transitions in
+v1.2.60.**
+
+Shipped:
+
+- A floating graphite dock with a raised active puck. The active icon rises
+  into the puck and the previous icon drops back into the bar.
+- The dock is a memoized local component, so a tap paints the nav before the
+  heavier tab screen renders. Tab centres are cached, not read during a tap.
+- The Messages/Create capsule sits below the puck and the icons above it, so
+  the puck can cross the middle without being clipped.
+- Safe-area placement and 16–22px of feed clearance above the puck.
+- Dissolve transitions between editor clips, with text and music re-timed to
+  the shortened bake.
 
 ### Settings, data and live centre
 **Status: shipped in v1.2.17.**
@@ -66,7 +82,8 @@ Shipped in v1.2.46:
 
 Next for live:
 
-- A public replay library and a one-tap clip button during a live.
+- A public replay library. The one-tap 10-second clip button shipped in
+  v1.2.54.
 - Slow-mode countdown in chat and more live moderation tools.
 - A larger room needs an SFU and recording; TURN config is already wired.
 
@@ -88,7 +105,7 @@ capacity plan before it ships.
 ### Messaging and calls parity
 **Status: nested threads, custom device folders, warm call transfer, video
 voicemail and an encrypted-media badge shipped through v1.2.53. Remaining:
-captions and beauty filters.**
+live captions and beauty filters.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -305,9 +322,9 @@ Next editor improvements, learned from TikTok's NLE/CutSame editor and
 Instagram's JumpCut/IGLU editor:
 
 - A save-draft action from every editor step and select-all/delete-selected.
-- Timeline: keyframes and transitions are still open. Ripple delete, split at
-  the playhead, multi-track layers, audio waveforms and a beat grid shipped
-  through v1.2.52.
+- Timeline: keyframes are still open. Ripple delete, split at the playhead,
+  multi-track layers, audio waveforms and a beat grid shipped through
+  v1.2.52; dissolve transitions shipped in v1.2.60.
 - Colour: LUT/filter packs, tint/vignette/grain, HSL/curves, auto-enhance,
   low-light. Brightness/contrast/saturation/warmth and Sunset/Forest/Cyber/
   Film shipped in v1.2.36/v1.2.42.
@@ -335,8 +352,10 @@ Instagram's JumpCut/IGLU editor:
 
 - Hybrid post-quantum TLS is on (`X25519MLKEM768`). See `QUANTUM.md`.
 - Post-quantum signatures when the CA ecosystem ships them.
-- Backup encryption and key rotation review.
-- HSTS after every subdomain is confirmed HTTPS-only.
+- Backup encryption is available through `BACKUP_PASSPHRASE`; key rotation
+  review remains.
+- HSTS is live for the apex and www without `includeSubDomains`; revisit after
+  every subdomain is confirmed HTTPS-only.
 
 ## Product
 

@@ -295,10 +295,10 @@ export function uploadOverlay(file) {
   });
 }
 
-export function stitchClips(clips, overlays = [], audio = []) {
+export function stitchClips(clips, overlays = [], audio = [], transition = "none") {
   return request("/media/stitch", {
     method: "POST",
-    body: JSON.stringify({ clips, overlays, audio }),
+    body: JSON.stringify({ clips, overlays, audio, transition }),
   });
 }
 

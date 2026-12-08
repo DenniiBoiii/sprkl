@@ -2,7 +2,7 @@ import { Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallba
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
 import { Keyboard } from "@capacitor/keyboard";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon, ArrowRightLeft } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -14879,6 +14879,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   const [lens, setLens] = useState("none");
   const [adjust, setAdjust] = useState({ brightness: 0, contrast: 0, saturation: 0, warmth: 0 });
   const [speed, setSpeed] = useState(1);
+  const [transition, setTransition] = useState("none"); // none | dissolve
   const [flip, setFlip] = useState(false);
   const [trimOpen, setTrimOpen] = useState(false);
   const [sourceSeconds, setSourceSeconds] = useState(null);
@@ -14956,6 +14957,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
         url: track.file ? URL.createObjectURL(track.file) : track.url,
       })));
       setLens(initialProject.lens || "none");
+      setTransition(initialProject.transition === "dissolve" ? "dissolve" : "none");
       setAdjust({ brightness: 0, contrast: 0, saturation: 0, warmth: 0, ...(initialProject.adjust ?? {}) });
       setFlip(Boolean(initialProject.flip));
       setCaption(initialProject.caption ?? initialCaption ?? "");
@@ -15418,8 +15420,13 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
   const trimmed = hasWindow && (start > 0.05 || end < clipSeconds - 0.05);
   // The cap applies to the stitched project, not just the selected clip.
   const projectSeconds = deck.reduce((n, c) => n + Math.max(0, (c.end ?? c.duration ?? 0) - (c.start ?? 0)) / (c.speed ?? 1), 0);
-  const overCap = projectSeconds > MAX_VIDEO_SECONDS + 0.25;
-  const underMin = deck.length > 0 && projectSeconds + 0.05 < MIN_VIDEO_SECONDS;
+  const clipOutputSeconds = deck.map((c) => Math.max(0.1, ((c.end ?? c.duration ?? 0) - (c.start ?? 0)) / (c.speed ?? 1)));
+  const dissolveOverlap = transition === "dissolve" && deck.length > 1
+    ? Math.min(0.4, Math.min(...clipOutputSeconds) / 2)
+    : 0;
+  const finalSeconds = projectSeconds - dissolveOverlap * Math.max(0, deck.length - 1);
+  const overCap = finalSeconds > MAX_VIDEO_SECONDS + 0.25;
+  const underMin = deck.length > 0 && finalSeconds + 0.05 < MIN_VIDEO_SECONDS;
 
   const effects = {
     lens,
@@ -15548,11 +15555,11 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       return;
     }
     if (underMin) {
-      setError(`that project is only ${projectSeconds.toFixed(1)}s — posts need at least ${MIN_VIDEO_SECONDS}s. Add another clip or extend the trim.`);
+      setError(`that project is only ${finalSeconds.toFixed(1)}s — posts need at least ${MIN_VIDEO_SECONDS}s. Add another clip or extend the trim.`);
       return;
     }
     if (overCap) {
-      setError(`that project comes out to ${projectSeconds.toFixed(0)}s — Sprkl accepts up to ${MAX_VIDEO_SECONDS}s. Trim a clip or use a faster speed.`);
+      setError(`that project comes out to ${finalSeconds.toFixed(0)}s — Sprkl accepts up to ${MAX_VIDEO_SECONDS}s. Trim a clip or use a faster speed.`);
       return;
     }
     setPhase("uploading");
@@ -15600,7 +15607,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
         contrast: adjust.contrast || 0,
         saturation: adjust.saturation || 0,
         warmth: adjust.warmth || 0,
-      })), overlayEdits, audioEdits);
+      })), overlayEdits, audioEdits, transition);
       setUploadPct(100);
       onReady?.(uploaded, {
         mode,
@@ -15631,6 +15638,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       gain: track.gain, duck: track.duck,
     })),
     lens,
+    transition,
     adjust,
     flip,
     caption,
@@ -16056,6 +16064,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                 { key: "duplicate", Icon: Copy, label: "Duplicate", aria: "Duplicate clip", color: "var(--text-muted)", clip: true, action: () => duplicateClip(selectedId) },
                 { key: "delete", Icon: Trash2, label: "Delete", aria: "Ripple delete clip", color: "var(--danger)", clip: true, action: () => removeClip(selectedId) },
                 { key: "speed", Icon: AudioLines, label: "Speed", aria: "Speed", color: "var(--text-muted)", clip: true, tool: true, action: () => setEditorTool("speed") },
+                { key: "transition", Icon: ArrowRightLeft, label: "Transition", aria: "Transition", color: "var(--text-muted)", tool: true, action: () => setEditorTool("transition") },
                 { key: "crop", Icon: Crop, label: "Crop", aria: "Crop", color: "var(--text-muted)", clip: true, action: () => setGuides((g) => !g) },
                 { key: "looks", Icon: Sparkles, label: "Looks", aria: "Looks", color: "var(--text-muted)", tool: true, action: () => setEditorTool("looks") },
                 { key: "template", Icon: LayoutGrid, label: "Templates", aria: "Templates", color: "var(--text-muted)", tool: true, action: () => setEditorTool("template") },
@@ -16197,6 +16206,36 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                 >
                   <FlipHorizontal size={14} /> Mirror
                 </button>
+              </div>
+            )}
+
+            {editorTool === "transition" && (
+              <div className="pt-1">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setTransition("none")}
+                    aria-pressed={transition === "none"}
+                    className={`chip flex-1 !text-[12px] justify-center ${transition === "none" ? "chip--solid" : ""}`}
+                  >
+                    Hard cut
+                  </button>
+                  <button
+                    onClick={() => setTransition("dissolve")}
+                    disabled={deck.length < 2}
+                    aria-pressed={transition === "dissolve"}
+                    className={`chip flex-1 !text-[12px] justify-center ${transition === "dissolve" ? "chip--solid" : ""}`}
+                    style={deck.length < 2 ? { opacity: 0.4 } : undefined}
+                  >
+                    Dissolve · 0.4s
+                  </button>
+                </div>
+                <p className="font-body text-[11px] mt-2" style={{ color: "var(--text-muted)" }}>
+                  {deck.length < 2
+                    ? "Add a second clip to use a transition."
+                    : transition === "dissolve"
+                      ? `Each cut overlaps by ${dissolveOverlap.toFixed(2)}s. Final length ${finalSeconds.toFixed(1)}s instead of ${projectSeconds.toFixed(1)}s.`
+                      : "Every cut is a hard cut."}
+                </p>
               </div>
             )}
 
