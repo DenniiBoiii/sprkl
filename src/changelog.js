@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.56",
+    date: "2026-12-08",
+    title: "Smoother nav, more breathing room",
+    items: [
+      "Removed the notch mask that repainted the whole bar on every tap. The puck now slides on a GPU transform, with no cut-out segments in the bar.",
+      "The feed caption and rail sit 16px above the puck instead of 4px, so the bar no longer crowds the post.",
+      "The Messages/Create capsule is wider with larger icons, a dark ring and a 2px lift, so it reads as a button rather than a gap in the bar.",
+      "Small phones use a 56px puck so it stays clear of the bar edge.",
+      "The puck still travels empty and the icon lands at the end over 300ms.",
+    ],
+  },
+  {
     version: "1.2.55",
     date: "2026-12-08",
     title: "Nav motion, matched to the reference",

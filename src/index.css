@@ -471,12 +471,6 @@ video { display: block; }
 
 /* Bottom app dock — same glass treatment as the top bar, floated over the
    content so video scrolls beneath it and the blur is actually visible. */
-@property --nav-puck-x {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-
 .app-nav {
   position: absolute;
   bottom: calc(env(safe-area-inset-bottom) + 10px);
@@ -489,7 +483,6 @@ video { display: block; }
   background: none;
   border: 0;
   box-shadow: none;
-  transition: --nav-puck-x 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .app-nav::after { display: none; }
 
@@ -504,14 +497,6 @@ video { display: block; }
   border: 1px solid rgba(255, 255, 255, 0.07);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   pointer-events: none;
-  -webkit-mask-image:
-    radial-gradient(circle 9px at calc(var(--nav-puck-x) - 32px) 0px, transparent 7.5px, #000 9px),
-    radial-gradient(circle 9px at calc(var(--nav-puck-x) + 32px) 0px, transparent 7.5px, #000 9px);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    radial-gradient(circle 9px at calc(var(--nav-puck-x) - 32px) 0px, transparent 7.5px, #000 9px),
-    radial-gradient(circle 9px at calc(var(--nav-puck-x) + 32px) 0px, transparent 7.5px, #000 9px);
-  mask-composite: intersect;
 }
 .app-nav__bar::before {
   content: "";
@@ -556,7 +541,7 @@ video { display: block; }
 }
 .nav-item.is-active { color: var(--glint-1); }
 .nav-item.is-active .nav-item__icon { opacity: 0; transform: translateY(-10px) scale(0.55); }
-.app-nav.is-moving .nav-item.is-active .nav-item__icon { opacity: 1; transform: none; }
+.app-nav.is-moving .nav-item.is-active .nav-item__icon { opacity: 1; transform: none; transition: none; }
 .nav-item.is-active::before {
   content: "";
   position: absolute;
@@ -575,6 +560,7 @@ video { display: block; }
 .app-nav__puck {
   position: absolute;
   top: -28px;
+  left: 0;
   width: 64px;
   height: 64px;
   margin-left: -32px;
@@ -589,7 +575,8 @@ video { display: block; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 -10px 20px rgba(0, 0, 0, 0.22);
   z-index: 4;
   pointer-events: none;
-  transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 .app-nav__puck-icon { animation: navPuckIn 240ms cubic-bezier(0.22, 1, 0.36, 1); }
 .app-nav__puck-label {
@@ -608,28 +595,29 @@ video { display: block; }
 .app-nav .create-control {
   position: relative;
   z-index: 3;
-  width: 104px;
+  width: 116px;
   height: 50px;
   margin: 0;
-  transform: none;
-  border-radius: 16px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translateY(-2px);
+  border-radius: 18px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
-.app-nav .create-control:not(:disabled):active { transform: scale(0.96); }
-.app-nav .create-control--split { width: 104px; height: 50px; padding: 3px; gap: 2px; border-radius: 16px; }
-.app-nav .create-split__btn { border-radius: 12px; }
-.app-nav .create-split__divider { height: 24px; background: rgba(8, 17, 12, 0.28); }
+.app-nav .create-control:not(:disabled):active { transform: translateY(-2px) scale(0.96); }
+.app-nav .create-control--split { width: 116px; height: 50px; padding: 3px; gap: 2px; border-radius: 18px; }
+.app-nav .create-split__btn { border-radius: 15px; }
+.app-nav .create-split__divider { height: 28px; background: rgba(8, 17, 12, 0.28); }
 
 @media (max-width: 350px) {
-  .app-nav { left: 8px; right: 8px; }
-  .app-nav__items { padding: 0 16px; }
+  .app-nav { left: 4px; right: 4px; }
+  .app-nav__items { padding: 0 12px; }
   .nav-item { width: 44px; min-width: 44px; }
   .app-nav .create-control,
-  .app-nav .create-control--split { width: 88px; }
+  .app-nav .create-control--split { width: 96px; }
+  .app-nav__puck { top: -24px; width: 56px; height: 56px; margin-left: -28px; }
+  .nav-item.is-active::before { top: -30px; width: 56px; height: 86px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-nav { transition: none; }
   .app-nav__puck { transition: none; }
   .nav-item__icon { transition: none; }
   .app-nav__puck-icon { animation: none; }

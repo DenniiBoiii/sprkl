@@ -1392,7 +1392,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       )}
 
       {/* right action rail */}
-      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 106px)" }}>
+      <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 118px)" }}>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenProfile(item.userId); }}
           aria-label={`View ${item.user}'s profile`}
@@ -1457,7 +1457,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
       </div>
 
       {/* caption block */}
-      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 106px)" }}>
+      <div className="absolute left-4 right-[86px] z-10" style={{ bottom: "calc(env(safe-area-inset-bottom) + 118px)" }}>
         {item.pendingReview && currentUser && item.userId === currentUser.id && (
           <div className="flex items-center gap-1.5 mb-2 px-2.5 py-1.5 rounded-full w-fit" style={{ background: "var(--accent-soft)" }}>
             <Clock size={11} style={{ color: "var(--glint-1)" }} />
@@ -20703,7 +20703,7 @@ export default function GlintPrototype() {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [activeNavKey, unreadMessages, notificationsUnread, currentUser?.id, navMounted]);
+  }, [activeNavKey, currentUser?.id, navMounted]);
 
   // The puck travels empty, then the destination icon appears when it lands.
   useEffect(() => {
@@ -22424,7 +22424,7 @@ export default function GlintPrototype() {
             <div className={`app-nav app-nav--bubble ${navMoving ? "is-moving" : ""}`} role="navigation" aria-label="Primary" style={{ "--nav-puck-x": `${navPuck ?? 0}px` }} ref={(el) => { navRef.current = el; if (el) setNavMounted(true); }}>
               <div className="app-nav__bar" aria-hidden="true" />
               {navPuck !== null && ActiveNavIcon && (
-                <span className="app-nav__puck" style={{ left: navPuck }} aria-hidden="true">
+                <span className="app-nav__puck" style={{ transform: `translateX(${navPuck ?? 0}px)` }} aria-hidden="true">
                   {!navMoving && (
                     <>
                       <ActiveNavIcon key={activeNavKey} size={21} strokeWidth={2.2} className="app-nav__puck-icon" />
@@ -22454,11 +22454,11 @@ export default function GlintPrototype() {
                 </button>
                 <div className="create-control create-control--split">
                   <button onClick={handleOpenMessages} aria-label="Messages" className="create-split__btn">
-                    <Send size={18} strokeWidth={2.2} />
+                    <Send size={20} strokeWidth={2.2} />
                   </button>
                   <span className="create-split__divider" aria-hidden="true" />
                   <button onClick={openCreateSheet} aria-label="Create" className="create-split__btn">
-                    <Plus size={23} strokeWidth={2.5} />
+                    <Plus size={26} strokeWidth={2.5} />
                   </button>
                 </div>
                 <button
