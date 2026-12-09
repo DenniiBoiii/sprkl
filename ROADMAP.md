@@ -1,9 +1,29 @@
 # sprkl roadmap
 
-*Last updated 2026-12-09. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-10. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Now / next
+
+### Latest (v1.2.63 to v1.2.68)
+- Call effects rebuilt around real subject segmentation, not a face circle.
+  Blur, Aurora and Night, plus low light and voice clarity in one sheet.
+  Voice isolation no longer leaves the other person hearing silence.
+- Calls run cooler: compositors repaint at the camera's 24fps rather than the
+  display refresh rate, effects capture at 540x960, and every peer caps
+  outbound video at about 1.1 Mbps and 24fps.
+- Photo editor for pulses and circles: text, stickers, GIPHY GIFs (posted as a
+  five-second loop), freehand drawing and photo stickers on a 9:16 stage. It
+  works on new photos and on one already uploaded.
+- Event posters at 4:5, added while creating an event or from the card, shown
+  on the card and opened full size. The wiki has a sizing table for every
+  asset.
+- Profile link with a leaving-sprkl interstitial, visible hostname, no
+  referrer and no shorteners.
+- Anti-spam limits for comments, posts, DMs, follows and reports, with
+  duplicate detection, link and mention caps, and a first-day friction window.
+- Messages keeps the section switch in the header; the composer opens the
+  details screen immediately with upload progress in a strip.
 
 ### Interface and navigation
 **Status: bottom dock redesigned in v1.2.54 to v1.2.59; editor transitions in
