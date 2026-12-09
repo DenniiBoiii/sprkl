@@ -2,7 +2,7 @@ import { Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallba
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
 import { Keyboard } from "@capacitor/keyboard";
-import { AtSign, Heart, MessageCircle, Share2, Music2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon, ArrowRightLeft } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, PartyPopper, Palette, Utensils, Dumbbell, Trophy, Mic2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon, ArrowRightLeft } from "lucide-react";
 import * as api from "./api";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
@@ -227,9 +227,9 @@ function PulseVideo({ src, poster, className, style, autoPlay, loop = true, mute
 // one slide, and the dots are buttons so it works with a mouse and a keyboard
 // too. Vertical scrolling is untouched (`touch-action: pan-y`), which is what
 // keeps the feed's swipe-to-next-pulse gesture working on a photo post.
-function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange }) {
+function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange, hint = false }) {
   const [index, setIndex] = useState(0);
-  const [showSwipeHint, setShowSwipeHint] = useState(photos.length > 1);
+  const [showSwipeHint, setShowSwipeHint] = useState(hint && photos.length > 1);
   const startRef = useRef(null);
   const swipedRef = useRef(false);
   const count = photos.length;
@@ -1483,6 +1483,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
           photos={item.photoUrls || []}
           alt={item.caption || "Photo post"}
           className="absolute inset-0"
+          hint={showHint && index === 0}
         />
       ) : (
         <PulseVideo
@@ -2139,7 +2140,7 @@ function StoryViewer({ users, startIndex, onClose, onPostSeen, currentUserId }) 
 
 function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotifications, onOpenProfile, unreadMessages, unreadNotifications }) {
   return (
-    <div className="h-full w-full overflow-y-scroll" style={{ scrollbarWidth: "none", paddingTop: "10px", paddingBottom: "88px" }}>
+    <div className="screen-aurora h-full w-full overflow-y-scroll" style={{ scrollbarWidth: "none", paddingTop: "10px", paddingBottom: "88px" }}>
       <div className="flex items-center justify-between px-4 pt-2 pb-1">
         <div className="flex items-center gap-2.5">
           <h1 className="font-display text-[24px] font-bold text-balance" style={{ color: "var(--text-primary)", letterSpacing: "-0.02em" }}>Circles</h1>
@@ -2187,28 +2188,48 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
         ))}
       </div>
 
-      <div className="px-4 pb-8">
-        <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em] mb-2.5" style={{ color: "var(--text-muted)" }}>just now</p>
-        <div className="flex flex-col gap-2.5">
-          {circles.map((u, i) => {
-            const latest = u.posts[u.posts.length - 1];
-            return (
-              <button key={u.id} onClick={() => onOpenStory(i)} className="circle-card w-full" aria-label={`Watch ${u.user}'s circle`}>
-                <span className="circle-card__thumb overflow-hidden" style={{ background: `linear-gradient(160deg, ${u.gradient[0]}, ${u.gradient[1]})` }}>
-                  {(latest.thumbnailUrl || avatarSrc(u.avatarUrl)) && (
-                    <img src={latest.thumbnailUrl || avatarSrc(u.avatarUrl)} alt="" className="w-full h-full object-cover" />
-                  )}
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className="font-body text-[13px] font-semibold truncate block" style={{ color: "var(--text-primary)" }}>{u.circleName || u.user}</span>
-                  <span className="font-body text-[12px] truncate block mt-0.5" style={{ color: "var(--text-muted)" }}>{u.circleName ? `@${u.user} · ${latest.caption}` : latest.caption}</span>
-                </span>
-                <span className="font-display text-[12px] font-semibold flex-shrink-0" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-                  {latest.postedAgo}
-                </span>
-              </button>
-            );
-          })}
+      <div className="px-3 pb-8">
+        <div className="sparkle-field sparkle-field--panel rounded-3xl p-3">
+          <div className="flex items-center justify-between px-1 pb-2.5">
+            <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>just now</p>
+            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-muted)" }}>24h window</p>
+          </div>
+          <div className="flex flex-col gap-2">
+            {circles.length === 0 && (
+              <div className="px-2 py-4 text-center">
+                <CircleDashed size={22} style={{ color: "var(--text-muted)", margin: "0 auto" }} />
+                <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>
+                  Nothing in the window right now. Circles vanish after a day.
+                </p>
+              </div>
+            )}
+            {circles.map((u, i) => {
+              const latest = u.posts[u.posts.length - 1];
+              const left = Math.max(4, Math.min(100, (Number(u.hoursLeft) / 24) * 100));
+              return (
+                <button key={u.id} onClick={() => onOpenStory(i)} className="circle-card w-full" aria-label={`Watch ${u.user}'s circle, ${u.hoursLeft} hours left`}>
+                  <span className="circle-card__thumb overflow-hidden" style={{ background: `linear-gradient(160deg, ${u.gradient[0]}, ${u.gradient[1]})` }}>
+                    {(latest.thumbnailUrl || avatarSrc(u.avatarUrl)) && (
+                      <img src={latest.thumbnailUrl || avatarSrc(u.avatarUrl)} alt="" className="w-full h-full object-cover" />
+                    )}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="font-body text-[13px] font-semibold truncate block" style={{ color: "var(--text-primary)" }}>{u.circleName || u.user}</span>
+                    <span className="font-body text-[12px] truncate block mt-0.5" style={{ color: "var(--text-muted)" }}>{u.circleName ? `@${u.user} · ${latest.caption}` : latest.caption}</span>
+                  </span>
+                  <span className="flex flex-col items-end gap-1 flex-shrink-0">
+                    <span className="font-display text-[12px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
+                      {latest.postedAgo}
+                    </span>
+                    <span className="font-body text-[10px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>{u.hoursLeft}h left</span>
+                  </span>
+                  <span className="circle-card__meter" aria-hidden="true">
+                    <span style={{ width: `${left}%`, background: `linear-gradient(90deg, ${u.gradient[0]}, ${u.gradient[1]})` }} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -2560,6 +2581,26 @@ function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false 
 // Events — discover and RSVP to real-world meetups
 // ---------------------------------------------------------------------------
 
+// Events get an icon and a tint from what they are about, so a gig, a run,
+// and a workshop read at a glance instead of every row using a calendar.
+const EVENT_VISUALS = [
+  { match: /party|rave|birthday|celebrat|dance|night out|disco/i, Icon: PartyPopper, tint: "#FF3D68", label: "Party" },
+  { match: /music|jam|concert|dj|band|open mic|listening|set/i, Icon: Music2, tint: "#C2F277", label: "Music" },
+  { match: /art|gallery|paint|draw|photo|film|screening|zine/i, Icon: Palette, tint: "#A88CFF", label: "Art" },
+  { match: /run|hike|walk|yoga|fitness|climb|ride|skate|surf|swim/i, Icon: Dumbbell, tint: "#3FAE88", label: "Movement" },
+  { match: /food|dinner|brunch|cook|coffee|bake|potluck|picnic/i, Icon: Utensils, tint: "#FFC24B", label: "Food" },
+  { match: /game|tournament|trivia|chess|match|league|d&d|arcade/i, Icon: Trophy, tint: "#4FD1FF", label: "Games" },
+  { match: /workshop|talk|panel|class|learn|teach|read|book|meetup/i, Icon: Mic2, tint: "#8FD6FF", label: "Talk" },
+];
+
+function eventVisual(e) {
+  const hay = `${e.title || ""} ${(e.topics || []).join(" ")} ${e.description || ""}`;
+  const found = EVENT_VISUALS.find((v) => v.match.test(hay));
+  if (found) return found;
+  if (e.kind === "BUSINESS") return { Icon: Briefcase, tint: "#3FAE88", label: "Business" };
+  return { Icon: Sparkles, tint: "#C2F277", label: "Hangout" };
+}
+
 function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCreateOpen }) {
   const [filter, setFilter] = useState("upcoming");
   const [kindFilter, setKindFilter] = useState("ALL"); // ALL | CASUAL | BUSINESS
@@ -2650,7 +2691,7 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
   };
 
   return (
-    <div className="h-full w-full overflow-y-scroll" style={{ scrollbarWidth: "none", paddingTop: "10px", paddingBottom: "88px" }}>
+    <div className="screen-aurora h-full w-full overflow-y-scroll" style={{ scrollbarWidth: "none", paddingTop: "10px", paddingBottom: "88px" }}>
       <div className="flex items-center justify-between px-4 pt-3 pb-2">
         <div className="flex items-center gap-2.5">
           <h1 className="font-display text-[24px] font-bold text-balance" style={{ color: "var(--text-primary)", letterSpacing: "-0.02em" }}>Events</h1>
@@ -2707,18 +2748,21 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {filteredEvents.map((e) => (
+            {filteredEvents.map((e) => {
+              const fx = eventVisual(e);
+              const EventIcon = fx.Icon;
+              return (
               <div
                 key={e.id}
-                className="flex flex-col gap-3 p-4 rounded-2xl text-left"
+                className="event-card sparkle-field flex flex-col gap-3 p-4 rounded-2xl text-left"
                 style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 flex-1 min-w-0">
-                    <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
-                      style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))" }}>
-                      {e.kind === "BUSINESS" ? <Briefcase size={20} color="var(--void)" /> : <Calendar size={20} color="var(--void)" />}
+                    <div className="event-badge" style={{ "--badge-tint": fx.tint }}>
+                      <EventIcon size={20} />
+                      <span className="event-badge__spark" aria-hidden="true"><Sparkles size={8} /></span>
                     </div>
                     <div className="min-w-0">
                       <p className="font-body text-sm font-semibold truncate" style={{ color: "var(--text-primary)" }}>{e.title}</p>
@@ -2730,11 +2774,7 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    {e.kind === "BUSINESS" ? (
-                      <span className="font-body text-[12px] font-semibold px-2 py-1 rounded-full" style={{ background: "rgba(63,174,136,0.2)", color: "var(--glint-2)" }}>Business</span>
-                    ) : (
-                      <span className="font-body text-[12px] font-semibold px-2 py-1 rounded-full" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}>Casual</span>
-                    )}
+                    <span className="event-kind" style={{ color: fx.tint, background: `color-mix(in srgb, ${fx.tint} 16%, transparent)` }}>{fx.label}</span>
                     {e.viewerRsvp === "GOING" && (
                       <span className="font-body text-[12px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--accent-strong)", color: "var(--glint-1)" }}>Going</span>
                     )}
@@ -2833,7 +2873,8 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -3435,6 +3476,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [moveFolderOpen, setMoveFolderOpen] = useState(false);
+  const [folderListOpen, setFolderListOpen] = useState(false);
   const [calls, setCalls] = useState(null);
   const [callsError, setCallsError] = useState(null);
   const [requests, setRequests] = useState([]);
@@ -4895,30 +4937,12 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
       >
         {inboxMode === "chats" ? (
           <div className="flex-1 min-h-0 flex flex-col">
-            <div className="flex items-center justify-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
-              <button onClick={() => { setArchivedView(false); setChatFilter("all"); setActiveFolder(null); }} aria-pressed={!archivedView && !activeFolder && chatFilter === "all"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && !activeFolder && chatFilter === "all" ? "chip--solid" : ""}`}>All</button>
-              <button onClick={() => { setArchivedView(false); setChatFilter("unread"); setActiveFolder(null); }} aria-pressed={!archivedView && !activeFolder && chatFilter === "unread"} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${!archivedView && !activeFolder && chatFilter === "unread" ? "chip--solid" : ""}`}>Unread{unreadConversationCount ? ` ${unreadConversationCount}` : ""}</button>
-              <button onClick={() => { setArchivedView(true); setChatFilter("all"); setActiveFolder(null); }} aria-pressed={archivedView} className={`chip !py-1.5 !text-[11px] min-w-[84px] justify-center ${archivedView ? "chip--solid" : ""}`}>Archived{archivedConversations.length ? ` ${archivedConversations.length}` : ""}</button>
-            </div>
-            <div className="flex items-center gap-1.5 px-3 pb-2 overflow-x-auto no-scrollbar" aria-label="Chat folders">
-              {folders.map((folder) => (
-                <button
-                  key={folder.id}
-                  onClick={() => { setActiveFolder(folder.id); setArchivedView(false); setChatFilter("all"); }}
-                  aria-pressed={activeFolder === folder.id}
-                  className={`chip !py-1 !text-[11px] flex-shrink-0 ${activeFolder === folder.id ? "chip--solid" : ""}`}
-                >
-                  <Archive size={11} /> {folder.name}
-                  <span className="font-body text-[10px] opacity-70">{baseConversations.filter((c) => folderMap[c.partner.id] === folder.id).length}</span>
-                </button>
-              ))}
-              {activeFolder && (
-                <button onClick={deleteActiveFolder} aria-label="Delete this folder" className="chip !py-1 !text-[11px] flex-shrink-0" style={{ color: "var(--danger)" }}>
-                  <Trash2 size={11} /> Delete
-                </button>
-              )}
-              <button onClick={() => { setNewFolderName(""); setNewFolderOpen(true); }} aria-label="New chat folder" className="chip !py-1 !text-[11px] flex-shrink-0">
-                <Plus size={11} /> Folder
+            <div className="flex items-center justify-center gap-1.5 px-3 py-2.5 border-b overflow-x-auto no-scrollbar" style={{ borderColor: "var(--hairline)" }}>
+              <button onClick={() => { setArchivedView(false); setChatFilter("all"); setActiveFolder(null); }} aria-pressed={!archivedView && !activeFolder && chatFilter === "all"} className={`chip !py-1.5 !text-[11px] min-w-[72px] justify-center flex-shrink-0 ${!archivedView && !activeFolder && chatFilter === "all" ? "chip--solid" : ""}`}>All</button>
+              <button onClick={() => { setArchivedView(false); setChatFilter("unread"); setActiveFolder(null); }} aria-pressed={!archivedView && !activeFolder && chatFilter === "unread"} className={`chip !py-1.5 !text-[11px] min-w-[72px] justify-center flex-shrink-0 ${!archivedView && !activeFolder && chatFilter === "unread" ? "chip--solid" : ""}`}>Unread{unreadConversationCount ? ` ${unreadConversationCount}` : ""}</button>
+              <button onClick={() => { setArchivedView(true); setChatFilter("all"); setActiveFolder(null); }} aria-pressed={archivedView} className={`chip !py-1.5 !text-[11px] min-w-[72px] justify-center flex-shrink-0 ${archivedView ? "chip--solid" : ""}`}>Archived{archivedConversations.length ? ` ${archivedConversations.length}` : ""}</button>
+              <button onClick={() => setFolderListOpen(true)} aria-label="Chat folders" className={`chip !py-1.5 !text-[11px] min-w-[72px] justify-center flex-shrink-0 ${activeFolder ? "chip--solid" : ""}`}>
+                <Archive size={12} /> {activeFolder ? (folders.find((f) => f.id === activeFolder)?.name || "Folders") : "Folders"}
               </button>
             </div>
             {archivedView && (
@@ -5139,6 +5163,35 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           </div>
         </div>
       )}
+      {folderListOpen && (
+        <div className="absolute inset-0 z-50 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setFolderListOpen(false)}>
+          <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-2">
+              <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Folders</p>
+              <button onClick={() => setFolderListOpen(false)} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+            </div>
+            <button onClick={() => { setActiveFolder(null); setArchivedView(false); setChatFilter("all"); setFolderListOpen(false); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>All chats</span>
+              {!activeFolder && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+            </button>
+            {folders.map((folder) => (
+              <button key={folder.id} onClick={() => { setActiveFolder(folder.id); setArchivedView(false); setChatFilter("all"); setFolderListOpen(false); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
+                <span className="flex items-center gap-2">
+                  <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{baseConversations.filter((c) => folderMap[c.partner.id] === folder.id).length}</span>
+                  {activeFolder === folder.id && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+                </span>
+              </button>
+            ))}
+            <div className="flex items-center gap-2 mt-1">
+              <button onClick={() => { setFolderListOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} className="chip flex-1 !text-[12px] justify-center"><Plus size={13} /> New folder</button>
+              {activeFolder && (
+                <button onClick={() => { deleteActiveFolder(); setFolderListOpen(false); }} className="chip !text-[12px] justify-center" style={{ color: "var(--danger)" }}><Trash2 size={13} /> Delete</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {requestConfirm && (
         <div className="absolute inset-0 z-50 flex items-end" style={{ background: "rgba(0,0,0,0.62)" }} onClick={() => setRequestConfirm(null)}>
           <div className="w-full rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
@@ -5187,6 +5240,54 @@ const RTC_ICE_SERVERS = [
   { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
   { urls: "turns:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
 ]
+
+// Outbound video tuning -----------------------------------------------------
+// A WebView will happily encode high-resolution video at full quality forever,
+// which on a phone means a hot back and a dead battery. Cap the encoder and
+// let it trade quality before resolution. Every peer goes through
+// newPeerConnection so group, live, and 1:1 calls share the same ceiling.
+const tuneVideoSender = (pc, maxBitrate = 1_100_000) => {
+  if (!pc) return;
+  for (const sender of pc.getSenders()) {
+    if (sender.track?.kind !== "video") continue;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      for (const encoding of params.encodings) {
+        encoding.maxBitrate = maxBitrate;
+        encoding.maxFramerate = 24;
+      }
+      params.degradationPreference = "balanced";
+      sender.setParameters(params).catch(() => {});
+    } catch {
+      /* parameters are not readable until negotiation starts */
+    }
+  }
+};
+
+const newPeerConnection = () => {
+  const pc = newPeerConnection();
+  const apply = () => tuneVideoSender(pc);
+  pc.addEventListener("negotiationneeded", apply);
+  pc.addEventListener("connectionstatechange", () => {
+    if (pc.connectionState === "connected") apply();
+  });
+  return pc;
+};
+
+// Canvas compositors repaint on every display frame, but the outgoing stream
+// only carries 24fps. Gating the paint also lets a hidden app drop to 8fps:
+// the camera feed stays alive without cooking the phone in a pocket.
+const streamFrameGate = (fps = 24) => {
+  let last = 0;
+  return () => {
+    const now = performance.now();
+    const interval = document.hidden ? 1000 / 8 : 1000 / fps;
+    if (now - last < interval - 1) return false;
+    last = now;
+    return true;
+  };
+};
 
 function GroupCallSheet({ session, currentUser, onClose }) {
   const { callId, group, type, incoming, fromUser, host, handoffTargetId } = session;
@@ -5360,7 +5461,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const createPeer = useCallback((peerId) => {
     const existing = pcsRef.current.get(peerId);
     if (existing) return existing;
-    const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+    const pc = newPeerConnection();
     pcsRef.current.set(peerId, pc);
     const stream = localStreamRef.current;
     stream?.getTracks().forEach((track) => pc.addTrack(track, stream));
@@ -6165,7 +6266,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
         ctx.strokeRect(x + 3, y + 3, cw - 6, ch - 6);
       });
     };
+    const gate = streamFrameGate(24);
     const draw = () => {
+      if (!gate()) { raf = requestAnimationFrame(draw); return; }
       ctx.fillStyle = "#050807";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       const layout = layoutRef.current;
@@ -6342,7 +6445,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     const owns = (m) => m && m.liveId === liveIdRef.current;
 
     const createHostPeer = (viewerId) => {
-      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      const pc = newPeerConnection();
       pcsRef.current.set(viewerId, pc);
       // If guests are already composited, hand the viewer the composite from
       // the start instead of the raw host camera.
@@ -6363,7 +6466,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     };
 
     const createViewerPeer = (hostId) => {
-      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      const pc = newPeerConnection();
       pcsRef.current.set(hostId, pc);
       pc.onicecandidate = (e) => {
         if (e.candidate) dm.signal({ kind: "live-ice", liveId: liveIdRef.current, to: hostId, candidate: e.candidate });
@@ -6444,7 +6547,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
         try {
           const existing = guestPcsRef.current.get(m.from);
           if (existing) { try { existing.close(); } catch { /* noop */ } }
-          const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+          const pc = newPeerConnection();
           guestPcsRef.current.set(m.from, pc);
           pcsRef.current.set(m.from, pc);
           pc.onicecandidate = (e) => {
@@ -6813,7 +6916,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     if (!hostId || !localStreamRef.current || guestSelfPcRef.current) return;
     try {
       const media = localStreamRef.current;
-      const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+      const pc = newPeerConnection();
       guestSelfPcRef.current = pc;
       pcsRef.current.set(hostId, pc);
       pc.onicecandidate = (e) => {
@@ -7068,7 +7171,9 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
       const composed = canvas.captureStream(24);
       localStreamRef.current?.getAudioTracks().forEach((track) => composed.addTrack(track));
       let raf = 0;
+      const gate = streamFrameGate(24);
       const draw = () => {
+        if (!gate()) { raf = requestAnimationFrame(draw); return; }
         ctx.fillStyle = "#050807";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         if (v1.videoWidth) ctx.drawImage(v1, 0, 0, canvas.width, canvas.height);
@@ -7983,6 +8088,10 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   const screenStreamRef = useRef(null);
   const voiceRef = useRef(null);
   const effectRef = useRef(null);
+  const [effectLoading, setEffectLoading] = useState(false);
+  const segmenterRef = useRef(null);
+  const segmenterLoadRef = useRef(null);
+  const effectTokenRef = useRef(0);
   const recordingRef = useRef(null);
   const recordTimerRef = useRef(null);
   const reactionTimerRef = useRef(null);
@@ -8050,9 +8159,12 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     if (fx) {
       effectRef.current = null;
       try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
+      if (fx.pumpTimer) clearInterval(fx.pumpTimer);
       fx.stream?.getTracks().forEach((track) => track.stop());
       if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
     }
+    try { segmenterRef.current?.close?.(); } catch { /* noop */ }
+    segmenterRef.current = null;
     const rec = recordingRef.current;
     if (rec) {
       recordingRef.current = null;
@@ -8137,7 +8249,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   }, [callId, partner.id, cleanup]);
 
   const setupPeer = (stream) => {
-    const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
+    const pc = newPeerConnection();
     pcRef.current = pc;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
@@ -8379,11 +8491,38 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     }
   };
 
+  const SELFIE_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747";
+
+  const ensureSelfieSegmentation = () => {
+    if (typeof window === "undefined") return Promise.reject(new Error("No browser"));
+    if (window.SelfieSegmentation) return Promise.resolve(window.SelfieSegmentation);
+    if (!segmenterLoadRef.current) {
+      segmenterLoadRef.current = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = `${SELFIE_CDN}/selfie_segmentation.js`;
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.onload = () => {
+          if (window.SelfieSegmentation) resolve(window.SelfieSegmentation);
+          else reject(new Error("Background engine did not load"));
+        };
+        script.onerror = () => {
+          segmenterLoadRef.current = null;
+          reject(new Error("Background engine did not load"));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return segmenterLoadRef.current;
+  };
+
   const stopVideoEffect = (reset = true) => {
+    effectTokenRef.current += 1;
     const fx = effectRef.current;
     if (fx) {
       effectRef.current = null;
       try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
+      if (fx.pumpTimer) clearInterval(fx.pumpTimer);
       fx.stream?.getTracks().forEach((track) => track.stop());
       if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
       const cameraTrack = localStreamRef.current?.getVideoTracks?.()[0];
@@ -8394,17 +8533,39 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
         localVideoRef.current.play?.().catch(() => {});
       }
     }
+    setEffectLoading(false);
     if (reset) {
       setEffectMode("none");
       setLowLight(false);
     }
   };
 
-  const applyVideoEffect = (mode, low) => {
+  const applyVideoEffect = async (mode, low) => {
     if (type !== "video" || !localStreamRef.current) return;
     if (mode === "none" && !low) { stopVideoEffect(true); return; }
     stopVideoEffect(false);
+    const token = ++effectTokenRef.current;
+    setEffectMode(mode);
+    setLowLight(low);
+    setEffectLoading(mode !== "none");
     try {
+      const needsMask = mode === "blur" || mode === "aurora" || mode === "night";
+      let segmenter = null;
+      if (needsMask) {
+        const Ctor = await ensureSelfieSegmentation();
+        if (token !== effectTokenRef.current) return;
+        if (!segmenterRef.current) {
+          segmenterRef.current = new Ctor({
+            locateFile: (file) => `${SELFIE_CDN}/${file}`,
+          });
+          segmenterRef.current.setOptions({ modelSelection: 1, selfieMode: false });
+        }
+        segmenter = segmenterRef.current;
+      }
+      if (token !== effectTokenRef.current) return;
+
+      const W = 540;
+      const H = 960;
       const video = document.createElement("video");
       video.srcObject = localStreamRef.current;
       video.muted = true;
@@ -8413,72 +8574,208 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       video.style.cssText = "position:fixed;left:-4px;top:-4px;width:2px;height:2px;opacity:0;pointer-events:none";
       document.body.appendChild(video);
       video.play?.().catch(() => {});
+
       const canvas = document.createElement("canvas");
-      canvas.width = 720;
-      canvas.height = 1280;
+      canvas.width = W;
+      canvas.height = H;
       const ctx = canvas.getContext("2d");
-      const grade = low ? "brightness(1.32) contrast(1.08)" : "";
-      const drawCover = (x, y, w, h) => {
-        if (!video.videoWidth || !video.videoHeight) return;
-        const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
-        const dw = video.videoWidth * scale;
-        const dh = video.videoHeight * scale;
-        ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+      const person = document.createElement("canvas");
+      person.width = W;
+      person.height = H;
+      const personCtx = person.getContext("2d");
+      const glow = document.createElement("canvas");
+      glow.width = W;
+      glow.height = H;
+      const glowCtx = glow.getContext("2d");
+      // iOS Safari has no ctx.filter for canvas 2D, so the background blur is
+      // built by downscaling and drawing back up. Works everywhere, and it is
+      // cheaper than a large gaussian pass anyway.
+      const trib = document.createElement("canvas");
+      trib.width = 48;
+      trib.height = 86;
+      const tribCtx = trib.getContext("2d");
+      const canFilter = "filter" in ctx;
+      const grade = low ? "brightness(1.28) contrast(1.05) saturate(1.04)" : "";
+
+      const drawCover = (target, source, x, y, w, h) => {
+        const sw = source.videoWidth || source.width || W;
+        const sh = source.videoHeight || source.height || H;
+        if (!sw || !sh) return;
+        const scale = Math.max(w / sw, h / sh);
+        const dw = sw * scale;
+        const dh = sh * scale;
+        target.drawImage(source, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
       };
-      let raf = 0;
-      const draw = () => {
+      const drawBlurred = (target) => {
+        tribCtx.clearRect(0, 0, trib.width, trib.height);
+        drawCover(tribCtx, video, 0, 0, trib.width, trib.height);
+        target.save();
+        target.imageSmoothingEnabled = true;
+        target.imageSmoothingQuality = "high";
+        drawCover(target, trib, 0, 0, W, H);
+        target.restore();
+      };
+      const gradePerson = (target) => {
+        if (canFilter) target.filter = grade || "none";
+        else if (low) {
+          target.globalCompositeOperation = "source-atop";
+          target.fillStyle = "rgba(255,255,255,0.09)";
+          target.fillRect(0, 0, W, H);
+          target.globalCompositeOperation = "source-over";
+        }
+      };
+
+      const drawBackground = (now) => {
         ctx.filter = "none";
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = "#050807";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, W, H);
+        if (mode === "none") {
+          if (canFilter) ctx.filter = grade || "none";
+          drawCover(ctx, video, 0, 0, W, H);
+          if (canFilter) ctx.filter = "none";
+          return;
+        }
         if (mode === "blur") {
-          ctx.filter = `blur(14px) ${grade}`.trim();
-          drawCover(0, 0, canvas.width, canvas.height);
-          ctx.filter = "none";
-        } else if (mode === "aurora" || mode === "night") {
-          const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-          if (mode === "aurora") {
-            gradient.addColorStop(0, "#163c33");
-            gradient.addColorStop(0.5, "#0d2a24");
-            gradient.addColorStop(1, "#050807");
-          } else {
-            gradient.addColorStop(0, "#0a1630");
-            gradient.addColorStop(0.55, "#111b2e");
-            gradient.addColorStop(1, "#050807");
+          drawBlurred(ctx);
+          if (low) {
+            ctx.fillStyle = "rgba(255,244,214,0.07)";
+            ctx.fillRect(0, 0, W, H);
           }
-          ctx.fillStyle = gradient;
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          return;
+        }
+        const t = now / 1000;
+        const gradient = ctx.createLinearGradient(0, 0, W, H);
+        if (mode === "aurora") {
+          gradient.addColorStop(0, "#0b332c");
+          gradient.addColorStop(0.48, "#123f37");
+          gradient.addColorStop(1, "#050807");
         } else {
-          ctx.filter = grade || "none";
-          drawCover(0, 0, canvas.width, canvas.height);
-          ctx.filter = "none";
+          gradient.addColorStop(0, "#08132b");
+          gradient.addColorStop(0.55, "#111a36");
+          gradient.addColorStop(1, "#04060b");
         }
-        if (mode === "blur" || mode === "aurora" || mode === "night") {
-          ctx.save();
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, W, H);
+        const glows = mode === "aurora"
+          ? [
+              { x: W * (0.28 + Math.sin(t * 0.22) * 0.08), y: H * 0.26, r: W * 0.72, c: "rgba(194,242,119,0.30)" },
+              { x: W * (0.76 + Math.cos(t * 0.18) * 0.08), y: H * 0.42, r: W * 0.62, c: "rgba(63,174,136,0.34)" },
+              { x: W * 0.5, y: H * 0.88, r: W * 0.8, c: "rgba(79,209,255,0.10)" },
+            ]
+          : [
+              { x: W * 0.24, y: H * 0.2, r: W * 0.62, c: "rgba(98,112,255,0.24)" },
+              { x: W * 0.8, y: H * 0.36, r: W * 0.55, c: "rgba(168,110,255,0.18)" },
+              { x: W * 0.5, y: H * 0.9, r: W * 0.8, c: "rgba(20,50,120,0.2)" },
+            ];
+        for (const glowSpot of glows) {
+          const radial = ctx.createRadialGradient(glowSpot.x, glowSpot.y, 0, glowSpot.x, glowSpot.y, glowSpot.r);
+          radial.addColorStop(0, glowSpot.c);
+          radial.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = radial;
+          ctx.fillRect(0, 0, W, H);
+        }
+        // A few slow glints keep the wash from reading as a flat gradient.
+        for (let i = 0; i < 16; i += 1) {
+          const x = ((i * 197 + 53) % 100) / 100 * W;
+          const y = ((i * 311 + 97) % 100) / 100 * H;
+          const pulse = 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 0.8 + i));
+          ctx.fillStyle = `rgba(255,255,255,${pulse.toFixed(3)})`;
           ctx.beginPath();
-          ctx.ellipse(canvas.width / 2, canvas.height * 0.42, canvas.width * 0.38, canvas.height * 0.42, 0, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.filter = grade || "none";
-          drawCover(0, 0, canvas.width, canvas.height);
-          ctx.filter = "none";
-          ctx.restore();
+          ctx.arc(x, y, i % 4 === 0 ? 2.2 : 1.2, 0, Math.PI * 2);
+          ctx.fill();
         }
-        raf = requestAnimationFrame(draw);
       };
-      draw();
+
+      let hasPerson = false;
+      const drawMaskedPerson = (results) => {
+        if (token !== effectTokenRef.current || !results?.image) return;
+        personCtx.clearRect(0, 0, W, H);
+        personCtx.globalCompositeOperation = "source-over";
+        gradePerson(personCtx);
+        drawCover(personCtx, results.image, 0, 0, W, H);
+        if (canFilter) personCtx.filter = "none";
+        personCtx.globalCompositeOperation = "destination-in";
+        personCtx.drawImage(results.segmentationMask, 0, 0, W, H);
+        personCtx.globalCompositeOperation = "source-over";
+        glowCtx.clearRect(0, 0, W, H);
+        glowCtx.drawImage(person, 0, 0);
+        glowCtx.globalCompositeOperation = "source-in";
+        glowCtx.fillStyle = mode === "night" ? "rgba(98,112,255,0.42)" : "rgba(194,242,119,0.38)";
+        glowCtx.fillRect(0, 0, W, H);
+        glowCtx.globalCompositeOperation = "source-over";
+        hasPerson = true;
+      };
+
+      if (segmenter) segmenter.onResults(drawMaskedPerson);
+
+      const gate = streamFrameGate(24);
+      const render = () => {
+        if (token !== effectTokenRef.current) return;
+        if (!gate()) {
+          effectRef.current.raf = requestAnimationFrame(render);
+          return;
+        }
+        const now = performance.now();
+        if (mode !== "none" && !hasPerson) {
+          // Until the first mask arrives, show the real camera rather than a
+          // blank canvas.
+          if (canFilter) ctx.filter = grade || "none";
+          drawCover(ctx, video, 0, 0, W, H);
+          if (canFilter) ctx.filter = "none";
+        } else {
+          drawBackground(now);
+          if (mode !== "none" && hasPerson) {
+            ctx.save();
+            ctx.globalAlpha = 0.45;
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(glow, -12, -12, W + 24, H + 24);
+            ctx.restore();
+            ctx.drawImage(person, 0, 0);
+          }
+        }
+        if (localVideoRef.current && localVideoRef.current.srcObject !== stream) {
+          localVideoRef.current.srcObject = stream;
+          localVideoRef.current.play?.().catch(() => {});
+        }
+        effectRef.current.raf = requestAnimationFrame(render);
+      };
+
       const stream = canvas.captureStream(24);
-      localStreamRef.current.getAudioTracks().forEach((track) => stream.addTrack(track));
+      // Video only: the mic is already sent through its own audio sender, and
+      // adding it here would feed your own voice back into the local preview.
       const newTrack = stream.getVideoTracks()[0];
       const sender = pcRef.current?.getSenders().find((item) => item.track?.kind === "video");
-      if (sender) sender.replaceTrack(newTrack).catch(() => {});
+      if (sender) await sender.replaceTrack(newTrack).catch(() => {});
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
         localVideoRef.current.play?.().catch(() => {});
       }
-      effectRef.current = { raf, stream, video };
-      setEffectMode(mode);
-      setLowLight(low);
-    } catch {
-      toast("Couldn’t start that effect", { tone: "error" });
+
+      let pumpTimer = null;
+      if (segmenter) {
+        let pumping = false;
+        pumpTimer = setInterval(async () => {
+          if (token !== effectTokenRef.current || pumping) return;
+          if (video.readyState < 2) return;
+          pumping = true;
+          try { await segmenter.send({ image: video }); } catch { /* skip a frame */ }
+          pumping = false;
+        }, 150);
+      }
+
+      effectRef.current = { raf: 0, pumpTimer, stream, video, canvas, person, glow, segmenter };
+      render();
+      setEffectLoading(false);
+    } catch (err) {
+      if (token !== effectTokenRef.current) return;
+      stopVideoEffect(false);
+      setEffectMode("none");
+      setLowLight(false);
+      setEffectLoading(false);
+      toast(err?.message || "Couldn’t start that background", { tone: "error" });
     }
   };
 
@@ -8497,6 +8794,11 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       if (!sourceTrack) return;
       const AudioCtor = window.AudioContext || window.webkitAudioContext;
       const ctx = new AudioCtor();
+      // Safari/iOS starts a fresh AudioContext suspended. Without resuming it,
+      // the destination track carries silence and the other person cannot hear
+      // you even though the mic is still live. The toggle is a user gesture, so
+      // resume here before swapping the sender track.
+      if (ctx.state === "suspended") await ctx.resume().catch(() => {});
       const source = ctx.createMediaStreamSource(new MediaStream([sourceTrack]));
       const highpass = ctx.createBiquadFilter();
       highpass.type = "highpass";
@@ -8610,7 +8912,9 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
           const dh = video.videoHeight * scale;
           ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
         };
+        const gate = streamFrameGate(24);
         const draw = () => {
+          if (!gate()) { raf = requestAnimationFrame(draw); return; }
           ctx.fillStyle = "#050807";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           drawCover(remoteVideoRef.current, 0, 0, canvas.width, canvas.height);
@@ -8926,33 +9230,33 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
           </div>
         )}
         {!minimized && status !== "ringing" && status !== "ended" && status !== "declined" && status !== "error" && (
-          <div className="absolute inset-x-0 bottom-8 flex items-center justify-center gap-4">
-            <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
-              {muted ? <MicOff size={22} color="#fff" /> : <Mic size={22} color="#fff" />}
+          <div className="call-controls absolute inset-x-0 bottom-8 flex items-center justify-center">
+            <button onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} className="call-control rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
+              {muted ? <MicOff size={20} color="#fff" /> : <Mic size={20} color="#fff" />}
             </button>
             {type === "video" && (
-              <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
-                {cameraOn ? <Video size={22} color="#fff" /> : <VideoOff size={22} color="#fff" />}
+              <button onClick={toggleCamera} aria-label={cameraOn ? "Turn camera off" : "Turn camera on"} className="call-control rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
+                {cameraOn ? <Video size={20} color="#fff" /> : <VideoOff size={20} color="#fff" />}
               </button>
             )}
             {type === "video" && (
-              <button onClick={flipCallCamera} aria-label="Flip camera" className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
-                <SwitchCamera size={22} color="#fff" />
+              <button onClick={flipCallCamera} aria-label="Flip camera" className="call-control rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
+                <SwitchCamera size={20} color="#fff" />
               </button>
             )}
             {type === "video" && Boolean(navigator.mediaDevices?.getDisplayMedia) && (
-              <button onClick={toggleScreenShare} aria-label={screenSharing ? "Stop sharing screen" : "Share screen"} className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: screenSharing ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
-                <MonitorSmartphone size={22} color={screenSharing ? "var(--void)" : "#fff"} />
+              <button onClick={toggleScreenShare} aria-label={screenSharing ? "Stop sharing screen" : "Share screen"} className="call-control rounded-full flex items-center justify-center" style={{ background: screenSharing ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
+                <MonitorSmartphone size={20} color={screenSharing ? "var(--void)" : "#fff"} />
               </button>
             )}
-            <button onClick={() => setReactionOpen((open) => !open)} aria-label="Send a reaction" className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: reactionOpen ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
-              <Smile size={22} color={reactionOpen ? "var(--void)" : "#fff"} />
+            <button onClick={() => setReactionOpen((open) => !open)} aria-label="Send a reaction" className="call-control rounded-full flex items-center justify-center" style={{ background: reactionOpen ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
+              <Smile size={20} color={reactionOpen ? "var(--void)" : "#fff"} />
             </button>
-            <button onClick={() => setMinimized(true)} aria-label="Minimize call" className="w-14 h-14 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
-              <Minimize2 size={22} color="#fff" />
+            <button onClick={() => setMinimized(true)} aria-label="Minimize call" className="call-control rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
+              <Minimize2 size={20} color="#fff" />
             </button>
-            <button onClick={end} aria-label="End call" className="w-16 h-16 rounded-full flex items-center justify-center" style={{ background: "#FF5A5F" }}>
-              <PhoneOff size={24} color="#fff" />
+            <button onClick={end} aria-label="End call" className="call-control call-control--end rounded-full flex items-center justify-center" style={{ background: "#FF5A5F" }}>
+              <PhoneOff size={22} color="#fff" />
             </button>
           </div>
         )}
@@ -8979,65 +9283,73 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
 
         {effectSheetOpen && (
           <div className="absolute inset-0 z-30 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setEffectSheetOpen(false)}>
-            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="rounded-t-3xl px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+14px)]" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="w-9 h-1 rounded-full mx-auto mb-3" style={{ background: "var(--hairline-strong)" }} />
               <div className="flex items-center justify-between mb-3">
-                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Call effects</p>
+                <div className="flex items-baseline gap-2">
+                  <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Call effects</p>
+                  <span className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: effectLoading ? "var(--glint-1)" : "var(--text-muted)" }}>
+                    {effectLoading ? "Preparing…" : effectMode !== "none" ? "On" : "Off"}
+                  </span>
+                </div>
                 <button onClick={() => setEffectSheetOpen(false)} aria-label="Close call effects" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
-              <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Background</p>
-              <div className="grid grid-cols-4 gap-1.5 mb-4">
-                {[["none", "Off"], ["blur", "Blur"], ["aurora", "Aurora"], ["night", "Night"]].map(([id, label]) => (
+
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {[
+                  { id: "none", label: "Off", bg: "linear-gradient(135deg,#1b221c,#0a0d0a)" },
+                  { id: "blur", label: "Blur", bg: "linear-gradient(135deg,#34453a,#111813)" },
+                  { id: "aurora", label: "Aurora", bg: "conic-gradient(from 210deg,#C2F277,#3FAE88,#4FD1FF,#C2F277)" },
+                  { id: "night", label: "Night", bg: "radial-gradient(circle at 30% 20%,#6472FF,#0A1630 62%,#04060B)" },
+                ].map((fx) => (
                   <button
-                    key={id}
-                    onClick={() => applyVideoEffect(id, lowLight)}
-                    aria-pressed={effectMode === id}
-                    className="rounded-full py-2 font-display text-[11px] font-bold press"
-                    style={{ background: effectMode === id ? "linear-gradient(135deg,var(--glint-1),var(--glint-2))" : "var(--void)", color: effectMode === id ? "var(--void)" : "var(--text-primary)", border: "1px solid var(--hairline)" }}
+                    key={fx.id}
+                    onClick={() => applyVideoEffect(fx.id, lowLight)}
+                    aria-pressed={effectMode === fx.id}
+                    aria-label={`${fx.label} background`}
+                    className="fx-swatch press"
                   >
-                    {label}
+                    <span className="fx-swatch__tile" style={{ background: fx.bg, boxShadow: effectMode === fx.id ? "0 0 0 2px var(--glint-1)" : "0 0 0 1px var(--hairline-strong)" }}>
+                      {fx.id === "none" && <span className="fx-swatch__off">Off</span>}
+                      {effectMode === fx.id && effectMode !== "none" && <span className="fx-swatch__on"><Check size={12} /></span>}
+                    </span>
+                    <span className="font-body text-[11px] font-semibold" style={{ color: effectMode === fx.id ? "var(--text-primary)" : "var(--text-muted)" }}>{fx.label}</span>
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => applyVideoEffect(effectMode, !lowLight)}
-                aria-pressed={lowLight}
-                className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
-                style={{ background: "var(--void)", border: lowLight ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}
-              >
-                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Low-light boost</span>
-                <span className="font-body text-[11px] font-bold" style={{ color: lowLight ? "var(--glint-1)" : "var(--text-muted)" }}>{lowLight ? "On" : "Off"}</span>
-              </button>
-              <button
-                onClick={toggleVoiceIsolation}
-                aria-pressed={voiceIsolation}
-                className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
-                style={{ background: "var(--void)", border: voiceIsolation ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}
-              >
-                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Voice isolation</span>
-                <span className="font-body text-[11px] font-bold" style={{ color: voiceIsolation ? "var(--glint-1)" : "var(--text-muted)" }}>{voiceIsolation ? "On" : "Off"}</span>
-              </button>
-              {facing === "environment" && (
-                <button
-                  onClick={toggleTorch}
-                  aria-pressed={torchOn}
-                  className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press"
-                  style={{ background: "var(--void)", border: torchOn ? "1px solid var(--glint-1)" : "1px solid var(--hairline)" }}
-                >
-                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Torch</span>
-                  <span className="font-body text-[11px] font-bold" style={{ color: torchOn ? "var(--glint-1)" : "var(--text-muted)" }}>{torchOn ? "On" : "Off"}</span>
+
+              <div className={`grid gap-2 mt-3 ${facing === "environment" ? "grid-cols-3" : "grid-cols-2"}`}>
+                <button onClick={() => applyVideoEffect(effectMode, !lowLight)} aria-pressed={lowLight} className={`fx-toggle ${lowLight ? "is-on" : ""}`}>
+                  <Sparkles size={15} style={{ color: lowLight ? "var(--void)" : "var(--glint-1)" }} />
+                  <span>Low light</span>
+                  <em>{lowLight ? "On" : "Off"}</em>
                 </button>
-              )}
-              <button onClick={() => { setEffectSheetOpen(false); onAddParticipant?.(); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
-                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Add someone to this call</span>
-                <UserPlus size={15} style={{ color: "var(--glint-1)" }} />
-              </button>
-              {status === "active" && (
-                <button onClick={() => { setEffectSheetOpen(false); onTransfer?.(); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
-                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Transfer this call</span>
-                  <PhoneOutgoing size={15} style={{ color: "var(--glint-1)" }} />
+                <button onClick={toggleVoiceIsolation} aria-pressed={voiceIsolation} className={`fx-toggle ${voiceIsolation ? "is-on" : ""}`}>
+                  <Mic size={15} style={{ color: voiceIsolation ? "var(--void)" : "var(--glint-1)" }} />
+                  <span>Voice clarity</span>
+                  <em>{voiceIsolation ? "On" : "Off"}</em>
                 </button>
-              )}
-              <button onClick={() => setEffectSheetOpen(false)} className="w-full rounded-full py-2.5 font-display text-[13px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Done</button>
+                {facing === "environment" && (
+                  <button onClick={toggleTorch} aria-pressed={torchOn} className={`fx-toggle ${torchOn ? "is-on" : ""}`}>
+                    <Flashlight size={15} style={{ color: torchOn ? "var(--void)" : "var(--glint-1)" }} />
+                    <span>Torch</span>
+                    <em>{torchOn ? "On" : "Off"}</em>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-2 mt-3">
+                <button onClick={() => { setEffectSheetOpen(false); onAddParticipant?.(); }} className="fx-action">
+                  <UserPlus size={15} /> Add someone
+                </button>
+                {status === "active" && (
+                  <button onClick={() => { setEffectSheetOpen(false); onTransfer?.(); }} className="fx-action">
+                    <PhoneOutgoing size={15} /> Transfer
+                  </button>
+                )}
+              </div>
+
+              <button onClick={() => setEffectSheetOpen(false)} className="w-full rounded-full py-2.5 mt-3 font-display text-[12px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Done</button>
             </div>
           </div>
         )}

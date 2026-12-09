@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.63",
+    date: "2026-12-09",
+    title: "Calls that run cooler",
+    items: [
+      "Call effects are redesigned: Blur, Aurora and Night now cut the subject out with on-device segmentation instead of drawing a circle around a face. Low light and voice clarity sit in the same sheet.",
+      "Voice clarity no longer leaves you silent to the other person — the audio graph is resumed before the mic track is swapped.",
+      "Call controls sit tighter together, with the end-call button as the only larger target.",
+      "Calls run cooler: compositing is capped at 24fps, effects capture at 540×960 with lighter inference, outbound video is capped at 24fps and about 1.1 Mbps, and a hidden app back off to 8fps.",
+      "Messages condenses the chat filter and folder rows into a single Folders sheet; the swipe hint now only appears on the first Pulse card.",
+      "Circles and Events get a theme-aware sparkle field, category icons and tints for events, and a 24-hour countdown bar on every circle.",
+    ],
+  },
+  {
     version: "1.2.62",
     date: "2026-12-09",
     title: "Current screenshots",
