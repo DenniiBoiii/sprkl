@@ -1,5 +1,5 @@
 Categories:
-  - Social
+  - Social Network
 License: AGPL-3.0-only
 AuthorName: sprkl
 AuthorEmail: admin@sprkl.site
@@ -7,11 +7,8 @@ WebSite: https://sprkl.site
 SourceCode: https://github.com/DenniiBoiii/sprkl
 IssueTracker: https://github.com/DenniiBoiii/sprkl/issues
 Changelog: https://github.com/DenniiBoiii/sprkl/releases
-PrivacyPolicy: https://sprkl.site/privacy
-Donate: https://sprkl.site
 
 AutoName: sprkl
-Summary: A media-first social network for your actual circle.
 Description: |-
   sprkl is a media-first home for the people you actually keep up with.
 
@@ -31,19 +28,26 @@ Builds:
   - versionName: 1.2.72
     versionCode: 92
     commit: v1.2.72
-    subdir: android
+    subdir: android/app
     sudo:
       - apt-get update
       - apt-get install -y curl
       - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
       - apt-get install -y nodejs
     init: npm ci
+    gradle:
+      - yes
     prebuild:
+      - pushd ../..
       - rm -rf public/downloads
       - VITE_STORE_BUILD=1 npm run build
       - npx cap sync android
-    gradle:
-      - assembleRelease
+      - popd
+    scanignore:
+      - node_modules
+      - dist
+      - public/mediapipe
+      - android/app/src/main/assets/public
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags

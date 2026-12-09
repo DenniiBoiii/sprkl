@@ -1,6 +1,6 @@
 # F-Droid
 
-The app is prepared for F-Droid, but **not submitted yet**. Submission is a
+**Status: submitted as MR !61454 (pipeline green) and waiting for review.** Submission is a
 merge request against [fdroiddata](https://gitlab.com/fdroid/fdroiddata); it
 needs a GitLab account, so it is the last manual step.
 
@@ -35,8 +35,23 @@ needs a GitLab account, so it is the last manual step.
 
 The recipe installs Node 22 (Capacitor CLI requires >=22), installs npm
 dependencies, builds the web bundle with `VITE_STORE_BUILD=1`, syncs Capacitor
-into `android/`, and runs `assembleRelease`. F-Droid signs the unsigned APK
-with its own key.
+into `android/`, and runs the app module's `assembleRelease`. F-Droid signs the
+unsigned APK with its own key.
+
+Two details matter for the F-Droid builder:
+
+- `subdir: android/app` points at the app module, which is where fdroidserver
+  looks for `build/outputs/apk/release`. `gradle: - yes` maps to the default
+  `assembleRelease`; writing `assembleRelease` there produces
+  `assembleAssembleReleaseRelease`.
+- `prebuild` runs inside `android/app`, so it uses `pushd ../..` to reach the
+  repo root, then removes `public/downloads`, builds, syncs, and `popd`s back
+  for Gradle. `cd ... &&` is rejected by `fdroid lint`.
+- `scanignore` covers `node_modules`, `dist`, `public/mediapipe` and the synced
+  `android/app/src/main/assets/public`, because the scanner treats native
+  binaries and wasm as blobs.
+- `Summary` lives in `metadata/com.sprkl.app/en-US/summary.txt`, not in the
+  YAML; `make-summary-translatable.py` enforces that.
 
 Test it locally:
 

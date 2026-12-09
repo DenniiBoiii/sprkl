@@ -1,7 +1,9 @@
 # Submitting sprkl to F-Droid
 
-The metadata is ready in `fdroid/com.sprkl.app.yml`. F-Droid accepts apps
-through a merge request on GitLab, so the only thing left is the fork and MR.
+**Done: https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61454** open with a green pipeline. The steps below are the record of how the fork and MR were created.
+
+The metadata is in `fdroid/com.sprkl.app.yml`; the live MR copy also has
+`metadata/com.sprkl.app/en-US/summary.txt`.
 
 ## 1. Get a GitLab account
 
