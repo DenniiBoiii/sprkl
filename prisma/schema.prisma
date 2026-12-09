@@ -79,6 +79,7 @@ model User {
   role         UserRole @default(USER)
   createdAt    DateTime @default(now())
   mutedTopics  Topic[]
+  chatFolders  ChatFolder[]
 
   // Personal experience controls (Settings → Appearance / Feed)
   themeGlint1          String? // hex, e.g. "#A7DF70" — null means use the default palette
@@ -601,6 +602,36 @@ model ChatPreference {
 
   @@unique([userId, partnerId])
   @@index([userId])
+}
+
+// Chat folders, stored on the server so they follow a person between devices.
+// An item can point at a person or a group; one target lives in one folder per
+// user, enforced by the unique key.
+model ChatFolder {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  position  Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  items     ChatFolderItem[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model ChatFolderItem {
+  id        String     @id @default(uuid())
+  userId    String
+  folderId  String
+  folder    ChatFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  kind      String // "user" | "group"
+  targetId  String
+  createdAt DateTime   @default(now())
+
+  @@unique([userId, kind, targetId])
+  @@index([folderId])
 }
 
 // Group chat. Kept separate from 1:1 Message rows so the existing DM inbox

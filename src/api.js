@@ -786,6 +786,31 @@ export function getUnreadDms() {
   return request("/dm/unread");
 }
 
+// --- Chat folders (server-backed, so they follow the account) ---
+
+export function getChatFolders() {
+  return request("/me/chat-folders").then((r) => (Array.isArray(r?.folders) ? r.folders : []));
+}
+
+export function createChatFolder(name) {
+  return request("/me/chat-folders", { method: "POST", body: JSON.stringify({ name }) });
+}
+
+export function renameChatFolder(id, name) {
+  return request(`/me/chat-folders/${id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+}
+
+export function deleteChatFolder(id) {
+  return request(`/me/chat-folders/${id}`, { method: "DELETE" });
+}
+
+export function assignChatFolder({ kind, targetId, folderId }) {
+  return request("/me/chat-folders/assign", {
+    method: "POST",
+    body: JSON.stringify({ kind, targetId, folderId }),
+  });
+}
+
 // --- Notifications (in-app activity feed) ---
 
 export function getNotifications() {

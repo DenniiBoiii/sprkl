@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.70",
+    date: "2026-12-10",
+    title: "Folders that follow you",
+    items: [
+      "Chat folders live on the server now, so a folder made on the phone shows up on the laptop. Folders already saved on this device are imported once.",
+      "Groups can go in the same folders: a folder filter sits above the Groups list, and every group row has a folder button.",
+      "The inbox badge counts unread DMs and pending message requests together, instead of leaving requests as a second private number.",
+    ],
+  },
+  {
     version: "1.2.69",
     date: "2026-12-10",
     title: "Calls that come back",

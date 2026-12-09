@@ -1879,6 +1879,86 @@ app.get("/me/feedprint/preview", requireAuth, async (req: Request, res: Response
   res.json({ snapshot })
 })
 
+// ---------------------------------------------------------------------------
+// Chat folders. Server-backed so a folder made on the phone appears on the
+// laptop; device-local folders are migrated by the client on first load.
+// ---------------------------------------------------------------------------
+const MAX_CHAT_FOLDERS = 8
+
+app.get("/me/chat-folders", requireAuth, async (req: Request, res: Response) => {
+  const folders = await prisma.chatFolder.findMany({
+    where: { userId: req.user!.id },
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+    include: { items: { select: { kind: true, targetId: true } } },
+  })
+  res.json({ folders })
+})
+
+app.post("/me/chat-folders", requireAuth, async (req: Request, res: Response) => {
+  const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 24) : ""
+  if (!name) return res.status(400).json({ error: "folder name is required" })
+  const count = await prisma.chatFolder.count({ where: { userId: req.user!.id } })
+  if (count >= MAX_CHAT_FOLDERS) return res.status(400).json({ error: "up to eight folders" })
+  const createLimit = take(`folder-create:${req.user!.id}`, 20, WINDOWS.HOUR)
+  if (!createLimit.ok) return res.status(429).json({ error: "that’s a lot of folders for one hour" })
+  try {
+    const folder = await prisma.chatFolder.create({
+      data: { userId: req.user!.id, name, position: count },
+      include: { items: true },
+    })
+    res.status(201).json(folder)
+  } catch (err: any) {
+    if (err?.code === "P2002") return res.status(409).json({ error: "that folder already exists" })
+    throw err
+  }
+})
+
+app.patch("/me/chat-folders/:id", requireAuth, async (req: Request, res: Response) => {
+  const folder = await prisma.chatFolder.findFirst({ where: { id: req.params.id, userId: req.user!.id } })
+  if (!folder) return res.status(404).json({ error: "folder not found" })
+  const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 24) : ""
+  if (!name) return res.status(400).json({ error: "folder name is required" })
+  try {
+    const updated = await prisma.chatFolder.update({ where: { id: folder.id }, data: { name }, include: { items: true } })
+    res.json(updated)
+  } catch (err: any) {
+    if (err?.code === "P2002") return res.status(409).json({ error: "that folder already exists" })
+    throw err
+  }
+})
+
+app.delete("/me/chat-folders/:id", requireAuth, async (req: Request, res: Response) => {
+  const folder = await prisma.chatFolder.findFirst({ where: { id: req.params.id, userId: req.user!.id } })
+  if (!folder) return res.status(404).json({ error: "folder not found" })
+  await prisma.chatFolder.delete({ where: { id: folder.id } })
+  res.json({ deleted: true })
+})
+
+// One target (a person or a group) lives in one folder per account. Passing
+// folderId: null removes it from whatever folder it was in.
+app.post("/me/chat-folders/assign", requireAuth, async (req: Request, res: Response) => {
+  const kind = req.body?.kind === "group" ? "group" : req.body?.kind === "user" ? "user" : null
+  const targetId = typeof req.body?.targetId === "string" ? req.body.targetId : ""
+  const folderId = req.body?.folderId === null || req.body?.folderId === undefined ? null : String(req.body.folderId)
+  if (!kind || !targetId) return res.status(400).json({ error: "kind and targetId are required" })
+  const assignLimit = take(`folder-assign:${req.user!.id}`, 180, WINDOWS.HOUR)
+  if (!assignLimit.ok) return res.status(429).json({ error: "too many folder moves in one hour" })
+
+  if (folderId === null) {
+    await prisma.chatFolderItem.deleteMany({ where: { userId: req.user!.id, kind, targetId } })
+    return res.json({ ok: true, folderId: null })
+  }
+  const folder = await prisma.chatFolder.findFirst({ where: { id: folderId, userId: req.user!.id } })
+  if (!folder) return res.status(404).json({ error: "folder not found" })
+
+  await prisma.chatFolderItem.upsert({
+    where: { userId_kind_targetId: { userId: req.user!.id, kind, targetId } },
+    update: { folderId },
+    create: { userId: req.user!.id, folderId, kind, targetId },
+  })
+  res.json({ ok: true, folderId })
+})
+
 // GET /me/feedprints, links this person has shared (active ones only; revoked
 // codes stay reserved in the table so they can never be reassigned).
 app.get("/me/feedprints", requireAuth, async (req: Request, res: Response) => {

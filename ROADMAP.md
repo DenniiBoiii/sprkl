@@ -5,7 +5,7 @@ context; the wiki explains how to use them.*
 
 ## Now / next
 
-### Latest (v1.2.63 to v1.2.68)
+### Latest (v1.2.63 to v1.2.70)
 - Call effects rebuilt around real subject segmentation, not a face circle.
   Blur, Aurora and Night, plus low light and voice clarity in one sheet.
   Voice isolation no longer leaves the other person hearing silence.
@@ -24,6 +24,10 @@ context; the wiki explains how to use them.*
   duplicate detection, link and mention caps, and a first-day friction window.
 - Messages keeps the section switch in the header; the composer opens the
   details screen immediately with upload progress in a strip.
+- Calls: fixed a peer-factory regression, added ICE-restart reconnect with a
+  Reconnecting state, and an in-call Safety sheet (report or block).
+- Chat folders moved to the server so they sync between devices. Groups can be
+  filed in the same folders. The inbox badge now includes pending requests.
 
 ### Interface and navigation
 **Status: bottom dock redesigned in v1.2.54 to v1.2.59; editor transitions in
@@ -302,9 +306,9 @@ Next, in rough priority order:
   "reconnecting" state.
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, and block/report inside a call.
-- **Message polish:** sync custom folders across devices, and let groups use
-  the same folders.
-- **Presence and inbox:** a unified unread badge across DMs and requests.
+- **Message polish:** custom folders now sync across devices and groups use
+  the same folders (v1.2.70).
+- **Presence and inbox:** one unread badge across DMs and requests (v1.2.70).
 
 ### Group call follow-ups
 **Status: shipped as a small mesh.**

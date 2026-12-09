@@ -3646,12 +3646,16 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const [inboxMode, setInboxMode] = useState("chats");
   const [archivedView, setArchivedView] = useState(false);
   const [chatFilter, setChatFilter] = useState("all");
-  // Custom folders are device-local, like drafts: simple, fast and never a
-  // reason to block the inbox on a server round-trip.
+  // Chat folders live on the server so they follow the account between
+  // devices. Device-local folders from earlier builds are imported once.
   const folderStorageKey = currentUser?.id ? `sprkl.dmFolders.${currentUser.id}` : null;
   const [folders, setFolders] = useState([]);
   const [folderMap, setFolderMap] = useState({});
+  const [groupFolderMap, setGroupFolderMap] = useState({});
   const [activeFolder, setActiveFolder] = useState(null);
+  const [folderTarget, setFolderTarget] = useState(null); // { kind, id, name }
+  const [groupFolderFilter, setGroupFolderFilter] = useState(null);
+  const [groupFolderSheet, setGroupFolderSheet] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [moveFolderOpen, setMoveFolderOpen] = useState(false);
@@ -3670,27 +3674,68 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
   const folderConversations = activeFolder ? baseConversations.filter((c) => folderMap[c.partner.id] === activeFolder) : baseConversations;
   const shownConversations = chatFilter === "unread" ? folderConversations.filter((c) => c.unread > 0) : folderConversations;
   const unreadConversationCount = activeConversations.filter((c) => c.unread > 0).length;
+  const shownGroups = groupFolderFilter ? groups.filter((g) => groupFolderMap[g.id] === groupFolderFilter) : groups;
 
-  useEffect(() => {
-    if (!folderStorageKey) return;
-    try {
-      const saved = JSON.parse(localStorage.getItem(folderStorageKey) || "{}");
-      setFolders(Array.isArray(saved.folders) ? saved.folders.filter((f) => f?.id && f?.name).slice(0, 8) : []);
-      setFolderMap(saved.map && typeof saved.map === "object" ? saved.map : {});
-    } catch {
-      setFolders([]);
-      setFolderMap({});
+  const applyFolders = useCallback((list) => {
+    const users = {};
+    const groups = {};
+    for (const folder of list ?? []) {
+      for (const item of folder.items ?? []) {
+        if (item.kind === "group") groups[item.targetId] = folder.id;
+        else users[item.targetId] = folder.id;
+      }
     }
-  }, [folderStorageKey]);
+    setFolders((list ?? []).map((f) => ({ id: f.id, name: f.name })).slice(0, 8));
+    setFolderMap(users);
+    setGroupFolderMap(groups);
+  }, []);
 
   useEffect(() => {
-    if (!folderStorageKey) return;
-    try { localStorage.setItem(folderStorageKey, JSON.stringify({ folders, map: folderMap })); } catch { /* storage full or private mode */ }
-  }, [folderStorageKey, folders, folderMap]);
+    if (!currentUser?.id) return undefined;
+    let cancelled = false;
+    (async () => {
+      let remote = null;
+      try { remote = await api.getChatFolders(); } catch { remote = null; }
+      if (cancelled) return;
+      if (remote && remote.length > 0) {
+        applyFolders(remote);
+        try { localStorage.removeItem(folderStorageKey); } catch { /* ignore */ }
+        return;
+      }
+      let local = null;
+      try { local = JSON.parse(localStorage.getItem(folderStorageKey) || "null"); } catch { local = null; }
+      if (local?.folders?.length) {
+        const created = new Map();
+        for (const folder of local.folders.slice(0, 8)) {
+          try {
+            const made = await api.createChatFolder(folder.name);
+            created.set(folder.id, made.id);
+          } catch { /* duplicate or offline */ }
+        }
+        for (const [partnerId, oldId] of Object.entries(local.map ?? {})) {
+          const newId = created.get(oldId);
+          if (newId) await api.assignChatFolder({ kind: "user", targetId: partnerId, folderId: newId }).catch(() => {});
+        }
+        // Only clear the device copy once at least one folder made it to the
+        // server. An offline first run keeps its folders locally and retries.
+        if (created.size > 0) {
+          try { localStorage.removeItem(folderStorageKey); } catch { /* ignore */ }
+        }
+        if (!cancelled) {
+          const fresh = await api.getChatFolders().catch(() => []);
+          if (!cancelled) applyFolders(fresh);
+        }
+        return;
+      }
+      applyFolders(remote ?? []);
+    })();
+    return () => { cancelled = true; };
+  }, [currentUser?.id, folderStorageKey, applyFolders]);
 
   useEffect(() => {
     if (activeFolder && !folders.some((f) => f.id === activeFolder)) setActiveFolder(null);
-  }, [activeFolder, folders]);
+    if (groupFolderFilter && !folders.some((f) => f.id === groupFolderFilter)) setGroupFolderFilter(null);
+  }, [activeFolder, folders, groupFolderFilter]);
 
   const refreshConversations = useCallback(() => {
     Promise.allSettled([api.getConversations(), api.getGroups(), api.getMessageRequests()])
@@ -4086,48 +4131,77 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     }
   };
 
-  const createFolder = () => {
+  const createFolder = async () => {
     const name = newFolderName.trim().slice(0, 24);
     if (!name || folders.length >= 8) return;
     if (folders.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
       toast("That folder already exists");
       return;
     }
-    const id = `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setFolders((list) => [...list, { id, name }]);
-    setNewFolderName("");
-    setNewFolderOpen(false);
-    setActiveFolder(id);
-    setArchivedView(false);
-    setChatFilter("all");
-    toast(`Folder “${name}” created`);
+    try {
+      const created = await api.createChatFolder(name);
+      setFolders((list) => [...list, { id: created.id, name: created.name }]);
+      setNewFolderName("");
+      setNewFolderOpen(false);
+      setActiveFolder(created.id);
+      setArchivedView(false);
+      setChatFilter("all");
+      toast(`Folder “${name}” created`);
+    } catch (err) {
+      toast(err.message || "Couldn’t create that folder", { tone: "error" });
+    }
   };
 
-  const moveThreadToFolder = (folderId) => {
-    const partnerId = thread?.partner?.id;
-    if (!partnerId) return;
-    setFolderMap((map) => {
-      const next = { ...map };
-      if (folderId) next[partnerId] = folderId;
-      else delete next[partnerId];
-      return next;
-    });
-    setMoveFolderOpen(false);
-    const folder = folders.find((f) => f.id === folderId);
-    toast(folder ? `Moved to ${folder.name}` : "Removed from folder");
+  const assignToFolder = async (folderId) => {
+    const target = folderTarget ?? (thread?.partner?.id ? { kind: "user", id: thread.partner.id } : null);
+    if (!target) return;
+    try {
+      await api.assignChatFolder({ kind: target.kind, targetId: target.id, folderId });
+      if (target.kind === "group") {
+        setGroupFolderMap((map) => {
+          const next = { ...map };
+          if (folderId) next[target.id] = folderId;
+          else delete next[target.id];
+          return next;
+        });
+      } else {
+        setFolderMap((map) => {
+          const next = { ...map };
+          if (folderId) next[target.id] = folderId;
+          else delete next[target.id];
+          return next;
+        });
+      }
+      setMoveFolderOpen(false);
+      setFolderTarget(null);
+      const folder = folders.find((f) => f.id === folderId);
+      toast(folder ? `Moved to ${folder.name}` : "Removed from folder");
+    } catch (err) {
+      toast(err.message || "Couldn’t move that chat", { tone: "error" });
+    }
   };
 
-  const deleteActiveFolder = () => {
+  const deleteActiveFolder = async () => {
     if (!activeFolder) return;
     const folder = folders.find((f) => f.id === activeFolder);
-    setFolders((list) => list.filter((f) => f.id !== activeFolder));
-    setFolderMap((map) => {
-      const next = { ...map };
-      for (const key of Object.keys(next)) if (next[key] === activeFolder) delete next[key];
-      return next;
-    });
-    setActiveFolder(null);
-    toast(folder ? `Deleted ${folder.name}` : "Folder deleted");
+    try {
+      await api.deleteChatFolder(activeFolder);
+      setFolders((list) => list.filter((f) => f.id !== activeFolder));
+      setFolderMap((map) => {
+        const next = { ...map };
+        for (const key of Object.keys(next)) if (next[key] === activeFolder) delete next[key];
+        return next;
+      });
+      setGroupFolderMap((map) => {
+        const next = { ...map };
+        for (const key of Object.keys(next)) if (next[key] === activeFolder) delete next[key];
+        return next;
+      });
+      setActiveFolder(null);
+      toast(folder ? `Deleted ${folder.name}` : "Folder deleted");
+    } catch (err) {
+      toast(err.message || "Couldn’t delete that folder", { tone: "error" });
+    }
   };
 
   const archiveThread = async (archived) => {
@@ -4840,7 +4914,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>View profile</span>
                 <User size={15} style={{ color: "var(--text-muted)" }} />
               </button>
-              <button onClick={() => { setThreadMenuOpen(false); setMoveFolderOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <button onClick={() => { setThreadMenuOpen(false); setFolderTarget({ kind: "user", id: partner.id, name: partner.username }); setMoveFolderOpen(true); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>Organise in folder</span>
                 <Archive size={15} style={{ color: "var(--text-muted)" }} />
               </button>
@@ -4860,6 +4934,30 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           </div>
         )}
 
+        {moveFolderOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => { setMoveFolderOpen(false); setFolderTarget(null); }}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>
+                  Organise {folderTarget?.kind === "group" ? "group" : "chat"}
+                </p>
+                <button onClick={() => { setMoveFolderOpen(false); setFolderTarget(null); }} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <button onClick={() => assignToFolder(null)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>No folder</span>
+                {!(folderTarget?.kind === "group" ? groupFolderMap[folderTarget?.id] : folderMap[folderTarget?.id]) && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+              </button>
+              {folders.map((folder) => (
+                <button key={folder.id} onClick={() => assignToFolder(folder.id)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
+                  {(folderTarget?.kind === "group" ? groupFolderMap[folderTarget?.id] : folderMap[folderTarget?.id]) === folder.id ? <Check size={15} style={{ color: "var(--glint-1)" }} /> : <Archive size={14} style={{ color: "var(--text-muted)" }} />}
+                </button>
+              ))}
+              <button onClick={() => { setMoveFolderOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} className="w-full py-2 font-body text-[12px] press" style={{ color: "var(--glint-1)" }}>+ New folder</button>
+            </div>
+          </div>
+        )}
+
         {newFolderOpen && (
           <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setNewFolderOpen(false)}>
             <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
@@ -4867,7 +4965,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                 <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>New chat folder</p>
                 <button onClick={() => setNewFolderOpen(false)} aria-label="Close new folder" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
-              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Folders stay on this device. Up to 8 folders, 24 characters each.</p>
+              <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Folders sync to your account. Up to 8 folders, 24 characters each.</p>
               <div className="flex items-center gap-2">
                 <input
                   autoFocus
@@ -4887,20 +4985,22 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         )}
 
         {moveFolderOpen && (
-          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMoveFolderOpen(false)}>
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => { setMoveFolderOpen(false); setFolderTarget(null); }}>
             <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-2">
-                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Organise chat</p>
-                <button onClick={() => setMoveFolderOpen(false)} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>
+                  Organise {folderTarget?.kind === "group" ? "group" : "chat"}
+                </p>
+                <button onClick={() => { setMoveFolderOpen(false); setFolderTarget(null); }} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
-              <button onClick={() => moveThreadToFolder(null)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <button onClick={() => assignToFolder(null)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>No folder</span>
-                {!folderMap[partner.id] && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+                {!(folderTarget?.kind === "group" ? groupFolderMap[folderTarget?.id] : folderMap[folderTarget?.id]) && <Check size={15} style={{ color: "var(--glint-1)" }} />}
               </button>
               {folders.map((folder) => (
-                <button key={folder.id} onClick={() => moveThreadToFolder(folder.id)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <button key={folder.id} onClick={() => assignToFolder(folder.id)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                   <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
-                  {folderMap[partner.id] === folder.id ? <Check size={15} style={{ color: "var(--glint-1)" }} /> : <Archive size={14} style={{ color: "var(--text-muted)" }} />}
+                  {(folderTarget?.kind === "group" ? groupFolderMap[folderTarget?.id] : folderMap[folderTarget?.id]) === folder.id ? <Check size={15} style={{ color: "var(--glint-1)" }} /> : <Archive size={14} style={{ color: "var(--text-muted)" }} />}
                 </button>
               ))}
               <button onClick={() => { setMoveFolderOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} className="w-full py-2 font-body text-[12px] press" style={{ color: "var(--glint-1)" }}>+ New folder</button>
@@ -5177,25 +5277,48 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               <p className="font-body text-xs mt-3 text-center leading-relaxed" style={{ color: "var(--text-muted)" }}>No group chats yet. Tap +, then New group, to start one.</p>
             </div>
           ) : (
-            <div className="flex-1 overflow-y-scroll" style={{ scrollbarWidth: "none" }}>
-              {groups.map((g) => (
-                <button key={g.id} onClick={() => setOpenGroupId(g.id)} className="list-row">
-                  <div className="w-11 h-11 rounded-full flex-shrink-0 flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))" }}>
-                    <Users size={19} color="var(--void)" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>
-                      {g.name} <span className="font-normal" style={{ color: "var(--text-muted)" }}>· {g.members?.length ?? 0}</span>
-                    </p>
-                    <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>
-                      {g.lastMessage ? `${g.lastMessage.senderId === currentUser.id ? "You" : `@${g.lastMessage.sender?.username ?? "member"}`}: ${g.lastMessage.content || (g.lastMessage.mediaKey ? (g.lastMessage.fileName || (g.lastMessage.mediaType === "FILE" ? "File" : "Photo")) : "")}` : "Group created"}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                    <span className="font-display text-[12px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>{g.lastMessage ? timeAgo(g.lastMessage.createdAt) : ""}</span>
-                  </div>
+            <div className="flex-1 min-h-0 flex flex-col">
+              <div className="flex items-center gap-1.5 px-3 py-2.5 border-b overflow-x-auto no-scrollbar" style={{ borderColor: "var(--hairline)" }}>
+                <button onClick={() => setGroupFolderFilter(null)} aria-pressed={!groupFolderFilter} className={`chip !py-1.5 !text-[11px] flex-shrink-0 ${!groupFolderFilter ? "chip--solid" : ""}`}>All groups</button>
+                <button onClick={() => setGroupFolderSheet(true)} aria-label="Group folders" className={`chip !py-1.5 !text-[11px] flex-shrink-0 ${groupFolderFilter ? "chip--solid" : ""}`}>
+                  <Archive size={12} /> {groupFolderFilter ? (folders.find((f) => f.id === groupFolderFilter)?.name || "Folders") : "Folders"}
                 </button>
-              ))}
+              </div>
+              <div className="flex-1 overflow-y-scroll" style={{ scrollbarWidth: "none" }}>
+                {shownGroups.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-16 px-8">
+                    <Archive size={26} color="var(--text-muted)" />
+                    <p className="font-body text-xs mt-3 text-center leading-relaxed" style={{ color: "var(--text-muted)" }}>No groups in this folder yet. Use the folder button on a group to move it here.</p>
+                  </div>
+                ) : shownGroups.map((g) => (
+                  <div key={g.id} className="list-row">
+                    <button onClick={() => setOpenGroupId(g.id)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                      <div className="w-11 h-11 rounded-full flex-shrink-0 flex items-center justify-center" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))" }}>
+                        <Users size={19} color="var(--void)" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>
+                          {g.name} <span className="font-normal" style={{ color: "var(--text-muted)" }}>· {g.members?.length ?? 0}</span>
+                        </p>
+                        <p className="font-body text-[12px] truncate" style={{ color: "var(--text-muted)" }}>
+                          {g.lastMessage ? `${g.lastMessage.senderId === currentUser.id ? "You" : `@${g.lastMessage.sender?.username ?? "member"}`}: ${g.lastMessage.content || (g.lastMessage.mediaKey ? (g.lastMessage.fileName || (g.lastMessage.mediaType === "FILE" ? "File" : "Photo")) : "")}` : "Group created"}
+                        </p>
+                      </div>
+                    </button>
+                    <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                      <span className="font-display text-[12px] font-semibold" style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>{g.lastMessage ? timeAgo(g.lastMessage.createdAt) : ""}</span>
+                      <button
+                        onClick={() => { setFolderTarget({ kind: "group", id: g.id, name: g.name }); setMoveFolderOpen(true); }}
+                        aria-label={`Organise ${g.name} in a folder`}
+                        className="press w-7 h-7 rounded-full flex items-center justify-center"
+                        style={{ background: "rgba(255,255,255,0.06)" }}
+                      >
+                        <Archive size={12} style={{ color: "var(--text-muted)" }} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )
         ) : inboxMode === "requests" ? (
@@ -5321,7 +5444,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>New chat folder</p>
               <button onClick={() => setNewFolderOpen(false)} aria-label="Close new folder" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
             </div>
-            <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Folders stay on this device. Up to 8 folders, 24 characters each.</p>
+            <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>Folders sync to your account. Up to 8 folders, 24 characters each.</p>
             <div className="flex items-center gap-2">
               <input
                 autoFocus
@@ -5339,6 +5462,55 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           </div>
         </div>
       )}
+        {moveFolderOpen && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => { setMoveFolderOpen(false); setFolderTarget(null); }}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>
+                  Organise {folderTarget?.kind === "group" ? "group" : "chat"}
+                </p>
+                <button onClick={() => { setMoveFolderOpen(false); setFolderTarget(null); }} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <button onClick={() => assignToFolder(null)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>No folder</span>
+                {!(folderTarget?.kind === "group" ? groupFolderMap[folderTarget?.id] : folderMap[folderTarget?.id]) && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+              </button>
+              {folders.map((folder) => (
+                <button key={folder.id} onClick={() => assignToFolder(folder.id)} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
+                  {(folderTarget?.kind === "group" ? groupFolderMap[folderTarget?.id] : folderMap[folderTarget?.id]) === folder.id ? <Check size={15} style={{ color: "var(--glint-1)" }} /> : <Archive size={14} style={{ color: "var(--text-muted)" }} />}
+                </button>
+              ))}
+              <button onClick={() => { setMoveFolderOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} className="w-full py-2 font-body text-[12px] press" style={{ color: "var(--glint-1)" }}>+ New folder</button>
+            </div>
+          </div>
+        )}
+
+        {groupFolderSheet && (
+          <div className="absolute inset-0 z-40 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setGroupFolderSheet(false)}>
+            <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Group folders</p>
+                <button onClick={() => setGroupFolderSheet(false)} aria-label="Close group folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+              <button onClick={() => { setGroupFolderFilter(null); setGroupFolderSheet(false); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>All groups</span>
+                {!groupFolderFilter && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+              </button>
+              {folders.map((folder) => (
+                <button key={folder.id} onClick={() => { setGroupFolderFilter(folder.id); setGroupFolderSheet(false); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+                  <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{groups.filter((g) => groupFolderMap[g.id] === folder.id).length}</span>
+                    {groupFolderFilter === folder.id && <Check size={15} style={{ color: "var(--glint-1)" }} />}
+                  </span>
+                </button>
+              ))}
+              <button onClick={() => { setGroupFolderSheet(false); setNewFolderName(""); setNewFolderOpen(true); }} className="w-full py-2 font-body text-[12px] press" style={{ color: "var(--glint-1)" }}>+ New folder</button>
+            </div>
+          </div>
+        )}
+
       {folderListOpen && (
         <div className="absolute inset-0 z-50 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.72)" }} onClick={() => setFolderListOpen(false)}>
           <div className="rounded-t-3xl px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)]" style={{ background: "var(--surface)", borderTop: "1px solid var(--hairline-strong)" }} onClick={(e) => e.stopPropagation()}>
@@ -5355,13 +5527,13 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
               <button key={folder.id} onClick={() => { setActiveFolder(folder.id); setArchivedView(false); setChatFilter("all"); setFolderListOpen(false); }} className="w-full flex items-center justify-between px-4 py-3 rounded-xl mb-2 press" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
                 <span className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{folder.name}</span>
                 <span className="flex items-center gap-2">
-                  <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{baseConversations.filter((c) => folderMap[c.partner.id] === folder.id).length}</span>
+                  <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>{baseConversations.filter((c) => folderMap[c.partner.id] === folder.id).length + groups.filter((g) => groupFolderMap[g.id] === folder.id).length}</span>
                   {activeFolder === folder.id && <Check size={15} style={{ color: "var(--glint-1)" }} />}
                 </span>
               </button>
             ))}
             <div className="flex items-center gap-2 mt-1">
-              <button onClick={() => { setFolderListOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} className="chip flex-1 !text-[12px] justify-center"><Plus size={13} /> New folder</button>
+              <button onClick={() => { setFolderListOpen(false); setNewFolderName(""); setNewFolderOpen(true); }} aria-label="New chat folder" className="chip flex-1 !text-[12px] justify-center"><Plus size={13} /> New folder</button>
               {activeFolder && (
                 <button onClick={() => { deleteActiveFolder(); setFolderListOpen(false); }} className="chip !text-[12px] justify-center" style={{ color: "var(--danger)" }}><Trash2 size={13} /> Delete</button>
               )}
@@ -22003,8 +22175,13 @@ export default function GlintPrototype() {
   // never relies on optimistic local math.
   const refreshUnread = useCallback(async () => {
     try {
-      const r = await api.getUnreadDms();
-      setUnreadMessages(r.total ?? 0);
+      // One badge for the whole inbox: unread DMs plus pending message
+      // requests. A request is something a person still has to act on, so it
+      // belongs in the same count rather than a second private number.
+      const [dms, requests] = await Promise.allSettled([api.getUnreadDms(), api.getMessageRequests()]);
+      const unread = dms.status === "fulfilled" ? (dms.value?.total ?? 0) : 0;
+      const pending = requests.status === "fulfilled" ? (Array.isArray(requests.value) ? requests.value.length : 0) : 0;
+      setUnreadMessages(unread + pending);
     } catch {
       /* badge is best-effort; never let it break the inbox */
     }
