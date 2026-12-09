@@ -280,7 +280,7 @@ async function finalizeGroupCall(prisma: PrismaClient, callId: string, participa
 }
 
 // Blocking is symmetric in this app (blocks apply in both directions), so a
-// block from either side makes the thread untouchable — you can't see, open,
+// block from either side makes the thread untouchable, you can't see, open,
 // or send to someone who's blocked you, and they can't see or send to you.
 const isBlockedEitherWay = (prisma: PrismaClient, a: string, b: string) =>
   prisma.block
@@ -296,8 +296,8 @@ async function blockedUserIds(prisma: PrismaClient, userId: string): Promise<Set
 }
 
 // ---------------------------------------------------------------------------
-// WebSocket protocol (also carries the Notification push — server → client
-// `{ kind: "notify", notification }` — see the notify() helper in index.ts):
+// WebSocket protocol (also carries the Notification push, server → client
+// `{ kind: "notify", notification }`, see the notify() helper in index.ts):
 //   client → server:  { kind: "ping" } | { kind: "send", to, content, tempId }
 //                     | { kind: "read", with }
 //   server → client:  { kind: "pong" }
@@ -327,7 +327,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
     addSocket(userId, ws)
     void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {})
     ws.on("pong", () => {
-      // heartbeat answer — mark alive
+      // heartbeat answer, mark alive
       ;(ws as WebSocket & { isAlive?: boolean }).isAlive = true
     })
 
@@ -1023,7 +1023,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (content) {
           const burst = take(`dm:${userId}`, 30, WINDOWS.MINUTE)
           if (!burst.ok) {
-            return ws.send(JSON.stringify({ kind: "error", tempId, message: `You’re sending fast — wait ${burst.retryAfter}s before the next message.` }))
+            return ws.send(JSON.stringify({ kind: "error", tempId, message: `You’re sending fast, wait ${burst.retryAfter}s before the next message.` }))
           }
           const sameText = take(`dm-copy:${userId}`, 5, WINDOWS.FIVE_MIN)
           if (!sameText.ok) {
@@ -1033,7 +1033,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
             return ws.send(JSON.stringify({ kind: "error", tempId, message: "Messages can include up to two links." }))
           }
           if (repeatedRecently(`dm-text:${userId}`, content, WINDOWS.FIVE_MIN, 4)) {
-            return ws.send(JSON.stringify({ kind: "error", tempId, message: "You’ve sent that exact message a few times — try something new." }))
+            return ws.send(JSON.stringify({ kind: "error", tempId, message: "You’ve sent that exact message a few times, try something new." }))
           }
         }
 
@@ -1218,7 +1218,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
 
 // ---------------------------------------------------------------------------
 // HTTP surface (history + inbox). Sending and read-marking go over the
-// WebSocket — that's the real-time-half of the consistency decision; these
+// WebSocket, that's the real-time-half of the consistency decision; these
 // endpoints exist to load state, not to change it.
 // ---------------------------------------------------------------------------
 
@@ -1284,7 +1284,7 @@ export function registerDmRoutes(
   scheduledTimer.unref?.()
   void deliverScheduled().catch(() => {})
 
-  // GET /dm/unread — total unread message count across all threads, used for
+  // GET /dm/unread, total unread message count across all threads, used for
   // the inbox badge. Excludes senders blocked either way, matching what the
   // conversation list actually shows.
   app.get("/dm/unread", requireAuth, async (req: Request, res: Response) => {
@@ -1300,7 +1300,7 @@ export function registerDmRoutes(
     res.json({ total })
   })
 
-  // GET /dm/conversations — one row per thread, newest-last-message first.
+  // GET /dm/conversations, one row per thread, newest-last-message first.
   // A "conversation" only exists once there are actual messages, and any
   // thread involving a blocked account is invisible entirely.
   app.get("/dm/conversations", requireAuth, async (req: Request, res: Response) => {
@@ -1364,7 +1364,7 @@ export function registerDmRoutes(
     res.json(ordered)
   })
 
-  // GET /dm/calls — recent direct and group call history, newest first.
+  // GET /dm/calls, recent direct and group call history, newest first.
   // The Messages inbox shows this behind the Calls tab.
   app.get("/dm/calls", requireAuth, async (req: Request, res: Response) => {
     const me = req.user!.id
@@ -1442,7 +1442,7 @@ export function registerDmRoutes(
     )
   })
 
-  // GET /dm/requests — incoming stranger threads waiting for approval.
+  // GET /dm/requests, incoming stranger threads waiting for approval.
   app.get("/dm/requests", requireAuth, async (req: Request, res: Response) => {
     const me = req.user!.id
     const rows = await prisma.messageRequest.findMany({
@@ -1476,7 +1476,7 @@ export function registerDmRoutes(
     })))
   })
 
-  // POST /dm/requests/:id/accept — recipient approves the thread. The sender
+  // POST /dm/requests/:id/accept, recipient approves the thread. The sender
   // can now message and call normally, and the messages join the inbox.
   app.post("/dm/requests/:id/accept", requireAuth, async (req: Request, res: Response) => {
     const me = req.user!.id
@@ -1495,7 +1495,7 @@ export function registerDmRoutes(
     res.json({ ok: true, partner: { ...request.sender, ...presenceView(request.sender) } })
   })
 
-  // POST /dm/requests/:id/decline — recipient says no. The sender is told, and
+  // POST /dm/requests/:id/decline, recipient says no. The sender is told, and
   // further messages are blocked by the send handler.
   app.post("/dm/requests/:id/decline", requireAuth, async (req: Request, res: Response) => {
     const me = req.user!.id
@@ -1506,7 +1506,7 @@ export function registerDmRoutes(
     res.json({ ok: true })
   })
 
-  // GET /dm/thread/:userId — the full newest-first... oldest-first history
+  // GET /dm/thread/:userId, the full newest-first... oldest-first history
   // with one specific person. 403 if blocked (either direction).
   app.get("/dm/thread/:userId", requireAuth, async (req: Request, res: Response) => {
     const me = req.user!.id

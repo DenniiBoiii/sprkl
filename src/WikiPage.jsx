@@ -54,6 +54,38 @@ const ARTICLES = [
     ),
   },
   {
+    id: "sizes",
+    category: "Create",
+    title: "Image and video sizes",
+    keywords: "sizes dimensions banner avatar profile photo post poster event circle video 1080 1920 1350",
+    body: (
+      <>
+        <p>These are the sizes sprkl is built around. A different size still uploads, but the feed, profile and event cards crop with the ratios below, so anything near an edge can disappear.</p>
+        <div className="wiki-table-wrap">
+          <table className="wiki-table">
+            <thead>
+              <tr><th>What</th><th>Suggested size</th><th>Ratio</th><th>Limits and notes</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Profile photo</td><td>512 × 512</td><td>1:1</td><td>JPG, PNG, WebP or GIF, up to 5MB. Shown in a circle, so keep the face centred.</td></tr>
+              <tr><td>Profile banner</td><td>1600 × 800</td><td>2:1</td><td>JPG, PNG, WebP or GIF, up to 8MB. Crop, focus and zoom are adjustable after upload.</td></tr>
+              <tr><td>Post photo</td><td>1080 × 1920</td><td>9:16</td><td>Up to 10 photos, 25MB each. The feed is full screen, so keep text inside the middle 80%.</td></tr>
+              <tr><td>Post video</td><td>720 × 1280</td><td>9:16</td><td>MP4 or WebM, 5 to 120 seconds, up to 500MB. Baked to 720p on upload.</td></tr>
+              <tr><td>Circle photo or video</td><td>1080 × 1920</td><td>9:16</td><td>Same limits as a post. Circles disappear after 24 hours.</td></tr>
+              <tr><td>Event poster</td><td>1080 × 1350</td><td>4:5</td><td>JPG, PNG or WebP, up to 15MB. Centre-cropped to 4:5, shown on the event card and opened full size when tapped.</td></tr>
+              <tr><td>Message photo</td><td>1440px long edge</td><td>Any</td><td>JPG, PNG or WebP, up to 25MB. Re-encoded and stripped of location data.</td></tr>
+              <tr><td>Message file</td><td>Any</td><td>Any</td><td>Up to 50MB, sent byte-for-byte with its original name.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>Event posters</h3>
+        <p>Make the poster 1080 × 1350 before you upload it. If the file is another shape, sprkl crops the centre to 4:5, so put the date, venue and lineup in the middle of the canvas. The creator can add or replace a poster from the event card, and anyone can tap the poster to see it full size.</p>
+        <h3>Safe margins</h3>
+        <p>Leave roughly 10% empty on every edge of a post or circle image. Phones with different screen shapes crop a little more from the top and bottom, and the profile banner loses height on narrow screens.</p>
+      </>
+    ),
+  },
+  {
     id: "editor",
     category: "Create",
     title: "Editor timeline, templates, and transitions",
@@ -71,7 +103,7 @@ const ARTICLES = [
         <h3>Sound</h3>
         <p>Music and voiceover tracks draw their real waveform. The beat grid runs from 60 to 200 BPM and emphasises every fourth beat. Use <strong>Duck original</strong> to lower the camera audio beneath a music track.</p>
         <h3>Templates</h3>
-        <p>Five starting points — <strong>Clean, Bold, Film, Neon and Soft</strong> — set a look and add an editable title layer. Applying another template replaces the previous template title, not your own layers.</p>
+        <p>Five starting points: <strong>Clean, Bold, Film, Neon and Soft</strong>. Each sets a look and adds an editable title layer. Applying another template replaces the previous template title, not your own layers.</p>
         <h3>Dissolve transitions</h3>
         <p>Open <strong>Transition</strong> and choose <strong>Dissolve</strong>. Each cut overlaps by 0.4s, shortened automatically for very short clips. The editor shows the final length; overlays and music after a cut are re-timed to the shorter bake. <strong>Hard cut</strong> is the default.</p>
         <h3>What still bakes</h3>
@@ -420,7 +452,7 @@ const ARTICLES = [
           <li>Analytics show user and content trends over a selectable window.</li>
         </ul>
         <h3>Spam and manipulation</h3>
-        <p>Limits run on actions, not on opinions: how fast someone posts, whether the same text is pasted across threads, how many links and mentions a comment carries, and how new the account is. Every limit returns a sentence telling the person what happened and when they can try again — no silent shadowbans.</p>
+        <p>Limits run on actions, not on opinions: how fast someone posts, whether the same text is pasted across threads, how many links and mentions a comment carries, and how new the account is. Every limit returns a sentence telling the person what happened and when they can try again. No silent shadowbans.</p>
         <ul>
           <li><strong>New accounts</strong> get friction for the first day: fewer comments, no links in comments, three posts an hour.</li>
           <li><strong>Duplicates</strong> collapse links and punctuation, so re-pasting the same line with a fresh URL is still caught.</li>

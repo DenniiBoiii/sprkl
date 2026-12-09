@@ -4,13 +4,24 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.66",
+    date: "2026-12-09",
+    title: "Posters, sizes and a cleaner line",
+    items: [
+      "Every em dash is gone from the app, the wiki and the site. Copy uses commas, colons and full stops, and event times read “18:43 to 22:43”.",
+      "Events can carry a 4:5 poster. Upload one while creating an event, or add and replace it later from the event card. Tap the poster to open it full size.",
+      "The wiki has a sizing table for profile photos, banners, post photos and videos, circles, event posters and message attachments.",
+      "Messages moves Chats, Groups, Requests and Calls into the header row and lifts the filter row up, so the conversation list starts higher.",
+    ],
+  },
+  {
     version: "1.2.65",
     date: "2026-12-09",
     title: "Edit before you post",
     items: [
       "Photos can be edited before they go out: add text in two typefaces, stickers from the sprkl set, a GIF, a second photo as a sticker, or draw with a finger. The editor works for pulses and circles, on new photos and on a photo you already uploaded.",
       "A GIF turns the edit into a five-second looping clip, because a still image can’t carry animation. Everything else exports as a 9:16 photo.",
-      "Photos open with the editor’s bounce and swipe hint only on the first Pulse card — circles and profiles no longer show it.",
+      "Photos open with the editor’s bounce and swipe hint only on the first Pulse card. Circles and profiles no longer show it.",
       "Events got the same sparkle field as the empty circles panel, plus category icons and a proper empty state.",
       "Profiles can show one link, with a ‘leaving sprkl’ interstitial, visible hostname, no referrer and no shortened links. Five changes a day.",
       "Spam limits: velocity caps for comments, posts and DMs, duplicate-text detection, link and mention caps, and a first-day friction window for new accounts. Each rejection explains itself.",
@@ -31,7 +42,7 @@ export const CHANGELOG = [
     title: "Calls that run cooler",
     items: [
       "Call effects are redesigned: Blur, Aurora and Night now cut the subject out with on-device segmentation instead of drawing a circle around a face. Low light and voice clarity sit in the same sheet.",
-      "Voice clarity no longer leaves you silent to the other person — the audio graph is resumed before the mic track is swapped.",
+      "Voice clarity no longer leaves you silent to the other person. The audio graph is resumed before the mic track is swapped.",
       "Call controls sit tighter together, with the end-call button as the only larger target.",
       "Calls run cooler: compositing is capped at 24fps, effects capture at 540×960 with lighter inference, outbound video is capped at 24fps and about 1.1 Mbps, and a hidden app back off to 8fps.",
       "Messages condenses the chat filter and folder rows into a single Folders sheet; the swipe hint now only appears on the first Pulse card.",
@@ -78,7 +89,7 @@ export const CHANGELOG = [
       "Tab centres are measured once on mount and resize. A tap no longer forces a layout read of the whole feed, which was costing the first tap.",
       "The active icon now rises into the puck and the old icon drops back into the bar. There is no empty puck, no delayed icon, and no pop-in after 300ms.",
       "The capsule sits below the puck and the icons sit above it, so nothing clips the puck as it crosses the middle.",
-      "The bar stays lower on iPhone with 16–22px of feed clearance.",
+      "The bar stays lower on iPhone with 16 to 22px of feed clearance.",
     ],
   },
   {
@@ -88,7 +99,7 @@ export const CHANGELOG = [
     items: [
       "The active puck is now its own fixed top layer above the nav, so the Messages/Create capsule can no longer clip it mid-slide.",
       "Tab slots and the capsule have breathing room, so the puck no longer overlaps the capsule at rest.",
-      "The bar sits lower on iPhone, aligned to the safe area, with 16–22px of feed clearance above the puck.",
+      "The bar sits lower on iPhone, aligned to the safe area, with 16 to 22px of feed clearance above the puck.",
       "The nav still starts on the tap and the tab screen swaps in a transition; the icon and label land with the puck.",
       "The Messages/Create capsule stays enlarged with bigger icons and a 2px lift.",
     ],
@@ -100,7 +111,7 @@ export const CHANGELOG = [
     items: [
       "The active tab and the puck target now commit before paint, and the heavy tab screen swaps in a transition. The puck starts moving on the tap instead of waiting for the screen to render.",
       "The landing timer starts after the first painted frame and restarts on rapid taps, so the icon and label no longer appear early or flicker.",
-      "The bar sits lower on iPhone, aligned to the safe area, and the feed keeps 16–22px of clearance above the raised puck.",
+      "The bar sits lower on iPhone, aligned to the safe area, and the feed keeps 16 to 22px of clearance above the raised puck.",
       "The Messages/Create capsule stays enlarged with bigger icons and a 2px lift.",
     ],
   },
@@ -143,7 +154,7 @@ export const CHANGELOG = [
     date: "2026-12-08",
     title: "Replays, nested threads and folders",
     items: [
-      "When a live ends, Post replay publishes the recording through the normal composer — same upload, transcode, captions and moderation as any post. It is still saved to drafts too.",
+      "When a live ends, Post replay publishes the recording through the normal composer: same upload, transcode, captions and moderation as any post. It is still saved to drafts too.",
       "Thread view now follows replies to replies. Nested replies are indented and labelled with who they answer, and Reply inside the thread jumps back to the composer with the quote attached.",
       "Custom chat folders: create up to 8 and move a chat from Chat options → Organise in folder. Folders and assignments stay on this device, like drafts.",
     ],
@@ -156,8 +167,8 @@ export const CHANGELOG = [
       "Ripple delete now closes the gap across video, text layers and music cues in one tap.",
       "Duplicate any clip without re-picking the file.",
       "Music and voiceover tracks draw their real waveform, so cuts land on the sound you can see.",
-      "Optional beat grid with an adjustable BPM (60–200), with every fourth beat emphasised.",
-      "Five one-tap templates — Clean, Bold, Film, Neon and Soft — apply a look and an editable title.",
+      "Optional beat grid with an adjustable BPM (60 to 200), with every fourth beat emphasised.",
+      "Five one-tap templates: Clean, Bold, Film, Neon and Soft. Each applies a look and an editable title.",
       "Calls show an Encrypted badge while media is connected between participants (WebRTC DTLS-SRTP).",
     ],
   },
@@ -167,7 +178,7 @@ export const CHANGELOG = [
     title: "Just the keyboard, and call transfer",
     items: [
       "iOS: the extra white bar above the keyboard (previous, next, check) is gone. The keyboard still works normally, and tapping outside a field closes it.",
-      "Calls: Transfer this call in Call effects. Pick someone, they join with the other person, and you leave once they connect — the call keeps going between them.",
+      "Calls: Transfer this call in Call effects. Pick someone and they join with the other person. You leave once they connect, and the call keeps going between them.",
       "The call host passes to a remaining participant automatically when the host leaves.",
       "A duplicate or reconnected call offer no longer rejects a live call as busy.",
     ],
@@ -197,7 +208,7 @@ export const CHANGELOG = [
     title: "Split where you see the playhead",
     items: [
       "Split/Cut now uses the exact preview frame under the playhead, so a 6s clip split at 3.5s becomes 3.5s + 2.5s, not a fixed early cut.",
-      "The feed’s like/comment rail and username/caption now sit 2px above the bottom nav — a micro gap, not a floating one.",
+      "The feed’s like/comment rail and username/caption now sit 2px above the bottom nav: a micro gap, not a floating one.",
       "Timeline scrolling keeps the preview and seek head in sync.",
     ],
   },

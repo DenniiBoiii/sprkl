@@ -6,7 +6,7 @@ context; the wiki explains how to use them.*
 ## Now / next
 
 ### Interface and navigation
-**Status: bottom dock redesigned in v1.2.54–v1.2.59; editor transitions in
+**Status: bottom dock redesigned in v1.2.54 to v1.2.59; editor transitions in
 v1.2.60.**
 
 Shipped:
@@ -17,7 +17,7 @@ Shipped:
   heavier tab screen renders. Tab centres are cached, not read during a tap.
 - The Messages/Create capsule sits below the puck and the icons above it, so
   the puck can cross the middle without being clipped.
-- Safe-area placement and 16–22px of feed clearance above the puck.
+- Safe-area placement and 16 to 22px of feed clearance above the puck.
 - Dissolve transitions between editor clips, with text and music re-timed to
   the shortened bake.
 
@@ -243,7 +243,7 @@ Shipped in v1.2.46:
   replies.
 - Live recordings save to drafts when the live ends.
 
-Shipped in v1.2.47–v1.2.50:
+Shipped in v1.2.47 to v1.2.50:
 
 - Editor split uses the exact preview frame under the playhead.
 - Feed rail and caption sit tight above the bottom nav.

@@ -154,7 +154,7 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
       const img = await loadImage(url, { cors: true });
       addLayer({ kind: "gif", src: url, aspect: img.width / img.height || 1, size: 0.42 });
     } catch {
-      setError("That GIF couldn’t be added — try another one");
+      setError("That GIF couldn’t be added, try another one");
     }
   };
 
@@ -421,7 +421,7 @@ export default function PhotoEditor({ file, onCancel, onSave }) {
         <div className="text-center">
           <p className="font-display text-[15px] font-bold" style={{ color: "var(--text-primary)" }}>Edit photo</p>
           <p className="font-body text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: motion ? "var(--glint-1)" : "var(--text-muted)" }}>
-            {motion ? "GIF — posts as a 5s loop" : "9:16 crop"}
+            {motion ? "GIF, posts as a 5s loop" : "9:16 crop"}
           </p>
         </div>
         <button

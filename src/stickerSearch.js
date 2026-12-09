@@ -22,7 +22,7 @@ function mapSticker(item) {
 
 async function readStickers(url) {
   if (!GIPHY_API_KEY) {
-    throw new Error("Sticker search isn't configured — add VITE_GIPHY_API_KEY to .env")
+    throw new Error("Sticker search isn't configured, add VITE_GIPHY_API_KEY to .env")
   }
   const res = await fetch(url)
   if (!res.ok) throw new Error(`Sticker search failed: ${res.status}`)

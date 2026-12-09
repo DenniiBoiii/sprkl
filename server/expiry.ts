@@ -9,8 +9,7 @@ import { PulseStatus } from "@prisma/client"
 // lifecycle itself: rows that passed their window stayed `ACTIVE` forever.
 // This flips them to `EXPIRED` so the state is real (future queries that
 // forget the `expiresAt` filter still get the truth) and the timestamps in
-// `GET /pulses` moderation contexts stay honest. Rows are NOT deleted —
-// 24h stories disappearing completely from a user's own history is a product
+// `GET /pulses` moderation contexts stay honest. Rows are NOT deleted, // 24h stories disappearing completely from a user's own history is a product
 // choice we haven't made, and deletion would also cascade likes/comments.
 // ---------------------------------------------------------------------------
 
@@ -30,7 +29,7 @@ export function startCircleExpiryJob(prisma: PrismaClient) {
       const marked = await expireCirclePulses(prisma)
       if (marked > 0) console.log(`[expiry] marked ${marked} circle post(s) as EXPIRED`)
     } catch (err) {
-      // The job must never take the API down — log and carry on.
+      // The job must never take the API down, log and carry on.
       console.error("[expiry] job failed:", err)
     }
   }

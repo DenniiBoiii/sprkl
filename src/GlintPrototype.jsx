@@ -24,14 +24,14 @@ import PhotoEditor from "./PhotoEditor";
 
 // ---------------------------------------------------------------------------
 // Pulse (feed) and Circles (stories) content, profiles, create, share,
-// messages/DMs, and notifications all come from the real API — see the
+// messages/DMs, and notifications all come from the real API, see the
 // data-fetching effect in GlintPrototype below. Video is real too: uploads go
 // through the media pipeline (server/media.ts) and play from /media/*. The
 // only remaining gradient placeholders are for rows with no stored file (see
 // `mediaUrl` in ./api and `PulseVideo`/`mediaCellStyle` below).
 // ---------------------------------------------------------------------------
 
-// Our own sticker pack — not a generic emoji picker plugin, each one is
+// Our own sticker pack, not a generic emoji picker plugin, each one is
 // rendered inside the same glint-ring gradient badge used for avatars and
 // audio discs elsewhere, so it reads as ours rather than borrowed. The
 // `content` stored in a STICKER comment is just the id below; nothing is
@@ -55,7 +55,7 @@ const STICKER_MAP = Object.fromEntries(STICKERS.map((s) => [s.id, s]));
 // this avoids a burst of POSTs as the feed snaps between cards.
 const recordedViewIds = new Set();
 
-// Matches the backend's Topic enum exactly (server/schema.prisma) — a
+// Matches the backend's Topic enum exactly (server/schema.prisma), a
 // mismatch here would mean a topic the user picks in Settings can never
 // actually be sent, since the server validates against the real enum.
 const TOPICS = [
@@ -69,8 +69,7 @@ const TOPICS = [
   { id: "ART", label: "Art" },
 ];
 
-// Matches the backend's ReportReason enum exactly (server/schema.prisma) —
-// same reasoning as TOPICS: a mismatch means a reason picked here can
+// Matches the backend's ReportReason enum exactly (server/schema.prisma), // same reasoning as TOPICS: a mismatch means a reason picked here can
 // never actually be sent, since the server validates against the real enum.
 const REPORT_REASONS = [
   { id: "NUDITY_SEXUAL_CONTENT", label: "Nudity or sexual content" },
@@ -82,7 +81,7 @@ const REPORT_REASONS = [
   { id: "OTHER", label: "Something else" },
 ];
 
-// Curated presets for the appearance picker — a "Custom" option (raw hex
+// Curated presets for the appearance picker, a "Custom" option (raw hex
 // inputs) sits alongside these for people who want full control. Only the
 // two signature-gradient stops are user-editable; --void/--surface/text
 // tokens stay fixed so a wild color choice can’t make the app unreadable.
@@ -149,7 +148,7 @@ function ensureFontPair(display, body) {
   if (link.getAttribute("href") !== href) link.setAttribute("href", href);
 }
 
-// Profile avatar frames — the shape a user picks for their avatar.
+// Profile avatar frames, the shape a user picks for their avatar.
 // ids are persisted on User.frame. Cat/dog ear frames were removed: they were
 // redundant with the shape frames and the add-ons rendered unreliably.
 const FRAME_PRESETS = [
@@ -160,7 +159,7 @@ const FRAME_PRESETS = [
   { id: "diamond", label: "Diamond" },
 ];
 
-// Profile banners — a preset id persisted on User.banner. The "animated" ones
+// Profile banners, a preset id persisted on User.banner. The "animated" ones
 // are pure CSS loops (GIF-style motion without a file). Real GIF upload is a
 // follow-up that slots into the same `banner` surface.
 const BANNER_PRESETS = [
@@ -199,7 +198,7 @@ function avatarSrc(key) {
 // The real video for a pulse, when the media pipeline actually stored one.
 // Muted + playsInline so the browser permits autoplay; pointer-events-none so
 // taps (double-tap-to-like) still reach the layer behind it. Renders nothing
-// when there's no file — legacy seed rows keep the gradient placeholder.
+// when there's no file, legacy seed rows keep the gradient placeholder.
 function PulseVideo({ src, poster, className, style, autoPlay, loop = true, muted = true, videoRef, onTimeUpdate, onEnded, onHoldStart, onHoldEnd }) {
   if (!src) return null;
   return (
@@ -223,7 +222,7 @@ function PulseVideo({ src, poster, className, style, autoPlay, loop = true, mute
   );
 }
 
-// Photo carousel — the stills equivalent of PulseVideo. Slides are stacked and
+// Photo carousel, the stills equivalent of PulseVideo. Slides are stacked and
 // cross-faded so a swipe never reveals a layout jump; a horizontal drag moves
 // one slide, and the dots are buttons so it works with a mouse and a keyboard
 // too. Vertical scrolling is untouched (`touch-action: pan-y`), which is what
@@ -501,11 +500,11 @@ function StatusBar() {
 }
 
 // ---------------------------------------------------------------------------
-// Search — glass overlay, sits above whatever screen/media is behind it
+// Search, glass overlay, sits above whatever screen/media is behind it
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// App header — contextual brand header over the current screen. On Pulse it
+// App header, contextual brand header over the current screen. On Pulse it
 // carries a real Following / Discover switch (wired to the account feed-mode
 // setting); on every screen the right edge is a glass search affordance.
 // ---------------------------------------------------------------------------
@@ -568,11 +567,11 @@ function AvatarFrame({ frame, children, className, style }) {
 // otherwise a preset gradient (CSS, animated ones loop).
 // Static bleed layer: fills the letterbox bands around the zoomed-out art
 // with nothing but the image's own edge pixels, stretched into smooth colour
-// gradients (a blurred copy of the whole frame puts real shapes — trees,
-// silhouettes — just outside the art's edge, which reads as a shadow). The
+// gradients (a blurred copy of the whole frame puts real shapes, trees,
+// silhouettes, just outside the art's edge, which reads as a shadow). The
 // bands are computed from the same zoom fraction the sharp layer scales by,
 // so the smear starts exactly where the art ends. Drawn once from the first
-// frame (frozen — an animated copy smears the moving subject around), via a
+// frame (frozen, an animated copy smears the moving subject around), via a
 // blob so the canvas stays untainted. Silent on failure: decorative only.
 function BannerBleed({ src, focusX, focusY, scale }) {
   const ref = useRef(null);
@@ -633,12 +632,11 @@ function ProfileBanner({ banner, bannerUrl, focusX, focusY, zoom }) {
     // Rendered as a real <img> rather than a background: object-position is
     // the user's crop choice, and a transform scale is the zoom (background-
     // size can’t express "cover × n%"). bannerZoom is percent of the cover
-    // fit — 100 fills exactly, below shows more of the art, above zooms in.
+    // fit, 100 fills exactly, below shows more of the art, above zooms in.
     const scale = (zoom ?? 100) / 100;
     return (
       <div className="profile-banner" aria-hidden="true">
-        {/* Zoomed below fill, letterbox bands would read as a boxy stripe —
-            the bleed fills them with stretched edge-colour gradients. */}
+        {/* Zoomed below fill, letterbox bands would read as a boxy stripe, the bleed fills them with stretched edge-colour gradients. */}
         {scale < 1 && (
           <BannerBleed src={api.mediaUrl(bannerUrl)} focusX={focusX} focusY={focusY} scale={scale} />
         )}
@@ -830,7 +828,7 @@ function AppHeader({ tab, feedMode, onFeedModeChange, onOpenSearch, onOpenFeedpr
           {tab === "pulse" && onOpenFeedprint && (
             <button
               onClick={onOpenFeedprint}
-              aria-label="Feedprint — share or try a friend's algorithm"
+              aria-label="Feedprint, share or try a friend's algorithm"
               className="icon-button glass relative"
               style={activeFeedprint ? { borderColor: "var(--glint-1)", color: "var(--glint-1)" } : undefined}
             >
@@ -882,11 +880,11 @@ function AppHeader({ tab, feedMode, onFeedModeChange, onOpenSearch, onOpenFeedpr
 }
 
 // ---------------------------------------------------------------------------
-// Search — full-screen search, opened by tapping the SearchBar trigger.
-// Three real, grounded categories (no invented hashtags/LIVE — Sprkl
+// Search, full-screen search, opened by tapping the SearchBar trigger.
+// Three real, grounded categories (no invented hashtags/LIVE. Sprkl
 // doesn’t have those entities): People, Pulses (caption search), and
 // Sounds (audio-track search, since every pulse already carries an
-// audioLabel). People results double as circle-growth — follow/unfollow
+// audioLabel). People results double as circle-growth, follow/unfollow
 // right from search, reusing the same glint-ring visual language as the
 // Circles avatar rail (muted ring = already following, gradient ring =
 // not yet) so the two features read as one system.
@@ -1010,14 +1008,14 @@ function SearchScreen({ pulses, currentUser, onClose, onOpenPulse, onOpenProfile
         return next;
       });
       console.error("Failed to toggle follow:", err);
-      toast("Couldn’t update follow — try again", { tone: "error" });
+      toast("Couldn’t update follow. Try again", { tone: "error" });
     }
   };
 
   const lowerQuery = query.trim().toLowerCase();
   const pulseResults = lowerQuery === "" ? [] : pulses.filter((p) => p.caption.toLowerCase().includes(lowerQuery));
 
-  // Hashtags are derived client-side from loaded pulses — a full server index
+  // Hashtags are derived client-side from loaded pulses, a full server index
   // is a later pass; this keeps discovery working offline.
   const tagMap = new Map();
   for (const p of pulses) {
@@ -1204,7 +1202,7 @@ function SearchScreen({ pulses, currentUser, onClose, onOpenPulse, onOpenProfile
                 {loadingSounds && <p className="font-body text-xs py-4" style={{ color: "var(--text-muted)" }}>Loading sounds…</p>}
                 {!loadingSounds && soundResults.length === 0 && (
                   <p className="font-body text-xs py-4" style={{ color: "var(--text-muted)" }}>
-                    {query.trim() ? `no sounds match "${query}"` : "no sounds posted yet — start one with your original sound"}
+                    {query.trim() ? `no sounds match "${query}"` : "no sounds posted yet. Start one with your original sound"}
                   </p>
                 )}
                 {!loadingSounds && soundResults.map((s) => (
@@ -1247,7 +1245,7 @@ function SearchScreen({ pulses, currentUser, onClose, onOpenPulse, onOpenProfile
 }
 
 // ---------------------------------------------------------------------------
-// Pulse — algorithmic infinite loop feed
+// Pulse, algorithmic infinite loop feed
 // ---------------------------------------------------------------------------
 
 function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookmark, onOpenComments, onOpenReport, onOpenProfile, onOpenShare, reposted, onOpenRepost, onOpenHashtag, onOpenAudio, onOpenAudioLibrary, currentUser, showHint, canPlay = true, liveRoom, onOpenLiveRoom }) {
@@ -1262,7 +1260,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [resumeEpoch, setResumeEpoch] = useState(0);
 
-  // Play only the pulse that's actually on screen — otherwise every video in
+  // Play only the pulse that's actually on screen, otherwise every video in
   // the feed would autoplay at once. 60% visible is the snap point.
   useEffect(() => {
     const el = videoRef.current;
@@ -1360,7 +1358,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   }, [soundBlocked]);
 
   // Pause when the app goes to the background (notification shade, task
-  // switch) — a feed that keeps talking from behind another app is worse than
+  // switch), a feed that keeps talking from behind another app is worse than
   // an autoplay policy warning. Coming back bumps an epoch so the playback
   // effect re-runs: the observer won't fire again while the card stays on
   // screen, so without this the feed came back paused.
@@ -1568,7 +1566,7 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
         </button>
         <button
           onClick={(e) => { e.stopPropagation(); onOpenRepost(item.id); }}
-          aria-label={reposted ? "Reposted — repost options" : "Repost"}
+          aria-label={reposted ? "Reposted, repost options" : "Repost"}
           className={`pulse-action press ${reposted ? "is-active" : ""}`}
         >
           <span className="media-control"><Repeat2 size={22} strokeWidth={2.2} /></span>
@@ -1817,7 +1815,7 @@ function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark
           <p className="font-body text-xs" style={{ color: "var(--text-muted)" }}>
             {followingOnly
               ? "You’re in Following-only mode. Follow more people, or switch back to all content in Settings → Feed."
-              : "Be the first — tap the + button to post your first pulse."}
+              : "Be the first. Tap the + button to post your first pulse."}
           </p>
         </div>
       )}
@@ -1851,7 +1849,7 @@ function PulseScreen({ pulses, liked, onToggleLike, bookmarked, onToggleBookmark
 }
 
 // ---------------------------------------------------------------------------
-// Circles — chronological, ephemeral (24h) shares
+// Circles, chronological, ephemeral (24h) shares
 // ---------------------------------------------------------------------------
 
 function CircleAnalyticsSheet({ pulseId, onClose }) {
@@ -1879,7 +1877,7 @@ function CircleAnalyticsSheet({ pulseId, onClose }) {
                 <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>view{data.total === 1 ? "" : "s"}</p>
               </div>
               <div>
-                <p className="font-display text-[26px] font-bold" style={{ color: "var(--text-primary)" }}>{data.pulse?.expiresAt ? `${Math.max(0, Math.round((new Date(data.pulse.expiresAt).getTime() - Date.now()) / 3600000))}h` : "—"}</p>
+                <p className="font-display text-[26px] font-bold" style={{ color: "var(--text-primary)" }}>{data.pulse?.expiresAt ? `${Math.max(0, Math.round((new Date(data.pulse.expiresAt).getTime() - Date.now()) / 3600000))}h` : "·"}</p>
                 <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>left</p>
               </div>
             </div>
@@ -1969,9 +1967,9 @@ function StoryViewer({ users, startIndex, onClose, onPostSeen, currentUserId }) 
 
   // Progress ticks in a pure state updater; advancing is a separate effect.
   // (Calling goNext() inside the setProgress updater was a side effect in a
-  // reducer — React StrictMode double-invokes updaters in dev, which ran
+  // reducer. React StrictMode double-invokes updaters in dev, which ran
   // goNext twice and made the story viewer skip posts.)
-  // Skipped entirely for video posts — their timeupdate handler sets progress.
+  // Skipped entirely for video posts, their timeupdate handler sets progress.
   useEffect(() => {
     intervalRef.current = setInterval(() => {
       if (pausedRef.current || videoDrivenRef.current) return;
@@ -2142,6 +2140,39 @@ function StoryViewer({ users, startIndex, onClose, onPostSeen, currentUserId }) 
 }
 
 function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotifications, onOpenProfile, unreadMessages, unreadNotifications }) {
+  const uploadEventPoster = async (event, file) => {
+    if (!file) return;
+    setPosterBusyId(event.id);
+    try {
+      const { posterKey } = await api.uploadPoster(file);
+      await api.updateEvent(event.id, {
+        title: event.title,
+        description: event.description,
+        venueName: event.venueName,
+        address: event.address,
+        latitude: event.latitude,
+        longitude: event.longitude,
+        onlineLink: event.onlineLink,
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        capacity: event.capacity,
+        topics: event.topics,
+        visibility: event.visibility,
+        kind: event.kind,
+        organizationName: event.organizationName,
+        contactEmail: event.contactEmail,
+        posterKey,
+      });
+      toast(event.posterKey ? "Poster replaced" : "Poster added");
+      onRsvpChange?.();
+    } catch (err) {
+      toast(err.message || "Couldn’t update the poster", { tone: "error" });
+    } finally {
+      setPosterBusyId(null);
+      setPosterTargetId(null);
+    }
+  };
+
   return (
     <div className="screen-aurora h-full w-full overflow-y-scroll" style={{ scrollbarWidth: "none", paddingTop: "10px", paddingBottom: "88px" }}>
       <div className="flex items-center justify-between px-4 pt-2 pb-1">
@@ -2173,7 +2204,7 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
       <div className="flex gap-4 px-4 pb-4 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
         {circles.length === 0 && (
           <p className="font-body text-xs py-2" style={{ color: "var(--text-muted)" }}>
-            No active circles yet — follow someone and post before their window expires.
+            No active circles yet, follow someone and post before their window expires.
           </p>
         )}
         {circles.map((u, i) => (
@@ -2240,7 +2271,7 @@ function CirclesScreen({ circles, onOpenStory, onOpenMessages, onOpenNotificatio
 }
 
 // ---------------------------------------------------------------------------
-// Create Event Sheet — 4-step flow: Details → Date/Time → Location → Finish
+// Create Event Sheet, 4-step flow: Details → Date/Time → Location → Finish
 // ---------------------------------------------------------------------------
 
 function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false }) {
@@ -2261,13 +2292,37 @@ function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false 
     kind: "CASUAL",
     organizationName: "",
     contactEmail: "",
+    posterKey: "",
   });
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [posterBusy, setPosterBusy] = useState(false);
+  const [posterPct, setPosterPct] = useState(null);
+  const posterInputRef = useRef(null);
   const isBusiness = form.kind === "BUSINESS";
 
   const updateField = (field, value) => {
     setForm((f) => ({ ...f, [field]: value }));
+  };
+
+  const pickPoster = async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("posters need to be an image");
+      return;
+    }
+    setPosterBusy(true);
+    setError(null);
+    setPosterPct(0);
+    try {
+      const res = await api.uploadPoster(file, (pct) => setPosterPct(pct));
+      updateField("posterKey", res.posterKey);
+    } catch (err) {
+      setError(err.message || "Couldn’t upload that poster");
+    } finally {
+      setPosterBusy(false);
+      setPosterPct(null);
+    }
   };
 
   const toggleTopic = (topic) => {
@@ -2337,6 +2392,7 @@ function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false 
         kind: form.kind,
         organizationName: isBusiness ? form.organizationName.trim() : null,
         contactEmail: isBusiness ? form.contactEmail.trim() : null,
+        posterKey: form.posterKey || null,
       };
       await onCreated(payload);
     } catch (err) {
@@ -2434,6 +2490,44 @@ function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false 
               className="w-full rounded-2xl px-4 py-3 font-body text-sm outline-none resize-none"
               style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
             />
+
+            <div className="rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)" }}>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => posterInputRef.current?.click()}
+                  disabled={posterBusy}
+                  aria-label={form.posterKey ? "Replace event poster" : "Add event poster"}
+                  className="relative rounded-xl overflow-hidden flex-shrink-0 press"
+                  style={{ width: 64, height: 80, background: "var(--void)", border: "1px solid var(--hairline)" }}
+                >
+                  {form.posterKey ? (
+                    <img src={api.mediaUrl(form.posterKey)} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1" style={{ color: "var(--text-muted)" }}>
+                      {posterBusy ? <Loader2 size={16} className="spin" /> : <ImageIcon size={16} />}
+                      <span className="font-body text-[9px] font-semibold">{posterPct !== null ? `${posterPct}%` : "Poster"}</span>
+                    </span>
+                  )}
+                </button>
+                <div className="min-w-0">
+                  <p className="font-body text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>{form.posterKey ? "Poster added" : "Add a poster"}</p>
+                  <p className="font-body text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>1080 × 1350 (4:5). It shows on the event card and opens full size.</p>
+                  {form.posterKey && (
+                    <button type="button" onClick={() => updateField("posterKey", "")} className="font-body text-[11px] mt-1" style={{ color: "var(--danger)" }}>
+                      Remove poster
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                ref={posterInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => { pickPoster(e.target.files?.[0]); e.target.value = ""; }}
+              />
+            </div>
             <div>
               <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>Topics (optional)</p>
               <div className="flex flex-wrap gap-2">
@@ -2540,9 +2634,9 @@ function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false 
                 className="w-full rounded-2xl px-4 py-3 font-body text-sm outline-none appearance-none"
                 style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
               >
-                <option value="PUBLIC">Public — anyone can discover and RSVP</option>
-                <option value="FOLLOWERS_ONLY">Followers only — only your followers can see/RSVP</option>
-                <option value="PRIVATE">Private — invite only (share link)</option>
+                <option value="PUBLIC">Public: anyone can discover and RSVP</option>
+                <option value="FOLLOWERS_ONLY">Followers only: only your followers can see/RSVP</option>
+                <option value="PRIVATE">Private: invite only (share link)</option>
               </select>
             </div>
             <div className="flex flex-col gap-2 pt-4 border-t" style={{ borderColor: "var(--hairline)" }}>
@@ -2581,7 +2675,7 @@ function CreateEventSheet({ onClose, onCreated, currentUser, presetLive = false 
 }
 
 // ---------------------------------------------------------------------------
-// Events — discover and RSVP to real-world meetups
+// Events, discover and RSVP to real-world meetups
 // ---------------------------------------------------------------------------
 
 // Events get an icon and a tint from what they are about, so a gig, a run,
@@ -2608,6 +2702,10 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
   const [filter, setFilter] = useState("upcoming");
   const [kindFilter, setKindFilter] = useState("ALL"); // ALL | CASUAL | BUSINESS
   const [shareEventId, setShareEventId] = useState(null);
+  const [posterEvent, setPosterEvent] = useState(null);
+  const [posterTargetId, setPosterTargetId] = useState(null);
+  const [posterBusyId, setPosterBusyId] = useState(null);
+  const posterInputRef = useRef(null);
 
   const now = new Date();
 
@@ -2634,7 +2732,7 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
       onRsvpChange?.();
     } catch (err) {
       console.error("RSVP failed:", err);
-      toast("Couldn’t update your RSVP — try again", { tone: "error" });
+      toast("Couldn’t update your RSVP. Try again", { tone: "error" });
     }
   };
 
@@ -2644,7 +2742,7 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
       onRsvpChange?.();
     } catch (err) {
       console.error("Cancel RSVP failed:", err);
-      toast("Couldn’t cancel your RSVP — try again", { tone: "error" });
+      toast("Couldn’t cancel your RSVP. Try again", { tone: "error" });
     }
   };
 
@@ -2752,7 +2850,7 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
             </p>
             <p className="font-body text-[12px] mt-1.5 text-center px-2" style={{ color: "var(--text-muted)" }}>
               {filter === "upcoming"
-                ? "Start something small — a listening party, a run, a zine swap. It only needs a time and a place."
+                ? "Start something small: a listening party, a run, a zine swap. It only needs a time and a place."
                 : filter === "my"
                 ? "Tap Interested or Going on an event and it lands here."
                 : "Past events stay here after they end."}
@@ -2772,10 +2870,24 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 flex-1 min-w-0">
-                    <div className="event-badge" style={{ "--badge-tint": fx.tint }}>
-                      <EventIcon size={20} />
-                      <span className="event-badge__spark" aria-hidden="true"><Sparkles size={8} /></span>
-                    </div>
+                    {e.posterKey ? (
+                      <button
+                        type="button"
+                        onClick={() => setPosterEvent(e)}
+                        aria-label={`Open the poster for ${e.title}`}
+                        className="event-poster-thumb press"
+                      >
+                        <img src={api.mediaUrl(e.posterKey)} alt="" />
+                        <span className="event-poster-thumb__badge" style={{ background: fx.tint }}>
+                          <EventIcon size={10} />
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="event-badge" style={{ "--badge-tint": fx.tint }}>
+                        <EventIcon size={20} />
+                        <span className="event-badge__spark" aria-hidden="true"><Sparkles size={8} /></span>
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <p className="font-body text-sm font-semibold truncate" style={{ color: "var(--text-primary)" }}>{e.title}</p>
                       <p className="font-body text-[12px] flex items-center gap-1 truncate" style={{ color: "var(--text-muted)" }}>
@@ -2803,7 +2915,7 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
                 <div className="flex items-center gap-4 text-[12px]" style={{ color: "var(--text-muted)" }}>
                   <span className="flex items-center gap-1">
                     <Clock size={12} />
-                    {formatDate(e.startsAt)}{e.endsAt && ` – ${new Date(e.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+                    {formatDate(e.startsAt)}{e.endsAt && ` to ${new Date(e.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
                   </span>
                   {e.topics && e.topics.length > 0 && (
                     <span className="flex items-center gap-1">
@@ -2866,6 +2978,18 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
                 {/* Share + calendar for published events */}
                 {e.status === "PUBLISHED" && (
                   <div className="flex gap-2">
+                    {e.creator?.id === currentUser?.id && (
+                      <button
+                        onClick={() => { setPosterTargetId(e.id); posterInputRef.current?.click(); }}
+                        disabled={posterBusyId === e.id}
+                        aria-label={e.posterKey ? "Replace event poster" : "Add event poster"}
+                        className="flex-1 py-2 rounded-full font-body text-[12px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-muted)" }}
+                      >
+                        {posterBusyId === e.id ? <Loader2 size={14} className="spin" /> : <ImageIcon size={14} />}
+                        Poster
+                      </button>
+                    )}
                     <button
                       onClick={(ev) => { ev.stopPropagation(); handleShareEvent(e.id); }}
                       className="flex-1 py-2 rounded-full font-body text-sm font-semibold flex items-center justify-center gap-1.5"
@@ -2890,6 +3014,49 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
           </div>
         )}
       </div>
+
+      <input
+        ref={posterInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const event = events.find((x) => x.id === posterTargetId);
+          if (event) uploadEventPoster(event, e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+
+      {posterEvent && (
+        <div
+          className="absolute inset-0 z-[75] flex items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,0.95)" }}
+          onClick={() => setPosterEvent(null)}
+          role="dialog"
+          aria-label={`Poster for ${posterEvent.title}`}
+        >
+          <button
+            onClick={() => setPosterEvent(null)}
+            aria-label="Close poster"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center press"
+            style={{ background: "rgba(255,255,255,0.12)" }}
+          >
+            <X size={18} color="#fff" />
+          </button>
+          <figure className="max-h-full flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={api.mediaUrl(posterEvent.posterKey)}
+              alt={`Poster for ${posterEvent.title}`}
+              className="rounded-2xl object-contain"
+              style={{ maxHeight: "78vh", maxWidth: "92vw", border: "1px solid rgba(255,255,255,0.16)" }}
+            />
+            <figcaption className="text-center px-4">
+              <p className="font-display text-[16px] font-bold" style={{ color: "#fff" }}>{posterEvent.title}</p>
+              <p className="font-body text-[12px] mt-0.5" style={{ color: "rgba(255,255,255,0.65)" }}>{posterEvent.venueName || posterEvent.address || "Online"}</p>
+            </figcaption>
+          </figure>
+        </div>
+      )}
     </div>
   );
 }
@@ -3578,7 +3745,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPartnerId]);
 
-  // Keep the inbox fresh while it is open — a failed first load (or an
+  // Keep the inbox fresh while it is open, a failed first load (or an
   // incoming message from a socket that briefly dropped) recovers on its own.
   useEffect(() => {
     const id = setInterval(refreshConversations, 15000);
@@ -4904,20 +5071,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
 
   return (
     <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
-      <div className="flex items-center gap-1 px-3 pt-3 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
-        <button onClick={onClose} aria-label="Close" className="icon-button"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
-        <h2 className="font-display text-[18px] font-bold" style={{ color: "var(--text-primary)", letterSpacing: "-0.01em" }}>Messages</h2>
-        <button
-          onClick={() => { setComposeQuery(""); setComposeResults(null); setComposeOpen(true); }}
-          aria-label="New message"
-          className="icon-button ml-auto"
-          style={{ width: 44, height: 44, background: "var(--accent-faint)" }}
-        >
-          <Plus size={20} style={{ color: "var(--glint-1)" }} />
-        </button>
-      </div>
-      <div className="flex items-center justify-center px-3 pb-2.5 border-b" style={{ borderColor: "var(--hairline)" }}>
-        <div className="feed-switch" role="group" aria-label="Inbox view">
+      <div className="flex items-center gap-2 px-3 pt-3 pb-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+        <button onClick={onClose} aria-label="Close" className="icon-button flex-shrink-0"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+        <div className="feed-switch feed-switch--header" role="group" aria-label="Inbox view">
           {[["chats", "Chats"], ["groups", "Groups"], ["requests", "Requests"], ["calls", "Calls"]].map(([id, label]) => (
             <button
               key={id}
@@ -4931,6 +5087,14 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
             </button>
           ))}
         </div>
+        <button
+          onClick={() => { setComposeQuery(""); setComposeResults(null); setComposeOpen(true); }}
+          aria-label="New message"
+          className="icon-button flex-shrink-0"
+          style={{ width: 38, height: 38, background: "var(--accent-faint)" }}
+        >
+          <Plus size={18} style={{ color: "var(--glint-1)" }} />
+        </button>
       </div>
       <div
         className="flex-1 min-h-0 flex flex-col"
@@ -5570,7 +5734,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
         handoffTimerRef.current = setTimeout(() => {
           handoffTimerRef.current = null;
           transferLeaveRef.current = true;
-          toast("Call transferred — you left the call");
+          toast("Call transferred. You left the call");
           cleanup(true);
         }, 5000);
       }
@@ -6682,7 +6846,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
     const onSlow = (m) => {
       if (!owns(m)) return;
       setSlowWait(m.seconds ?? 0);
-      toast(`Slow mode — try again in ${m.seconds ?? 1}s`, { tone: "error" });
+      toast(`Slow mode. Try again in ${m.seconds ?? 1}s`, { tone: "error" });
     };
     const onSocketOpen = () => {
       // A deep link can fire while the socket is still connecting. Re-ask to
@@ -7714,7 +7878,7 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
               style={{ background: "rgba(5,8,7,0.82)", border: "1px solid var(--danger)" }}
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--danger)" }} />
-              <span className="font-body text-[12px] font-semibold" style={{ color: "#fff" }}>Camera paused — tap to resume</span>
+              <span className="font-body text-[12px] font-semibold" style={{ color: "#fff" }}>Camera paused. Tap to resume</span>
             </button>
           )}
           {isHost && status === "ended" && (
@@ -8110,7 +8274,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   const reactionTimerRef = useRef(null);
   const [silenced, setSilenced] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
-  const [replyText, setReplyText] = useState("Can’t talk right now — call you back?");
+  const [replyText, setReplyText] = useState("Can’t talk right now. Call you back?");
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
@@ -9551,7 +9715,7 @@ function NotificationsPanel({ onClose, onOpenPulse, onOpenComment }) {
 }
 
 // ---------------------------------------------------------------------------
-// Comments — real thread, text/GIF/sticker. Reachable from the comment icon
+// Comments, real thread, text/GIF/sticker. Reachable from the comment icon
 // on any Pulse.
 // ---------------------------------------------------------------------------
 
@@ -9643,7 +9807,7 @@ function GifPicker({ onSelect, onClose }) {
       <div className="flex-1 overflow-y-scroll px-2" style={{ scrollbarWidth: "none" }}>
         {!configured && (
           <p className="font-body text-xs text-center px-6 py-8" style={{ color: "var(--text-muted)" }}>
-            GIF search isn’t set up yet — add VITE_GIPHY_API_KEY to .env (free key from GIPHY's developer dashboard).
+            GIF search isn’t set up yet, add VITE_GIPHY_API_KEY to .env (free key from GIPHY's developer dashboard).
           </p>
         )}
         {configured && error && (
@@ -9706,7 +9870,7 @@ function StickerPicker({ onSelect, onClose }) {
       <div className="flex-1 overflow-y-scroll px-2" style={{ scrollbarWidth: "none" }}>
         {!configured && (
           <p className="font-body text-xs text-center px-6 py-8" style={{ color: "var(--text-muted)" }}>
-            Sticker search isn’t set up yet — add VITE_GIPHY_API_KEY to .env.
+            Sticker search isn’t set up yet, add VITE_GIPHY_API_KEY to .env.
           </p>
         )}
         {configured && error && (
@@ -9936,7 +10100,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
         <div className="flex-1 min-h-0 overflow-y-auto sheet-scroll px-4 pb-3">
           {loading && <p className="font-body text-xs py-4" style={{ color: "var(--text-muted)" }}>loading…</p>}
           {!loading && comments.length === 0 && (
-            <p className="font-body text-xs py-8 text-center" style={{ color: "var(--text-muted)" }}>no comments yet — tap a reaction or say something first</p>
+            <p className="font-body text-xs py-8 text-center" style={{ color: "var(--text-muted)" }}>no comments yet. Tap a reaction or say something first</p>
           )}
           {comments.filter((c) => !c.parentId).map((parent) => (
             <div key={parent.id}>
@@ -10039,7 +10203,7 @@ function CommentsPanel({ pulseId, currentUser, onClose, onCommentCountChange, in
   );
 }
 
-// Settings — personal content controls. "Ultimate control over your
+// Settings, personal content controls. "Ultimate control over your
 // experience" starts here: mute a whole topic and it’s gone from Pulse,
 // enforced server-side, not just hidden client-side. Also: appearance
 // (a fully user-editable color theme, applied app-wide instantly), font
@@ -10107,7 +10271,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
     });
   };
 
-  // Notification prefs save immediately — a push toggle shouldn't require a
+  // Notification prefs save immediately, a push toggle shouldn't require a
   // separate "save" step. The server only gates push delivery; the in-app
   // activity feed keeps recording everything.
   const toggleNotificationPref = async (key) => {
@@ -10272,8 +10436,8 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   }, [subPage]);
 
   // Appearance persistence (theme, profile style, banner) moved to the App
-  // level — the same handlers now serve the Edit Profile/Appearance sheet on
-  // the profile screen — and arrive here as props.
+  // level, the same handlers now serve the Edit Profile/Appearance sheet on
+  // the profile screen, and arrive here as props.
 
   const handleSave = async () => {
     setSaving(true);
@@ -10289,7 +10453,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
     }
   };
 
-  // Builds the JSON blob in the browser and triggers a file download — the
+  // Builds the JSON blob in the browser and triggers a file download, the
   // data never travels through a third party, matching the export's privacy
   // intent (the API hands back a plain JSON bundle of everything on you).
   const handleDownloadData = async () => {
@@ -10346,7 +10510,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
   };
 
   // Dispatches a settings sub-page to its renderer. The six renderers below
-  // are free functions taking the pieces of state they need — this is the one
+  // are free functions taking the pieces of state they need, this is the one
   // place that wires SettingsPanel's locals to them.
   const renderSubPage = (page) => {
     switch (page) {
@@ -10497,7 +10661,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
 };
 
 // ---------------------------------------------------------------------------
-// OwnerConsole — ADMIN-only user management. Verification is the headline:
+// OwnerConsole. ADMIN-only user management. Verification is the headline:
 // one tap grants the checkmark, another revokes it. Also promotes/demotes
 // moderators and suspends/unsuspends users (reusing the moderation endpoints),
 // all against the real API with no local pretend state.
@@ -10929,7 +11093,7 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
                       className="w-20 rounded-full px-3 py-2 font-body text-[12px] outline-none"
                       style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
                     />
-                    <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>days (1–365)</span>
+                    <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>days (1 to 365)</span>
                     <button onClick={() => doSuspend(u)} disabled={!reason.trim()} className="chip chip--solid ml-auto !py-1.5 !text-[12px]">Suspend</button>
                   </div>
                 </div>
@@ -11073,7 +11237,7 @@ function renderAppearanceSubPage({ currentUser, activeGlint1, activeGlint2, appl
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Profile style</p>
       </div>
       <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-        Make your profile yours — pick an avatar frame and a banner. Changes apply everywhere instantly.
+        Make your profile yours, pick an avatar frame and a banner. Changes apply everywhere instantly.
       </p>
 
       <p className="font-body text-[12px] uppercase tracking-wide mb-1.5" style={{ color: "var(--text-muted)" }}>Avatar frame</p>
@@ -11115,7 +11279,7 @@ function renderAppearanceSubPage({ currentUser, activeGlint1, activeGlint2, appl
       </div>
 
       <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
-        Banner art is edited right on your profile — tap the <Pencil size={11} className="inline -mt-0.5" /> pencil in the banner's corner to upload, crop and zoom it.
+        Banner art is edited right on your profile. Tap the <Pencil size={11} className="inline -mt-0.5" /> pencil in the banner's corner to upload, crop and zoom it.
       </p>
     </>
   );
@@ -11478,7 +11642,7 @@ function renderPrivacySubPage({ isPrivate, pendingRequests, setIsPrivate, setSav
         <p className="font-body text-[12px] font-semibold mt-2" style={{ color: "var(--text-primary)" }}>Privacy</p>
       </div>
       <p className="font-body text-[12px] mb-2" style={{ color: "var(--text-muted)" }}>
-        {isPrivate ? "Private account — new followers get a request they must approve, and your posts only reach accepted followers." : "Public account — anyone can follow you and see your posts."}
+        {isPrivate ? "Private account: new followers get a request they must approve, and your posts only reach accepted followers." : "Public account: anyone can follow you and see your posts."}
       </p>
       <button
         onClick={() => { setSaved(false); setIsPrivate((v) => !v); }}
@@ -12222,7 +12386,7 @@ function CopyField({ value, label }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Clipboard can be blocked (insecure context / permissions) — the value
+      // Clipboard can be blocked (insecure context / permissions), the value
       // is still on screen to copy by hand, so this is non-fatal.
     }
   };
@@ -12325,7 +12489,7 @@ function TwoFactorPanel({ onClose }) {
                   You'll enter a code from your authenticator app each time you log in.{" "}
                   {status.recoveryCodesRemaining > 0
                     ? `${status.recoveryCodesRemaining} recovery code${status.recoveryCodesRemaining === 1 ? "" : "s"} remaining.`
-                    : "You have no recovery codes left — consider turning 2FA off and on again to get a fresh set."}
+                    : "You have no recovery codes left. Consider turning 2FA off and on again to get a fresh set."}
                 </p>
                 <button
                   onClick={() => { setView("disable"); setError(null); }}
@@ -12366,7 +12530,7 @@ function TwoFactorPanel({ onClose }) {
                 <img src={qrDataUrl} alt="2FA QR code" className="rounded-xl" style={{ background: "#fff", padding: 8 }} />
               ) : (
                 <p className="font-body text-[12px] text-center px-4" style={{ color: "var(--text-muted)" }}>
-                  Can't show a QR here — enter the key below manually.
+                  Can't show a QR here, enter the key below manually.
                 </p>
               )}
             </div>
@@ -12469,7 +12633,7 @@ function ActiveSessionsPanel({ onClose, onSessionRevoked }) {
     try {
       const res = await api.revokeSession(s.id);
       if (res.wasCurrent) {
-        // Revoked the session we're using — hand back to the app to log out.
+        // Revoked the session we're using, hand back to the app to log out.
         onSessionRevoked?.();
         return;
       }
@@ -12547,7 +12711,7 @@ function ActiveSessionsPanel({ onClose, onSessionRevoked }) {
 }
 
 // ---------------------------------------------------------------------------
-// Privacy — pending follow requests + blocked/muted account lists
+// Privacy, pending follow requests + blocked/muted account lists
 // ---------------------------------------------------------------------------
 
 function FollowRequestsPanel({ onClose, onRequestHandled }) {
@@ -12581,7 +12745,7 @@ function FollowRequestsPanel({ onClose, onRequestHandled }) {
           <p className="font-body text-sm" style={{ color: "var(--text-muted)" }}>…</p>
         ) : requests.length === 0 ? (
           <p className="font-body text-xs text-center py-12 px-8" style={{ color: "var(--text-muted)" }}>
-            No pending follow requests. When a private account you've requested is accepted, it happens automatically — this is for requests coming into your own account.
+            No pending follow requests. When a private account you've requested is accepted, it happens automatically, this is for requests coming into your own account.
           </p>
         ) : (
           <div className="flex flex-col gap-2">
@@ -12676,8 +12840,8 @@ function PrivacyPanel({ onClose, onPrivacyChanged }) {
         ) : list.length === 0 ? (
           <p className="font-body text-xs text-center py-12 px-8" style={{ color: "var(--text-muted)" }}>
             {tab === "blocked"
-              ? "No blocked accounts. Blocking hides someone's content from you AND yours from them — their follow and requests are also removed."
-              : "No muted accounts. Muting silently hides someone's content from you — they never know, and it doesn’t change who follows who."}
+              ? "No blocked accounts. Blocking hides someone's content from you AND yours from them. Their follow and requests are also removed."
+              : "No muted accounts. Muting silently hides someone's content from you. They never know, and it doesn’t change who follows who."}
           </p>
         ) : (
           <div className="flex flex-col gap-2">
@@ -12707,7 +12871,7 @@ function PrivacyPanel({ onClose, onPrivacyChanged }) {
 }
 
 // ---------------------------------------------------------------------------
-// Reporting — bottom sheet, reused for both Pulses and Comments
+// Reporting, bottom sheet, reused for both Pulses and Comments
 // ---------------------------------------------------------------------------
 
 function SupportResources({ reason, compact = false }) {
@@ -12826,7 +12990,7 @@ function ReportSheet({ resource, resourceId, onClose, onReported }) {
 }
 
 // ---------------------------------------------------------------------------
-// My Moderation — transparency screen: every report/appeal against your
+// My Moderation, transparency screen: every report/appeal against your
 // own content, with the real reason and (once resolved) the moderator's
 // actual reasoning. This is the "100% transparency" requirement made real.
 // ---------------------------------------------------------------------------
@@ -12939,7 +13103,7 @@ function MyModerationPanel({ onClose }) {
 }
 
 // ---------------------------------------------------------------------------
-// Care Centre — the standard-user safety hub. One place for the reports a
+// Care Centre, the standard-user safety hub. One place for the reports a
 // person has submitted, country-aware support lines, appeals guidance, and
 // links to the public transparency docs. Reports *about* someone's own
 // content stay in My Moderation; this is the reporter's side.
@@ -13189,11 +13353,11 @@ function CareCentreBody({ onOpenMyModeration, onNavigate, embedded = false }) {
 }
 
 // ---------------------------------------------------------------------------
-// Moderation queue — MODERATOR/ADMIN only. Grouped review + a required
+// Moderation queue. MODERATOR/ADMIN only. Grouped review + a required
 // decision note on every resolution, so nothing gets decided silently.
 // ---------------------------------------------------------------------------
 
-// Moderation console — dashboard + reports + appeals + user actions. All data
+// Moderation console, dashboard + reports + appeals + user actions. All data
 // comes from the real moderation endpoints; a resolution actually removes or
 // restores content, a suspension actually blocks writes.
 function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile, initialTab = "overview" }) {
@@ -13466,9 +13630,9 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
                 <div className="rounded-2xl p-3 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
                   {[
                     ["Engagement per pulse", analytics.engagementPerPulse, "Likes + comments + reposts ÷ new pulses in this window"],
-                    ["Shares", analytics.totals.pulses ? Math.round(analytics.topPulses.reduce((n, p) => n + p.sharesCount, 0)) : 0, "Shares on the top pulses — stored per upload, all-time"],
+                    ["Shares", analytics.totals.pulses ? Math.round(analytics.topPulses.reduce((n, p) => n + p.sharesCount, 0)) : 0, "Shares on the top pulses, stored per upload, all-time"],
                     ["Saves", analytics.totals.bookmarks, "Bookmarks across all pulses, all-time (no timestamp available)"],
-                    ["Median report resolution", analytics.period.medianResolutionMinutes === null ? "—" : `${analytics.period.medianResolutionMinutes}m`, "Time from report to decision for reports resolved in this window"],
+                    ["Median report resolution", analytics.period.medianResolutionMinutes === null ? "·" : `${analytics.period.medianResolutionMinutes}m`, "Time from report to decision for reports resolved in this window"],
                   ].map(([label, value, definition]) => (
                     <div key={label} className="flex items-center justify-between py-2 border-b last:border-0" style={{ borderColor: "var(--hairline)" }} title={definition}>
                       <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{label}</span>
@@ -13566,7 +13730,7 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
             <textarea
               value={notes[g.flagIds[0]] || ""}
               onChange={(e) => setNotes((n) => ({ ...n, [g.flagIds[0]]: e.target.value }))}
-              placeholder="Note for the author — required to remove, they see this"
+              placeholder="Note for the author. Required to remove, they see this"
               rows={2}
               className="w-full rounded-xl px-3 py-2 font-body text-[12px] outline-none mb-2"
               style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)", resize: "none" }}
@@ -13605,7 +13769,7 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
             <textarea
               value={notes[a.id] || ""}
               onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}
-              placeholder="Decision note — required, this is what the author sees"
+              placeholder="Decision note. Required, this is what the author sees"
               rows={2}
               className="w-full rounded-xl px-3 py-2 font-body text-[12px] outline-none mb-2"
               style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)", resize: "none" }}
@@ -13695,7 +13859,7 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
                           className="w-20 rounded-full px-3 py-2 font-body text-[12px] outline-none"
                           style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
                         />
-                        <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>days (1–365)</span>
+                        <span className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>days (1 to 365)</span>
                         <button onClick={() => doSuspend(u)} disabled={!reason.trim()} className="chip chip--solid ml-auto !py-1.5 !text-[12px]">Suspend</button>
                       </div>
                     </div>
@@ -13711,7 +13875,7 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
 }
 
 // ---------------------------------------------------------------------------
-// CameraCapture — the in-app camera that opens when you tap Create. Real
+// CameraCapture, the in-app camera that opens when you tap Create. Real
 // getUserMedia → MediaRecorder → a recorded clip handed straight to the
 // composer. Shaped like every short-video camera: full-bleed live preview,
 // front/back flip, torch when the hardware has one, a selectable clip length
@@ -13720,8 +13884,8 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
 // create flow can never dead-end.
 // ---------------------------------------------------------------------------
 
-// Preference order: MP4/H.264 first (Safari and Chrome 130+) — most broadly
-// decodable and closest to the server's locked spec — then WebM/VP9→VP8 as the
+// Preference order: MP4/H.264 first (Safari and Chrome 130+), most broadly
+// decodable and closest to the server's locked spec, then WebM/VP9→VP8 as the
 // universal MediaRecorder fallback. Probing with isTypeSupported can throw
 // under hardened privacy settings, hence the guard.
 // Firefox's MediaRecorder is unreliable here (reports codec support, yields
@@ -13778,8 +13942,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   const previewUrlRef = useRef(null);
   // Seconds already banked by finished segments, and when the current one began.
   // Splitting them keeps the clock honest across "Add more", which pauses and
-  // resumes a single recorder rather than stitching separate files together —
-  // one recorder in, one valid file out, no container-merge guesswork.
+  // resumes a single recorder rather than stitching separate files together, // one recorder in, one valid file out, no container-merge guesswork.
   const elapsedBaseRef = useRef(0);
   const segStartRef = useRef(0);
   const clipLengthRef = useRef(CLIP_LENGTH_DEFAULT);
@@ -13798,7 +13961,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   const [segments, setSegments] = useState([]); // finished takes: [{ id, file, duration, url }]
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  // 'video' | 'photo' — Photo snaps the composited viewfinder canvas directly,
+  // 'video' | 'photo'. Photo snaps the composited viewfinder canvas directly,
   // so pinch-zoom and framing carry into the still the same way they do in video.
   const [shootKind, setShootKind] = useState("video");
   const [snappedPhotos, setSnappedPhotos] = useState([]); // [{ id, file, url }]
@@ -13836,7 +13999,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   // --- Viewfinder composition ---------------------------------------------
   // Everything visible (and recorded) is drawn here, not by CSS object-fit.
   // The old preview painted the raw stream with `object-cover`, which on a
-  // portrait phone kept only ~27% of a 16:9 frame — the "why is the camera so
+  // portrait phone kept only ~27% of a 16:9 frame, the "why is the camera so
   // zoomed in" bug. One draw path also means pinch-zoom shows up in the file.
   const fitScales = () => {
     const v = videoRef.current;
@@ -13981,7 +14144,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
       if (!md?.getUserMedia) {
         setProblem({
           title: "Camera isn’t available here",
-          hint: "Browsers only open the camera on https:// or localhost. Pick a video from your gallery instead — or reopen Sprkl over a secure origin.",
+          hint: "Browsers only open the camera on https:// or localhost. Pick a video from your gallery instead, or reopen Sprkl over a secure origin.",
         });
         return;
       }
@@ -14037,7 +14200,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
           hint: missing
             ? "No camera was found on this device. You can still pick a video from your gallery."
             : denied
-              ? "Allow camera access for this site in your browser, then try again — or pick a video from your gallery."
+              ? "Allow camera access for this site in your browser. Then try again, or pick a video from your gallery."
               : "Something blocked the camera. Try again, or pick a video from your gallery.",
         });
       }
@@ -14054,8 +14217,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
     };
   }, [facing, attempt]);
 
-  // Never leave a recorder or timer running if the screen goes away mid-take —
-  // and never let that teardown look like a finished take to `onstop`, which
+  // Never leave a recorder or timer running if the screen goes away mid-take, // and never let that teardown look like a finished take to `onstop`, which
   // would yank the user into the composer from a plain close.
   useEffect(() => () => {
     stopTimer();
@@ -14093,7 +14255,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   const capturePoster = () => {
     try {
       // The canvas already holds the framed (and zoomed) shot, so a poster is
-      // just a downscale of it — no second crop calculation to drift out of
+      // just a downscale of it, no second crop calculation to drift out of
       // sync with what the camera showed.
       const c = canvasRef.current;
       if (!c?.width) return null;
@@ -14135,7 +14297,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
       const action = pendingActionRef.current;
       chunksRef.current = [];
       // onstop can fire before the final dataavailable reaches us. Don't burn
-      // the segment on an empty chunk list — let the watchdog pick up the data.
+      // the segment on an empty chunk list, let the watchdog pick up the data.
       if (chunks.length === 0 && !force) return;
       if (stopWatchdogRef.current) { clearTimeout(stopWatchdogRef.current); stopWatchdogRef.current = null; }
       if (firstChunkTimerRef.current) { clearTimeout(firstChunkTimerRef.current); firstChunkTimerRef.current = null; }
@@ -14147,7 +14309,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
       if (action === "discard") { resetToLive(); return; }
       if (chunks.length === 0) {
         if (segmentsRef.current.length === 0) {
-          setSoftNotice("That take was too short — hold record a little longer");
+          setSoftNotice("That take was too short. Hold record a little longer");
           setTimeout(() => setSoftNotice(null), 2600);
           resetToLive();
         } else setStatus("review");
@@ -14157,7 +14319,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
       const blob = new Blob(chunks, { type });
       const ext = type.includes("mp4") ? "mp4" : "webm";
       const file = new File([blob], `sprkl-clip-${segmentsRef.current.length + 1}.${ext}`, { type });
-      // Real elapsed time of THIS segment — each stop creates a separate file.
+      // Real elapsed time of THIS segment, each stop creates a separate file.
       const duration = Math.max(0.1, (Date.now() - segStartRef.current) / 1000);
       const url = URL.createObjectURL(blob);
       const poster = capturePoster();
@@ -14243,7 +14405,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
         resetToLive();
         setProblem({
           title: "This browser’s recorder isn’t producing video",
-          hint: "Try again once, or pick a video from your gallery — the post will work the same way.",
+          hint: "Try again once, or pick a video from your gallery, the post will work the same way.",
         });
         try { recorder.stop(); } catch { /* ignore */ }
       }
@@ -14256,8 +14418,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   };
 
   // Stop the current segment (if any) and either append another, save drafts,
-  // or hand the whole deck to the editor. Nothing is stitched in the browser —
-  // the server bakes once from the validated timeline.
+  // or hand the whole deck to the editor. Nothing is stitched in the browser, // the server bakes once from the validated timeline.
   const stopSegment = (action) => {
     if (stoppingRef.current) return;
     stopTimer();
@@ -14277,7 +14438,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
         return;
       } catch {
         stoppingRef.current = false;
-        // fall through — act on the segments we already have
+        // fall through, act on the segments we already have
       }
     }
     const deck = segmentsRef.current.map((x) => ({ file: x.file, duration: x.duration, poster: x.poster }));
@@ -14364,7 +14525,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
 
   // Snap a still from the composited viewfinder canvas. Because the canvas
   // already holds the framed (and pinch-zoomed) 1080×1920 image, the photo is
-  // byte-for-byte what the user saw — no second crop path.
+  // byte-for-byte what the user saw, no second crop path.
   const snapPhoto = () => {
     if (status !== "live") return;
     if (snappedPhotos.length >= 10) {
@@ -14408,8 +14569,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col" style={{ background: "#000" }}>
-      {/* Hidden camera source. Every visible pixel — and every recorded frame —
-          is composited onto the canvas below, so what you frame is what you
+      {/* Hidden camera source. Every visible pixel, and every recorded frame, is composited onto the canvas below, so what you frame is what you
           get. Keeping it in the tree (rather than display:none) is what keeps
           Chromium decoding frames for drawImage. */}
       <video
@@ -14426,7 +14586,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
           the recording); the controls are siblings, so the UI never moves. */}
       <canvas
         ref={canvasRef}
-        aria-label="Camera preview — pinch to zoom, drag to reposition"
+        aria-label="Camera preview, pinch to zoom, drag to reposition"
         onPointerDown={onPreviewPointerDown}
         onPointerMove={onPreviewPointerMove}
         onPointerUp={onPreviewPointerEnd}
@@ -14452,7 +14612,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
         />
       )}
 
-      {/* Top bar — pushed down off the very top edge so the controls breathe. */}
+      {/* Top bar, pushed down off the very top edge so the controls breathe. */}
       <div
         className="relative flex items-center justify-between px-4 pt-7"
         style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.7), transparent)", paddingBottom: "24px" }}
@@ -14635,7 +14795,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
 
       {showControls && mode !== "live" && (
         <div className="relative px-6 pb-8" style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.65), transparent)", paddingTop: "24px" }}>
-          {/* Video vs Photo mode switch — Circles get the same stills ability. */}
+          {/* Video vs Photo mode switch. Circles get the same stills ability. */}
           <div className="flex items-center justify-center mb-3">
             <div className="feed-switch">
               <button
@@ -14657,7 +14817,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
             </div>
           </div>
 
-          {/* Snapped photo tray — tap a thumbnail to remove it. Next lives at the bottom. */}
+          {/* Snapped photo tray, tap a thumbnail to remove it. Next lives at the bottom. */}
           {shootKind === "photo" && snappedPhotos.length > 0 && (
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar mb-3">
               {snappedPhotos.map((p, i) => (
@@ -14677,7 +14837,7 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
             </div>
           )}
 
-          {/* Clip length — sits directly above the shutter. */}
+          {/* Clip length, sits directly above the shutter. */}
           <div className="flex items-center justify-center gap-2 mb-5" style={{ opacity: shootKind === "photo" ? 0.35 : 1 }}>
             {CLIP_LENGTH_CHOICES.map((secs) => {
               const active = clipLength === secs;
@@ -14841,14 +15001,14 @@ function CameraCapture({ mode, onChangeMode, onCaptured, onDraftSaved, onClose, 
   );
 }
 // ---------------------------------------------------------------------------
-// CreateComposer — caption/sound/topics form for a recorded or picked clip. The
+// CreateComposer, caption/sound/topics form for a recorded or picked clip. The
 // video goes through the real media pipeline (transcoded server-side to the
 // locked 120s/720p/9:16/H.264-High spec), then posts as a Pulse or a 24h circle
 // post.
 // ---------------------------------------------------------------------------
 
 // Mirrors the server's limits so obviously-invalid files get caught before the
-// upload starts (the server re-checks everything — this is UX, not security).
+// upload starts (the server re-checks everything, this is UX, not security).
 // These are the same numbers the server locks: SPEC.maxDurationSeconds and
 // MAX_UPLOAD_BYTES in server/media.ts.
 const MAX_UPLOAD_MB = 500;
@@ -14856,7 +15016,7 @@ const MAX_VIDEO_SECONDS = 120;
 const MIN_VIDEO_SECONDS = 5; // matches TikTok/Instagram's minimum postable length
 
 // Clip lengths offered above the shutter. The platform maximum is the largest
-// of these — recording auto-stops at whichever one is selected.
+// of these, recording auto-stops at whichever one is selected.
 const CLIP_LENGTH_CHOICES = [10, 30, 60, 120];
 const CLIP_LENGTH_DEFAULT = 30;
 
@@ -14865,8 +15025,8 @@ const CLIP_LENGTH_DEFAULT = 30;
 // preview in the composer, and once as an id that the server maps to a fixed
 // ffmpeg chain (LENS_FILTERS in server/media.ts) and bakes into the upload.
 //
-// The two are built from the same primitives — saturation, contrast,
-// brightness, hue rotation, desaturation — so the preview genuinely predicts
+// The two are built from the same primitives, saturation, contrast,
+// brightness, hue rotation, desaturation, so the preview genuinely predicts
 // the baked result rather than being decorative. The client sends only the id;
 // the ffmpeg string never leaves the server.
 // ---------------------------------------------------------------------------
@@ -14953,7 +15113,7 @@ function readVideoDuration(url) {
 }
 
 // ---------------------------------------------------------------------------
-// SoundPicker — search Sprkl's sound library. There is no licensed catalogue,
+// SoundPicker, search Sprkl's sound library. There is no licensed catalogue,
 // so the library is genuinely every sound already posted to the platform,
 // served by GET /sounds with usage counts. Typing filters it (debounced); if
 // nothing matches, the typed text can be used as a custom label, so a missing
@@ -15003,7 +15163,7 @@ function SoundPicker({ current, currentUser, onSelect, onClose }) {
   }, [query]);
 
   const trimmed = query.trim();
-  const ownSound = `original sound — @${currentUser?.username ?? "you"}`;
+  const ownSound = `original sound, @${currentUser?.username ?? "you"}`;
 
   const rowClass = "press flex items-center gap-3 w-full py-3 text-left";
 
@@ -15066,7 +15226,7 @@ function SoundPicker({ current, currentUser, onSelect, onClose }) {
 
           {!loading && failed && (
             <p className="font-body text-xs py-4" style={{ color: "var(--text-muted)" }}>
-              Couldn’t reach the sound library — you can still label it yourself above.
+              Couldn’t reach the sound library, you can still label it yourself above.
             </p>
           )}
 
@@ -15075,7 +15235,7 @@ function SoundPicker({ current, currentUser, onSelect, onClose }) {
               <p className="font-body text-[12px] uppercase tracking-wide mt-4 mb-1" style={{ color: "var(--text-muted)" }}>Used on Sprkl</p>
               {sounds.length === 0 && (
                 <p className="font-body text-xs py-3" style={{ color: "var(--text-muted)" }}>
-                  {trimmed ? `no sounds match "${trimmed}"` : "no sounds posted yet — start one with your original sound"}
+                  {trimmed ? `no sounds match "${trimmed}"` : "no sounds posted yet. Start one with your original sound"}
                 </p>
               )}
               {sounds.map((s) => (
@@ -15298,7 +15458,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       setTopics(Array.isArray(initialProject.topics) ? initialProject.topics : []);
       setHashtags(Array.isArray(initialProject.hashtags) ? initialProject.hashtags : []);
     }
-    if (items.length > 1) setNotice(`${items.length} clips in your timeline — trim and reorder them below`);
+    if (items.length > 1) setNotice(`${items.length} clips in your timeline, trim and reorder them below`);
   }, [initialClips, initialProject]);
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -15579,7 +15739,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     ].slice(-10));
     setSelectedLayerId(id);
     setEditorTool("text");
-    toast(`${template.label} template applied — edit the title`);
+    toast(`${template.label} template applied, edit the title`);
   };
 
   const updateLayer = (id, patch) => setLayers((list) => list.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -15588,7 +15748,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     if (selectedLayerId === id) setSelectedLayerId(null);
   };
 
-  // Drag a layer in normalised 0–1 coordinates. The canvas and the hit target
+  // Drag a layer in normalised 0 to 1 coordinates. The canvas and the hit target
   // are moved directly during the gesture (no React state per frame); the new
   // position is committed to state once, on pointerup.
   const startLayerDrag = (e, layer, target) => {
@@ -15621,7 +15781,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     window.addEventListener("pointerup", up);
   };
 
-  // Pinch-to-zoom a text/sticker layer. Touch events only — mouse users have
+  // Pinch-to-zoom a text/sticker layer. Touch events only, mouse users have
   // the size slider in the text drawer.
   const startLayerPinch = (e, layer) => {
     if (e.touches.length !== 2) return;
@@ -15729,7 +15889,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       setVoiceState("recording");
       voiceTimerRef.current = setInterval(() => setVoiceSeconds((Date.now() - voiceStartRef.current) / 1000), 100);
     } catch {
-      setError("couldn't start voiceover — check microphone permission");
+      setError("couldn't start voiceover. Check microphone permission");
       setVoiceState("idle");
     }
   };
@@ -15769,7 +15929,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     contrast: adjust.contrast || 0,
     saturation: adjust.saturation || 0,
     warmth: adjust.warmth || 0,
-    // Only sent when the user actually trimmed — an untrimmed clip needs no
+    // Only sent when the user actually trimmed, an untrimmed clip needs no
     // start/end at all, which keeps the upload URL honest.
     start: trimmed ? Math.round(start * 100) / 100 : null,
     end: trimmed ? Math.round(end * 100) / 100 : null,
@@ -15840,8 +16000,8 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
     setError(null);
     const valid = [];
     for (const f of picked) {
-      if (!f.type.startsWith("video/")) { setError("that's not a video file — pick an MP4 or MOV"); continue; }
-      if (f.size > MAX_UPLOAD_MB * 1024 * 1024) { setError(`that file is ${Math.round(f.size / (1024 * 1024))}MB — the limit is ${MAX_UPLOAD_MB}MB`); continue; }
+      if (!f.type.startsWith("video/")) { setError("that's not a video file. Pick an MP4 or MOV"); continue; }
+      if (f.size > MAX_UPLOAD_MB * 1024 * 1024) { setError(`that file is ${Math.round(f.size / (1024 * 1024))}MB. The limit is ${MAX_UPLOAD_MB}MB`); continue; }
       valid.push(f);
     }
     if (!valid.length) return;
@@ -15864,7 +16024,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       // Duration-less containers are still valid: the server probes them, but
       // the timeline needs a number, so use the platform maximum as the bound.
       items.forEach((x) => { if (x.duration === null) { x.duration = MAX_VIDEO_SECONDS; x.end = MAX_VIDEO_SECONDS; } });
-      setNotice("couldn’t read one clip’s length — its full duration is selected; trim if needed");
+      setNotice("couldn’t read one clip’s length. Its full duration is selected; trim if needed");
     }
     // "Replace" on the contextual clip rail reuses the picked file for the
     // selected clip instead of appending it to the timeline.
@@ -15888,11 +16048,11 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
       return;
     }
     if (underMin) {
-      setError(`that project is only ${finalSeconds.toFixed(1)}s — posts need at least ${MIN_VIDEO_SECONDS}s. Add another clip or extend the trim.`);
+      setError(`that project is only ${finalSeconds.toFixed(1)}s, posts need at least ${MIN_VIDEO_SECONDS}s. Add another clip or extend the trim.`);
       return;
     }
     if (overCap) {
-      setError(`that project comes out to ${finalSeconds.toFixed(0)}s — Sprkl accepts up to ${MAX_VIDEO_SECONDS}s. Trim a clip or use a faster speed.`);
+      setError(`that project comes out to ${finalSeconds.toFixed(0)}s. Sprkl accepts up to ${MAX_VIDEO_SECONDS}s. Trim a clip or use a faster speed.`);
       return;
     }
     setPhase("uploading");
@@ -15950,7 +16110,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
         hashtags,
       });
     } catch (err) {
-      setError(err.message || "Couldn’t finish the video — try again");
+      setError(err.message || "Couldn’t finish the video. Try again");
       setPhase("pick");
       onUploadError?.(err);
     }
@@ -16209,7 +16369,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
                   ))}
                 </div>
 
-                {/* main video lane, 44px — absolute clip positions, filmstrip fill */}
+                {/* main video lane, 44px, absolute clip positions, filmstrip fill */}
                 <div className="absolute left-0 right-0" style={{ top: 60, height: 44, borderBottom: "1px solid #1C1C22" }}>
                   {laidOut.map((c) => {
                     const active = c.id === selectedId;
@@ -16380,7 +16540,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
 
         {underMin && (
           <p className="font-body text-[12px] my-2" style={{ color: "var(--danger)" }}>
-            Needs {MIN_VIDEO_SECONDS}s minimum to post — currently {projectSeconds.toFixed(1)}s. Add a clip or trim less.
+            Needs {MIN_VIDEO_SECONDS}s minimum to post, currently {projectSeconds.toFixed(1)}s. Add a clip or trim less.
           </p>
         )}
 
@@ -16750,7 +16910,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
 
             {overCap && (
               <p className="font-body text-[12px] mt-2" style={{ color: "var(--danger)" }}>
-                At {speed}× this comes out {outputSeconds.toFixed(0)}s — the limit is {MAX_VIDEO_SECONDS}s.
+                At {speed}× this comes out {outputSeconds.toFixed(0)}s, the limit is {MAX_VIDEO_SECONDS}s.
               </p>
             )}
           </div>
@@ -16776,7 +16936,7 @@ function CreateComposer({ mode, initialClips, initialProject, initialCaption, in
 }
 
 // ---------------------------------------------------------------------------
-// Profile — the user's own uploads, plus what they've bookmarked from Pulse
+// Profile, the user's own uploads, plus what they've bookmarked from Pulse
 // ---------------------------------------------------------------------------
 
 // --- Theme "vibe" for visited profiles --------------------------------------
@@ -16792,7 +16952,7 @@ function profileThemeVars(glint1, glint2, fontDisplay, fontBody) {
     ["--glint-1"]: glint1 || DEFAULT_GLINT1,
     ["--glint-2"]: glint2 || DEFAULT_GLINT2,
     ["--gradient"]: "linear-gradient(135deg, var(--glint-1), var(--glint-2))",
-    // Derived accent tints — color-mix resolves against THIS element's
+    // Derived accent tints, color-mix resolves against THIS element's
     // --glint-1/--glint-2, so the canvas/surfaces/hairlines re-tint with the
     // owner's palette while staying dark enough to keep text legible.
     ["--accent-faint"]: "color-mix(in srgb, var(--glint-1) 7%, transparent)",
@@ -16817,7 +16977,7 @@ function profileThemeVars(glint1, glint2, fontDisplay, fontBody) {
 // A MySpace-style profile song with a 2026 spine: the track is chosen by
 // pasting a Spotify link. Playback is Sprkl's own glass player on the
 // 30-second preview MP3 the server snapshotted from Spotify's public embed
-// page at save time — no iframe, no third-party layout. The full track is a
+// page at save time, no iframe, no third-party layout. The full track is a
 // link out to Spotify (the caption says exactly that).
 
 // The anthem card on a profile. `anthem` is { trackId, title, artist, artwork, preview }
@@ -16830,7 +16990,7 @@ function AnthemCard({ anthem }) {
   const [duration, setDuration] = useState(30);
   const audioRef = useRef(null);
 
-  // Tapping play opens the card AND starts audio — one tap, sound.
+  // Tapping play opens the card AND starts audio, one tap, sound.
   useEffect(() => {
     if (open && anthem.preview) {
       audioRef.current?.play().catch(() => {});
@@ -16947,7 +17107,7 @@ function AnthemCard({ anthem }) {
             </>
           ) : (
             <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
-              No preview available for this track — hear it on Spotify.
+              No preview available for this track, hear it on Spotify.
             </p>
           )}
           <a
@@ -16968,14 +17128,14 @@ function AnthemCard({ anthem }) {
   );
 }
 
-// Banner editor — opened from the pencil button in the banner's corner (the
+// Banner editor, opened from the pencil button in the banner's corner (the
 // controls used to sit at the bottom of the appearance sheet where they were
 // easy to miss). It shows the full image as a mini-map with a dashed window
 // over the part that survives the crop on the real banner; everything outside
-// the lines is dimmed — the same visual language as cover-photo editors. The
+// the lines is dimmed, the same visual language as cover-photo editors. The
 // window's position follows the crop sliders and its size follows zoom, all
 // applied live to the profile behind the sheet.
-// Profile-photo editor — opened from the pencil on your avatar, mirroring the
+// Profile-photo editor, opened from the pencil on your avatar, mirroring the
 // banner editor's pattern. Upload (JPEG/PNG/GIF/WebP, 5MB) or remove; the photo
 // shows up everywhere your avatar renders (profiles, lists, compose sheet).
 function AvatarEditor({ currentUser, onClose, uploadAvatar, clearAvatar }) {
@@ -17263,7 +17423,7 @@ function BannerEditor({ currentUser, applyProfileStyle, uploadBanner, clearBanne
         style={{ accentColor: "var(--glint-1)", height: 32 }}
       />
       <span className="font-body text-[12px] flex-shrink-0" style={{ color: "var(--text-muted)" }}>
-        {axis === "x" ? "left–right" : "top–bottom"}
+        {axis === "x" ? "left to right" : "top to bottom"}
       </span>
     </div>
   );
@@ -17306,8 +17466,8 @@ function BannerEditor({ currentUser, applyProfileStyle, uploadBanner, clearBanne
         </div>
         <p className="font-body text-[12px] mb-4" style={{ color: "var(--text-muted)" }}>
           {isUpload
-            ? "Everything outside the dashed lines gets cropped off your profile — the profile banner behind this sheet updates as you move things."
-            : "Solid colour banners always fill — no cropping needed. Upload your own art to crop and zoom it."}
+            ? "Everything outside the dashed lines gets cropped off your profile. The profile banner behind this sheet updates as you move things."
+            : "Solid colour banners always fill. No cropping needed, upload your own art to crop and zoom it."}
         </p>
 
         {isUpload && guide && guide.roomX && cropSlider("x")}
@@ -17323,7 +17483,7 @@ function BannerEditor({ currentUser, applyProfileStyle, uploadBanner, clearBanne
               step="5"
               value={currentUser.bannerZoom ?? 100}
               onChange={(e) => applyProfileStyle({ bannerZoom: Number(e.target.value) })}
-              aria-label="Banner zoom — shrink to show more of the image, grow to fill"
+              aria-label="Banner zoom: shrink to show more of the image, grow to fill"
               className="flex-1 min-w-0"
               style={{ accentColor: "var(--glint-1)", height: 32 }}
             />
@@ -17502,7 +17662,7 @@ function PassportSheet({ passport, stampDesigns, onClose }) {
         </div>
         <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
           {passport.length === 0
-            ? "No stamps yet — visit profiles with a postcard and tap it to collect one."
+            ? "No stamps yet. Visit profiles with a postcard and tap it to collect one."
             : `${passport.length} stamp${passport.length === 1 ? "" : "s"} from profiles you’ve visited.`}
         </p>
 
@@ -17543,7 +17703,7 @@ function PassportSheet({ passport, stampDesigns, onClose }) {
 
 // Tap-to-watch viewer for uploads/profile tiles. The real stored video plays
 // with native controls; the feed's tap-through scroll behaviour is not needed.
-// Direct video view — full-bleed 9:16 playback with the same shape as the
+// Direct video view, full-bleed 9:16 playback with the same shape as the
 // app's feed item: right action rail, bottom-left caption, thin scrub line.
 // Every control calls a real API action from the parent; nothing is mocked.
 function VideoViewer({ pulse, onClose, liked, bookmarked, onToggleLike, onToggleBookmark, onOpenComments, onOpenShare, onOpenProfile, onOpenAudio, onOpenAudioLibrary, currentUser }) {
@@ -17644,7 +17804,7 @@ function VideoViewer({ pulse, onClose, liked, bookmarked, onToggleLike, onToggle
         )}
       </div>
 
-      {/* right action rail — real like/comment/bookmark/share counts */}
+      {/* right action rail, real like/comment/bookmark/share counts */}
       <div className="absolute right-3 z-10 pulse-rail" style={{ bottom: "calc(env(safe-area-inset-bottom) + 92px)" }}>
         <button onClick={() => onOpenProfile?.(pulse.userId)} aria-label={`View ${pulse?.user || "author"}'s profile`} className="pulse-author press">
           <span className="pulse-author__core" style={{ background: `linear-gradient(135deg, ${pulse?.gradient?.[0] || "#C2F277"}, ${pulse?.gradient?.[1] || "#3FAE88"})` }}>
@@ -17711,7 +17871,7 @@ function VideoViewer({ pulse, onClose, liked, bookmarked, onToggleLike, onToggle
         )}
       </div>
 
-      {/* thin scrub line, like the phone — videos only */}
+      {/* thin scrub line, like the phone, videos only */}
       {!isPhoto && (
       <div
         role="slider"
@@ -17728,7 +17888,7 @@ function VideoViewer({ pulse, onClose, liked, bookmarked, onToggleLike, onToggle
   );
 }
 
-// Post details — the step after the editor's Done button. The video is already
+// Post details, the step after the editor's Done button. The video is already
 // baked; this page owns caption, hashtags, topics, cover frame and publishing.
 function SoundPage({ audio, onClose, onOpenPulse, onUseSound }) {
   const [items, setItems] = useState(null);
@@ -17934,7 +18094,7 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
         // not, because there is no carousel of videos.
         const replacingOnlyPhoto = target.replaceIndex != null && editedPhotos.length === 1;
         if (!replacingOnlyPhoto && editedPhotos.length > 0) {
-          throw new Error("Loops replace the whole post — remove the other photos first.");
+          throw new Error("Loops replace the whole post. Remove the other photos first.");
         }
         const file = new File([result.blob], `edit-${Date.now()}.webm`, { type: result.blob.type || "video/webm" });
         const res = await api.uploadVideo(file, { onProgress: (pct) => setPhotoPct(pct) });
@@ -18072,7 +18232,7 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
       });
       onPosted?.(draft.mode, created?.id);
     } catch (err) {
-      setError(err.message || "Couldn’t post — try again");
+      setError(err.message || "Couldn’t post. Try again");
     } finally { setBusy(false); onPostingEnd?.(); }
   };
 
@@ -18249,7 +18409,7 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
   );
 }
 
-// Photo posts — the stills counterpart to CreateComposer. There is no editor
+// Photo posts, the stills counterpart to CreateComposer. There is no editor
 // to run (no trim/lens/audio), so this screen does the honest work: upload each
 // slide through /media/photo with real per-image progress, then hand the keys to
 // the same PostDetails page videos use, so captions/topics/hashtags and the
@@ -18506,7 +18666,7 @@ function ProfileLink({ url }) {
               </p>
               {puny && (
                 <p className="font-body text-[12px] mt-2" style={{ color: "var(--danger)" }}>
-                  This address uses non-Latin characters (“{host}”). Lookalike domains are a common phishing trick — check the spelling before continuing.
+                  This address uses non-Latin characters (“{host}”). Lookalike domains are a common phishing trick, check the spelling before continuing.
                 </p>
               )}
             </div>
@@ -18543,7 +18703,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
   const [draftClearOpen, setDraftClearOpen] = useState(false);
   // The profile grid is server-authoritative. The global feed can be filtered
   // by a feedprint lens or a page limit, so it is not a safe source for "my
-  // uploads" — a post can exist and still be missing from `pulses`. Merge the
+  // uploads", a post can exist and still be missing from `pulses`. Merge the
   // profile endpoint's uploads with any fresh feed items.
   const serverUploads = (stats?.uploads ?? []).map((p) => ({
     id: p.id,
@@ -18574,7 +18734,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
   const repostItems = (stats?.reposts ?? []).map((p) => ({ ...p, thumbnailUrl: api.mediaUrl(p.thumbnailKey), gradient: gradientFor(p.id) }));
   const gridItems = sub === "uploads" ? myUploads : sub === "reposts" ? repostItems : savedItems;
 
-  // Drafts live on the device (IndexedDB), not on the server — see src/drafts.js.
+  // Drafts live on the device (IndexedDB), not on the server, see src/drafts.js.
   // Reloaded whenever the tab is opened so a draft saved from the camera in this
   // same session shows up without a refresh.
   const refreshDrafts = useCallback(() => {
@@ -18657,7 +18817,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
     }
   };
   const isModerator = currentUser.role === "MODERATOR" || currentUser.role === "ADMIN";
-  // Owner's active palette (defaults when they never picked one) — feeds the
+  // Owner's active palette (defaults when they never picked one), feeds the
   // appearance controls in the Edit Profile/Appearance sheet.
   const activeGlint1 = currentUser.themeGlint1 || "#C2F277";
   const activeGlint2 = currentUser.themeGlint2 || "#3FAE88";
@@ -18977,7 +19137,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
             <div className="col-span-3 flex flex-col items-center justify-center py-16">
               <Pencil size={28} color="var(--text-muted)" />
               <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>
-                no drafts — when you finish a recording, tap Drafts to keep it for later
+                no drafts, when you finish a recording, tap Drafts to keep it for later
               </p>
             </div>
           )}
@@ -19006,13 +19166,13 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
         {sub === "saved" && savedItems.length === 0 && (
           <div className="col-span-3 flex flex-col items-center justify-center py-16">
             <Bookmark size={28} color="var(--text-muted)" />
-            <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>nothing saved yet — bookmark a pulse to keep it here</p>
+            <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>nothing saved yet. Bookmark a pulse to keep it here</p>
           </div>
         )}
         {sub === "reposts" && repostItems.length === 0 && (
           <div className="col-span-3 flex flex-col items-center justify-center py-16">
             <Repeat2 size={28} color="var(--text-muted)" />
-            <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>nothing reposted yet — tap the repost button on a pulse to show it here</p>
+            <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>nothing reposted yet. Tap the repost button on a pulse to show it here</p>
           </div>
         )}
         {sub === "uploads" && uploadingPost && (
@@ -19024,7 +19184,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
         {sub === "uploads" && myUploads.length === 0 && (
           <div className="col-span-3 flex flex-col items-center justify-center py-16">
             <Sparkles size={28} color="var(--text-muted)" />
-            <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>nothing posted yet — tap the create button to share your first pulse</p>
+            <p className="font-body text-xs mt-2 text-center px-8" style={{ color: "var(--text-muted)" }}>nothing posted yet. Tap the create button to share your first pulse</p>
           </div>
         )}
       </div>
@@ -19058,7 +19218,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
               <input
                 value={form.website}
                 onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
-                placeholder="Link (optional) — yourname.com"
+                placeholder="Link (optional), yourname.com"
                 inputMode="url"
                 maxLength={200}
                 aria-label="Profile link"
@@ -19075,13 +19235,13 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
                 <div className="flex items-center gap-2 mt-2">
                   <Music2 size={14} style={{ color: "var(--glint-1)" }} className="flex-shrink-0" />
                   <p className="font-body text-[12px] flex-1 min-w-0 truncate" style={{ color: "var(--text-muted)" }}>
-                    {currentUser.anthemTitle}{currentUser.anthemArtist ? ` — ${currentUser.anthemArtist}` : ""}
+                    {currentUser.anthemTitle}{currentUser.anthemArtist ? `, ${currentUser.anthemArtist}` : ""}
                   </p>
                   <button onClick={removeAnthem} disabled={anthemBusy} className="chip flex-shrink-0" style={{ height: 30 }}>Remove</button>
                 </div>
               ) : (
                 <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-muted)" }}>
-                  Paste a Spotify track link — it plays on your profile.
+                  Paste a Spotify track link, it plays on your profile.
                 </p>
               )}
               <div className="flex items-center gap-2 mt-2">
@@ -19105,7 +19265,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
             <div className="mt-4 pt-3 border-t" style={{ borderColor: "var(--hairline)" }}>
               <p className="font-body text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>Appearance</p>
               <p className="font-body text-[12px] mb-2.5" style={{ color: "var(--text-muted)" }}>
-                Your colours, fonts, avatar frame and banner show to everyone who visits your profile — this is your vibe.
+                Your colours, fonts, avatar frame and banner show to everyone who visits your profile, this is your vibe.
               </p>
               {renderAppearanceSubPage({ currentUser, activeGlint1, activeGlint2, applyTheme, applyFontPair, applyProfileStyle, uploadBanner, clearBanner })}
             </div>
@@ -19165,7 +19325,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
 }
 
 // ---------------------------------------------------------------------------
-// ShareSheet — copy a link / native share. The share count only increments
+// ShareSheet, copy a link / native share. The share count only increments
 // once an action actually completes, so the number on the post is real.
 // ---------------------------------------------------------------------------
 
@@ -19207,7 +19367,7 @@ function ShareSheet({ pulseId, onClose, onShared }) {
       await recordShare();
       onClose();
     } catch {
-      // user dismissed the share sheet — not an error, and no share counted
+      // user dismissed the share sheet, not an error, and no share counted
       setBusy(false);
     }
   };
@@ -19282,7 +19442,7 @@ function RepostSheet({ reposted, onToggle, onShare, onClose }) {
 }
 
 // ---------------------------------------------------------------------------
-// FeedprintSheet — share your feed tuning ("algorithm") with a friend, or
+// FeedprintSheet, share your feed tuning ("algorithm") with a friend, or
 // paste a friend's code to browse the feed through their lens.
 // ---------------------------------------------------------------------------
 
@@ -19335,7 +19495,7 @@ function FeedprintCard({ title, subtitle, snapshot }) {
         </div>
       ) : (
         <p className="font-body text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
-          No topic signals yet — like or save a few pulses to shape your feedprint.
+          No topic signals yet, like or save a few pulses to shape your feedprint.
         </p>
       )}
 
@@ -19659,7 +19819,7 @@ function FeedprintSheet({ currentUser, activeFeedprint, onApplyFeedprint, onClea
 }
 
 // ---------------------------------------------------------------------------
-// UserProfileScreen — someone else's (or your own) profile, backed by
+// UserProfileScreen, someone else's (or your own) profile, backed by
 // GET /users/:id: real follower/following/upload counts and uploads grid,
 // with follow/unfollow.
 // ---------------------------------------------------------------------------
@@ -19812,7 +19972,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
   const toggleFollow = async () => {
     if (!profile) return;
     setNotice(null);
-    // "Requested" is a pending follow request to a private account — tapping
+    // "Requested" is a pending follow request to a private account, tapping
     // it withdraws the request (the unfollow endpoint also cancels requests).
     if (profile.hasRequestedFollow) {
       const before = profile;
@@ -19847,7 +20007,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
         followersCount: Math.max(0, p.followersCount + (next ? -1 : 1)),
       }));
       console.error("Failed to toggle follow:", err);
-      toast("Couldn’t update follow — try again", { tone: "error" });
+      toast("Couldn’t update follow. Try again", { tone: "error" });
     }
   };
 
@@ -19856,7 +20016,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
     setDoing(true); setNotice(null);
     try {
       await api.blockUser(profile.id);
-      // Blocking hides their content everywhere — close the profile and let
+      // Blocking hides their content everywhere, close the profile and let
       // the app refetch so the feed/circles update immediately.
       onClose?.();
       onFollowChange?.();
@@ -19874,7 +20034,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
       if (profile.isMutedByMe) await api.unmuteUser(profile.id);
       else await api.muteUser(profile.id);
       setProfile((p) => ({ ...p, isMutedByMe: !p.isMutedByMe }));
-      setNotice(profile.isMutedByMe ? "Unmuted." : "Muted — their content won’t reach you");
+      setNotice(profile.isMutedByMe ? "Unmuted." : "Muted. Their content won’t reach you");
       onFollowChange?.();
     } catch (err) {
       setNotice(err.message || "Couldn’t change mute state");
@@ -20058,7 +20218,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
               {notice && <p className="font-body text-[12px] mt-2 text-center" style={{ color: "var(--text-muted)" }}>{notice}</p>}
               {profile.isPrivate && !profile.isMe && !profile.isFollowingByMe && (
                 <p className="font-body text-[12px] mt-2 text-center" style={{ color: "var(--text-muted)" }}>
-                  {profile.hasRequestedFollow ? "Follow request sent — they'll decide." : "This account is private. Follow them to see their posts."}
+                  {profile.hasRequestedFollow ? "Follow request sent. They'll decide." : "This account is private. Follow them to see their posts."}
                 </p>
               )}
             </div>
@@ -20077,7 +20237,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
               <div className="col-span-full flex flex-col items-center justify-center py-16 px-8">
                 <Lock size={28} color="var(--text-muted)" />
                 <p className="font-body text-xs mt-2 text-center" style={{ color: "var(--text-muted)" }}>
-                  This account is private — uploads are only visible to accepted followers.
+                  This account is private, uploads are only visible to accepted followers.
                 </p>
               </div>
             ) : (
@@ -20159,10 +20319,10 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
 }
 
 // ---------------------------------------------------------------------------
-// Auth — login/signup screen shown when there's no valid session
+// Auth, login/signup screen shown when there's no valid session
 // ---------------------------------------------------------------------------
 
-// Shown when the account is under an active suspension — the moderator's
+// Shown when the account is under an active suspension, the moderator's
 // written reason and when it lifts, so the user always knows why.
 function SuspendedScreen({ suspendedUntil, reason, onLogout }) {
   const until = suspendedUntil ? new Date(suspendedUntil) : null;
@@ -20188,7 +20348,7 @@ function SuspendedScreen({ suspendedUntil, reason, onLogout }) {
   );
 }
 
-// ConnectScreen — the first screen a fresh install sees, before login or
+// ConnectScreen, the first screen a fresh install sees, before login or
 // registration. One big "Connect to Sprkl" for the normal path, and an always-
 // visible custom-server section so self-hosters and our own device builds can
 // point the app somewhere else without a rebuild (the choice is saved in
@@ -20214,7 +20374,7 @@ function ConnectScreen({ onConnected }) {
     }
     setBusy(true);
     try {
-      // A Sprkl API answers /auth/me without a token with a 401 — anything
+      // A Sprkl API answers /auth/me without a token with a 401, anything
       // else means the address isn’t a Sprkl server.
       const res = await fetch(`${base}/auth/me`);
       if (res.status !== 401) {
@@ -20259,7 +20419,7 @@ function ConnectScreen({ onConnected }) {
       <form onSubmit={connectCustom} className="w-full">
         <p className="font-body text-[12px] font-bold mb-2" style={{ color: "var(--text-primary)" }}>Custom server</p>
         <p className="font-body text-[12px] mb-2.5" style={{ color: "var(--text-muted)" }}>
-          Point the app at your own Sprkl server — self-hosted, a friend's, or this machine over your network.
+          Point the app at your own Sprkl server, self-hosted, a friend's, or this machine over your network.
         </p>
         <input
           value={customUrl}
@@ -20801,7 +20961,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
         <form onSubmit={handleVerify} className="flex flex-col gap-3">
           <p className="font-body text-sm text-center mb-1" style={{ color: "var(--text-primary)" }}>Enter your 6-digit code</p>
           <p className="font-body text-[12px] text-center mb-1" style={{ color: "var(--text-muted)" }}>
-            From your authenticator app — or one of your saved recovery codes.
+            From your authenticator app, or one of your saved recovery codes.
           </p>
           <input
             value={code}
@@ -21320,11 +21480,11 @@ export default function GlintPrototype() {
   const [error, setError] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   // True when a stored session couldn't be validated because the server was
-  // unreachable — distinct from "not logged in", so we retry instead of asking
+  // unreachable, distinct from "not logged in", so we retry instead of asking
   // for the password again.
   const [sessionError, setSessionError] = useState(false);
   // Whether the connect screen has been completed (default or custom server).
-  // A saved token skips it entirely — the session check below wins.
+  // A saved token skips it entirely, the session check below wins.
   const [serverChosen, setServerChosen] = useState(() => isConnected());
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [passport, setPassport] = useState([]); // collected passport stamps
@@ -21540,6 +21700,7 @@ export default function GlintPrototype() {
         kind: e.kind,
         organizationName: e.organizationName,
         contactEmail: e.contactEmail,
+        posterKey: e.posterKey,
         visibility: e.visibility,
         status: e.status,
         attendeeCount: e.attendeeCount,
@@ -21554,7 +21715,7 @@ export default function GlintPrototype() {
       setCircles(uiCircles);
       setEvents(uiEvents);
     } catch (err) {
-      // Session expired mid-use — drop to the auth screen instead of
+      // Session expired mid-use, drop to the auth screen instead of
       // leaving a dead error screen the user can’t get past.
       if (err.status === 401) {
         api.clearToken();
@@ -21566,7 +21727,7 @@ export default function GlintPrototype() {
       } else {
         setError(
           err.message?.includes("fetch")
-            ? "Can't reach the API — is `npm run server` running on :3001?"
+            ? "Can't reach the API, is `npm run server` running on :3001?"
             : err.message || "Failed to load"
         );
       }
@@ -21580,7 +21741,7 @@ export default function GlintPrototype() {
   //
   // Only a 401/403 means the token is actually dead. Any other failure (the
   // server was slow to answer on a cold start, the phone hadn't joined Wi-Fi
-  // yet) used to wipe the token and dump the user on the login screen — so
+  // yet) used to wipe the token and dump the user on the login screen, so
   // keep the token and offer a retry instead.
   const checkSession = useCallback(async () => {
     if (!api.getToken()) {
@@ -21882,7 +22043,7 @@ export default function GlintPrototype() {
     setTab("pulse");
   };
 
-  // Account deletion already wiped the session server-side — just drop the
+  // Account deletion already wiped the session server-side, just drop the
   // local state and land on the auth screen.
   const handleAccountDeleted = () => {
     api.clearToken();
@@ -21899,7 +22060,7 @@ export default function GlintPrototype() {
   };
 
   // The bottom nav needs to always land on that destination, no matter what
-  // overlay is currently open — previously tapping Pulse/Circles while, say,
+  // overlay is currently open, previously tapping Pulse/Circles while, say,
   // Profile was open just silently changed `tab` underneath it with nothing
   // visible happening, since every overlay panel renders regardless of `tab`.
   const applyFeedprintLens = useCallback((fp) => {
@@ -22010,7 +22171,7 @@ export default function GlintPrototype() {
   };
 
   // Straight to the camera, the way the raised button works in every
-  // short-video app — no chooser sheet in the way. Pulse vs Circles is a toggle
+  // short-video app, no chooser sheet in the way. Pulse vs Circles is a toggle
   // inside the camera, and it opens on whichever of the two you’re already
   // looking at. The Events tab keeps its own "+" → event sheet.
   const openCreateSheet = () => {
@@ -22044,13 +22205,13 @@ export default function GlintPrototype() {
     setPanelOpen(null);
     setProfileUserId(null);
     setTab("pulse");
-    toast("Uploading in the background — you can keep browsing");
+    toast("Uploading in the background, you can keep browsing");
   };
 
   const handleUploadError = (err) => {
     setBackgroundUpload(false);
     setUploadingPost(false);
-    toast(err?.message || "Upload failed — try again", { tone: "error" });
+    toast(err?.message || "Upload failed, try again", { tone: "error" });
   };
 
   // Resuming a draft: its Blob becomes the clip to post, and any caption/sound
@@ -22075,7 +22236,7 @@ export default function GlintPrototype() {
 
   // Finishing in the camera with "Drafts" stores the take on the device instead
   // of uploading it. If storage fails the camera stays open on purpose, so the
-  // take isn’t lost — the user can still hit Next.
+  // take isn’t lost, the user can still hit Next.
   const handleLiveReplay = async (file, duration, title, label = "Live replay") => {
     try {
       await saveDraft({
@@ -22122,7 +22283,7 @@ export default function GlintPrototype() {
       setCameraOpen(false);
       toast(deck.length > 1 ? `${deck.length} clips saved as one draft` : "Saved to drafts");
     } catch {
-      toast("Couldn’t save to drafts — post it instead?", { tone: "error" });
+      toast("Couldn’t save to drafts, post it instead?", { tone: "error" });
     }
   };
 
@@ -22200,7 +22361,7 @@ export default function GlintPrototype() {
       setLiked((l) => ({ ...l, [pulseId]: wasLiked }));
       setPulses((ps) => ps.map((p) => (p.id === pulseId ? { ...p, likes: p.likes + (wasLiked ? 1 : -1) } : p)));
       console.error("Failed to toggle like:", err);
-      toast("Couldn’t save your like — check your connection", { tone: "error" });
+      toast("Couldn’t save your like, check your connection", { tone: "error" });
     }
   };
 
@@ -22219,7 +22380,7 @@ export default function GlintPrototype() {
       setReposted((r) => ({ ...r, [pulseId]: wasReposted }));
       setPulses((ps) => ps.map((p) => (p.id === pulseId ? { ...p, reposts: p.reposts + (wasReposted ? 1 : -1) } : p)));
       console.error("Failed to toggle repost:", err);
-      toast("Couldn’t save your repost — check your connection", { tone: "error" });
+      toast("Couldn’t save your repost, check your connection", { tone: "error" });
     }
   };
 
@@ -22248,7 +22409,7 @@ export default function GlintPrototype() {
   const handleSettingsChange = (partial) => {
     setCurrentUser((u) => ({ ...u, ...partial }));
     // Muted topics and feed mode both change which pulses should even be
-    // fetched — refresh without kicking the user out of whatever panel
+    // fetched, refresh without kicking the user out of whatever panel
     // they're in, same background pattern used after follow/unfollow.
     loadAppData({ background: true });
   };
@@ -22267,12 +22428,12 @@ export default function GlintPrototype() {
       console.error("Failed to change feed mode:", err);
       setCurrentUser((u) => ({ ...u, feedMode: previous }));
       loadAppData({ background: true });
-      toast("Couldn’t switch feed — check your connection", { tone: "error" });
+      toast("Couldn’t switch feed, check your connection", { tone: "error" });
     }
   };
 
   const handleThemeChange = (partial) => {
-    // Purely visual — no data refetch needed, just update the CSS vars via
+    // Purely visual, no data refetch needed, just update the CSS vars via
     // currentUser immediately for a live, instant preview across the app.
     setCurrentUser((u) => ({ ...u, ...partial }));
   };
@@ -22293,7 +22454,7 @@ export default function GlintPrototype() {
   // no-reload handleThemeChange path and just persists the field. Network
   // saves are debounced: dragging a slider fires dozens of change events, and
   // one PATCH with the final value beats a queue of dozens (any of which
-  // could fail and silently drop the change — that's how a user's crop/zoom
+  // could fail and silently drop the change, that's how a user's crop/zoom
   // once appeared to "not persist").
   const styleSavePayload = useRef({});
   const styleSaveTimer = useRef(null);
@@ -22331,7 +22492,7 @@ export default function GlintPrototype() {
     toast("Banner removed");
   };
 
-  // Profile photo upload — same pipeline as banners, but stored on /me and
+  // Profile photo upload, same pipeline as banners, but stored on /me and
   // reflected in every avatar render site via the session user object.
   const uploadAvatar = async (file) => {
     if (!file) return;
@@ -22417,7 +22578,7 @@ export default function GlintPrototype() {
   };
 
   // Circle posts are marked watched as they're displayed. Flip the ring
-  // optimistically right away, then persist — no refetch needed to see the
+  // optimistically right away, then persist, no refetch needed to see the
   // ring go muted.
   const handlePostSeen = useCallback((pulseId) => {
     setCircles((prev) =>
@@ -22445,8 +22606,8 @@ export default function GlintPrototype() {
     setTab(mode === "circle" ? "circles" : "pulse");
     loadAppData({ background: true });
     setProfileRefresh((n) => n + 1);
-    toast(mode === "circle" ? "Shared to your Circles — live for 24h" : "Posted to Pulse");
-    // The draft has now become a real post — drop the local copy.
+    toast(mode === "circle" ? "Shared to your Circles, live for 24h" : "Posted to Pulse");
+    // The draft has now become a real post, drop the local copy.
     if (postedDraftId) deleteDraft(postedDraftId).catch(() => {});
   };
 
@@ -22478,7 +22639,7 @@ export default function GlintPrototype() {
   const handleBackRef = useRef(() => false);
   // Some Android builds deliver one edge-back gesture as two callbacks. Without
   // this, the first closes the overlay and the second immediately hits the root
-  // and minimises the app — the exact "back throws me to the home screen" bug.
+  // and minimises the app, the exact "back throws me to the home screen" bug.
   const lastBackAtRef = useRef(0);
   handleBackRef.current = () => {
     const now = Date.now();
@@ -22486,7 +22647,7 @@ export default function GlintPrototype() {
     lastBackAtRef.current = now;
     if (!currentUser) {
       // On the auth screen, back returns to the server picker when a custom
-      // server was saved — mirroring the arrow AuthScreen renders.
+      // server was saved, mirroring the arrow AuthScreen renders.
       if (serverChosen && readSavedServer()) {
         clearConnected();
         setServerChosen(false);
@@ -22629,7 +22790,7 @@ export default function GlintPrototype() {
         style={{
           background: "var(--void)",
           boxShadow: "0 0 0 9px #0C130F, 0 0 0 10px rgba(194,242,119,0.16), 0 28px 80px rgba(0,0,0,0.7)",
-          // Colour derivation shared with visited profiles — see profileThemeVars.
+          // Colour derivation shared with visited profiles, see profileThemeVars.
           ...profileThemeVars(currentUser?.themeGlint1, currentUser?.themeGlint2),
         }}
       >
@@ -22640,7 +22801,7 @@ export default function GlintPrototype() {
         ) : !currentUser && !serverChosen ? (
           // First run on a fresh install: pick a server before logging in.
           // Returning sessions (a saved token) and people who already chose
-          // once skip straight to the auth screen — no nagging.
+          // once skip straight to the auth screen, no nagging.
           <ConnectScreen onConnected={() => setServerChosen(true)} />
         ) : !currentUser && sessionError ? (
           // Stored session, but the server didn't answer. Keep the token and
@@ -22661,7 +22822,7 @@ export default function GlintPrototype() {
         ) : !currentUser ? (
           <AuthScreen
             onAuthenticated={handleAuthenticated}
-            // Only meaningful once a custom server has been saved — going back
+            // Only meaningful once a custom server has been saved, going back
             // to the picker when you're already on the built-in server just
             // shows you the same choice again.
             onBack={readSavedServer() ? () => { clearConnected(); setServerChosen(false); } : undefined}

@@ -1,5 +1,5 @@
 // Real media pipeline: upload → probe → transcode to the locked spec →
-// thumbnail → AI scan → serve. This is roadmap item 3 — until now every pulse
+// thumbnail → AI scan → serve. This is roadmap item 3, until now every pulse
 // was a CSS gradient placeholder; there was no actual video or image anywhere.
 //
 // Design:
@@ -7,7 +7,7 @@
 //    (`keyPath`). Keys are generated here, never supplied by the client, and
 //    match a strict pattern, so the path-traversal problem simply cannot
 //    occur. Swapping in S3/R2 later means reimplementing this one module
-//    (put/get/delete/stat by key) — nothing else in the server treats media
+//    (put/get/delete/stat by key), nothing else in the server treats media
 //    as files.
 //  - ffmpeg/ffprobe do the real work. ffprobe is the single source of truth
 //    for "is this a video" (no hand-rolled magic-byte sniffing) and for the
@@ -52,7 +52,7 @@ const DURATION_TOLERANCE_S = 0.25
 
 // Normalise anything to a 9:16 720x1280 frame. `force_original_aspect_ratio=
 // increase` scales so the frame fully covers the target, then crop takes the
-// centre — i.e. a landscape or square source gets centre-cropped to fill the
+// centre, i.e. a landscape or square source gets centre-cropped to fill the
 // vertical frame (the behavior every short-video app uses) rather than being
 // pillarboxed with black bars. Rotation metadata on phone footage is applied
 // by ffmpeg's autorotate before these filters run, so a "landscape" file
@@ -63,12 +63,12 @@ const NORMALIZE_FILTER =
 
 // Codec/output arguments shared by the upload transcoder and the seed's demo
 // clips, so both produce byte-for-byte compatible output.
-//  - `-profile:v high -level 4.0` — the locked profile decision.
-//  - `-pix_fmt yuv420p` — the compatibility baseline every browser/device
+//  - `-profile:v high -level 4.0`, the locked profile decision.
+//  - `-pix_fmt yuv420p`, the compatibility baseline every browser/device
 //    decodes; without it High-profile output can be 4:2:2 and refuse to play.
-//  - `+faststart` — moves the moov atom to the front so playback/seek starts
+//  - `+faststart`, moves the moov atom to the front so playback/seek starts
 //    without downloading the whole file.
-//  - `-map_metadata -1` — strip source GPS/device metadata (privacy: uploaded
+//  - `-map_metadata -1`, strip source GPS/device metadata (privacy: uploaded
 //    phone video otherwise carries location tags).
 const ENCODE_ARGS = [
   "-c:v", "libx264", "-profile:v", "high", "-level", "4.0",
@@ -83,8 +83,8 @@ const THUMB_FILTER = "scale=w=360:h=640:force_original_aspect_ratio=increase,cro
 // Editor effects (lenses / speed / flip / trim)
 //
 // The client sends only ids and numbers; the ffmpeg chains live here. That
-// matters for safety — a request can never inject an arbitrary filter string
-// into the pipeline — and it means the "looks" are defined once server-side,
+// matters for safety, a request can never inject an arbitrary filter string
+// into the pipeline, and it means the "looks" are defined once server-side,
 // with a CSS twin in the client (LENSES in src/GlintPrototype.jsx) built from
 // the same primitives so the live preview genuinely predicts the baked result.
 //
@@ -199,6 +199,7 @@ const AUDIO_DIR = path.join(MEDIA_DIR, "audio")
 const STAMP_DIR = path.join(MEDIA_DIR, "stamps")
 const COVER_DIR = path.join(MEDIA_DIR, "covers")
 const PHOTO_DIR = path.join(MEDIA_DIR, "photos")
+const POSTER_DIR = path.join(MEDIA_DIR, "posters")
 const FILE_DIR = path.join(MEDIA_DIR, "files")
 export const TMP_DIR = path.join(MEDIA_DIR, "tmp")
 
@@ -208,17 +209,18 @@ export const TMP_DIR = path.join(MEDIA_DIR, "tmp")
 // was allowed. Override with GLINT_MAX_UPLOAD_MB.
 export const MAX_UPLOAD_BYTES = Number(process.env.GLINT_MAX_UPLOAD_MB ?? 500) * 1024 * 1024
 
-// Keys are one of exactly three shapes: a video, a thumbnail, or a banner image
-// — each a 32-hex-char id. Because the pattern allows no "/" beyond the
-// namespace and no "..", a validated key can never escape MEDIA_DIR.
-export const MEDIA_KEY_PATTERN = /^(videos\/[a-f0-9]{32}\.mp4|thumbs\/[a-f0-9]{32}\.jpg|photos\/[a-f0-9]{32}\.jpg|banners\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|avatars\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|clips\/[a-f0-9]{32}\.(mp4|webm)|overlays\/[a-f0-9]{32}\.png|audio\/[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|webm)|stamps\/[a-f0-9]{32}\.png|covers\/[a-f0-9]{32}\.png|files\/[a-f0-9]{32}\.[A-Za-z0-9]{1,10})$/
+// Keys are one of a fixed set of shapes, each ending in a 32-hex-char id.
+// Because the pattern allows no "/" beyond the namespace and no "..", a
+// validated key can never escape MEDIA_DIR.
+export const MEDIA_KEY_PATTERN = /^(videos\/[a-f0-9]{32}\.mp4|thumbs\/[a-f0-9]{32}\.jpg|photos\/[a-f0-9]{32}\.jpg|banners\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|avatars\/[a-f0-9]{32}\.(gif|png|jpg|jpeg|webp)|clips\/[a-f0-9]{32}\.(mp4|webm)|overlays\/[a-f0-9]{32}\.png|audio\/[a-f0-9]{32}\.(mp3|wav|m4a|aac|ogg|webm)|stamps\/[a-f0-9]{32}\.png|covers\/[a-f0-9]{32}\.png|posters\/[a-f0-9]{32}\.jpg|files\/[a-f0-9]{32}\.[A-Za-z0-9]{1,10})$/
 
-// Banner images (profile header) — GIF/JPEG/PNG/WebP, kept modestly sized.
+// Banner images (profile header). GIF/JPEG/PNG/WebP, kept modestly sized.
 export const MAX_BANNER_BYTES = 8 * 1024 * 1024
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 // Photo posts: each image is re-encoded server-side, so uploads can be large
 // phone photos while the stored file stays bounded (1440px longest edge, JPEG).
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
+export const MAX_POSTER_BYTES = 15 * 1024 * 1024
 export const MAX_PHOTOS_PER_POST = 10
 const IMAGE_EXT_BY_MIME: Record<string, string> = {
   "image/gif": "gif",
@@ -242,7 +244,7 @@ export function existsKey(key: unknown): boolean {
 }
 
 export function ensureMediaDirs(): void {
-  for (const dir of [MEDIA_DIR, VIDEO_DIR, THUMB_DIR, PHOTO_DIR, BANNER_DIR, AVATAR_DIR, CLIPS_DIR, OVERLAY_DIR, AUDIO_DIR, STAMP_DIR, COVER_DIR, FILE_DIR, TMP_DIR]) {
+  for (const dir of [MEDIA_DIR, VIDEO_DIR, THUMB_DIR, PHOTO_DIR, POSTER_DIR, BANNER_DIR, AVATAR_DIR, CLIPS_DIR, OVERLAY_DIR, AUDIO_DIR, STAMP_DIR, COVER_DIR, FILE_DIR, TMP_DIR]) {
     fs.mkdirSync(dir, { recursive: true })
   }
 }
@@ -272,7 +274,7 @@ export function bannerExtForMime(mime: string): string | null {
 export function avatarExtForMime(mime: string): string | null {
   return IMAGE_EXT_BY_MIME[mime.toLowerCase()] ?? null
 }
-// Photo posts: stills only. GIF is excluded on purpose — the pipeline stores a
+// Photo posts: stills only. GIF is excluded on purpose, the pipeline stores a
 // single JPEG, so accepting an animation would silently flatten it.
 const PHOTO_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/jpg"])
 export function photoMimeAccepted(mime: string): boolean {
@@ -348,7 +350,7 @@ export function saveAvatar(buffer: Buffer, ext: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Errors — carry an HTTP status so routes can pass them straight through.
+// Errors, carry an HTTP status so routes can pass them straight through.
 // ---------------------------------------------------------------------------
 
 export class MediaError extends Error {
@@ -375,8 +377,8 @@ function rotationOf(stream: any): number {
   return ((Math.round(raw) % 360) + 360) % 360
 }
 
-// Streamed/recorded clips — notably anything the in-app camera produces via
-// MediaRecorder — are written as a "live" WebM with no Duration element in the
+// Streamed/recorded clips, notably anything the in-app camera produces via
+// MediaRecorder, are written as a "live" WebM with no Duration element in the
 // container, so `format.duration` comes back N/A even though the file is
 // perfectly valid. Measure it instead by scanning the video stream's packets:
 // the last presentation timestamp plus one frame interval is the length,
@@ -423,14 +425,14 @@ export async function probe(file: string): Promise<Probe> {
     )
     stdout = result.stdout
   } catch {
-    throw new MediaError("that file couldn't be read as a video — try an MP4 or MOV")
+    throw new MediaError("that file couldn't be read as a video, try an MP4 or MOV")
   }
 
   let data: any
   try {
     data = JSON.parse(stdout)
   } catch {
-    throw new MediaError("that file couldn't be read as a video — try an MP4 or MOV")
+    throw new MediaError("that file couldn't be read as a video, try an MP4 or MOV")
   }
 
   const stream = (data.streams ?? []).find((s: any) => s.codec_type === "video")
@@ -458,7 +460,7 @@ export async function probe(file: string): Promise<Probe> {
 // effects in the same pass so nothing ever needs a second encode.
 //
 // `-ss`/`-t` sit BEFORE `-i` so they bound how much of the source is READ (the
-// trim window) — not the output length, which differs once a speed change is in
+// trim window), not the output length, which differs once a speed change is in
 // play. Video goes through one chain: normalise → flip → lens → setpts. Audio
 // is only retimed when an audio stream actually exists, because `-af` on a
 // missing stream is a hard ffmpeg error rather than a no-op.
@@ -487,12 +489,12 @@ export async function transcodeToSpec(
   try {
     await run("ffmpeg", args, { maxBuffer: 20 * 1024 * 1024, timeout: 300_000 })
   } catch {
-    throw new MediaError("couldn't process that video — try a different file")
+    throw new MediaError("couldn't process that video, try a different file")
   }
 }
 
 // ---------------------------------------------------------------------------
-// Multi-clip stitching — IG/TikTok-style projects. The client records separate
+// Multi-clip stitching. IG/TikTok-style projects. The client records separate
 // segments, then sends a deck of edits: each entry points at a raw clip with an
 // in/out window and its own speed. We build one ffmpeg filter graph that trims,
 // retimes, grades and concatenates every entry into a single spec-compliant
@@ -639,10 +641,10 @@ export async function stitchClips(edits: ClipEdit[], dest: string, overlays: Ove
     : audioTracks
 
   if (outputSeconds > SPEC.maxDurationSeconds + DURATION_TOLERANCE_S) {
-    throw new MediaError(`that project is ${outputSeconds.toFixed(1)}s — Sprkl accepts up to ${SPEC.maxDurationSeconds}s`, 413)
+    throw new MediaError(`that project is ${outputSeconds.toFixed(1)}s. Sprkl accepts up to ${SPEC.maxDurationSeconds}s`, 413)
   }
   if (outputSeconds < SPEC.minDurationSeconds) {
-    throw new MediaError(`that project is only ${outputSeconds.toFixed(1)}s — Sprkl needs at least ${SPEC.minDurationSeconds}s (like TikTok/Instagram). Record another clip or extend the trim.`)
+    throw new MediaError(`that project is only ${outputSeconds.toFixed(1)}s. Sprkl needs at least ${SPEC.minDurationSeconds}s (like TikTok/Instagram). Record another clip or extend the trim.`)
   }
 
   const infos = await Promise.all(edits.map((e) => probe(keyPath(e.key))))
@@ -755,7 +757,7 @@ export async function stitchClips(edits: ClipEdit[], dest: string, overlays: Ove
     await run("ffmpeg", args, { maxBuffer: 30 * 1024 * 1024, timeout: 600_000 })
   } catch (err: any) {
     console.error("[stitch] ffmpeg failed:", err?.stderr?.slice?.(-2000) ?? err)
-    throw new MediaError("couldn't stitch those clips together — try shorter segments")
+    throw new MediaError("couldn't stitch those clips together, try shorter segments")
   }
   return outputSeconds
 }
@@ -909,7 +911,7 @@ export async function scanVideo(videoPath: string): Promise<AiScanResult | null>
       await cleanupFrames(frames)
     }
   } catch {
-    // Scanning failed (e.g., ffmpeg not available) — don't block the upload.
+    // Scanning failed (e.g., ffmpeg not available), don't block the upload.
     return null
   }
 }
@@ -937,7 +939,7 @@ export type ProcessedMedia = {
   aspectRatio: string
   sourceWidth: number
   sourceHeight: number
-  // AI scan result — present when scanning runs (always after transcode).
+  // AI scan result, present when scanning runs (always after transcode).
   // null = scanner unavailable/skipped; { flagged, categories, maxScore } when run.
   aiScan?: {
     flagged: boolean
@@ -956,8 +958,8 @@ export async function processUpload(
 ): Promise<ProcessedMedia> {
   const info = await probe(tmpFile)
 
-  // The length cap applies to what actually gets posted — the trimmed window,
-  // sped up or slowed down — not to the raw source. So trimming a long source
+  // The length cap applies to what actually gets posted, the trimmed window,
+  // sped up or slowed down, not to the raw source. So trimming a long source
   // down is legitimate; posting one un-trimmed still isn't.
   const start = effects.start ?? 0
   if (start >= info.duration) {
@@ -968,13 +970,13 @@ export async function processUpload(
   const outputSeconds = windowSeconds / effects.speed
 
   if (outputSeconds < SPEC.minDurationSeconds) {
-    throw new MediaError(`that clip is only ${outputSeconds.toFixed(1)}s — Sprkl needs at least ${SPEC.minDurationSeconds}s`)
+    throw new MediaError(`that clip is only ${outputSeconds.toFixed(1)}s. Sprkl needs at least ${SPEC.minDurationSeconds}s`)
   }
   if (outputSeconds > SPEC.maxDurationSeconds + DURATION_TOLERANCE_S) {
     throw new MediaError(
       effects.speed === 1
-        ? `that clip is ${outputSeconds.toFixed(1)}s — Glint accepts up to ${SPEC.maxDurationSeconds}s`
-        : `at ${effects.speed}x that clip comes out ${outputSeconds.toFixed(1)}s — Glint accepts up to ${SPEC.maxDurationSeconds}s`,
+        ? `that clip is ${outputSeconds.toFixed(1)}s. Glint accepts up to ${SPEC.maxDurationSeconds}s`
+        : `at ${effects.speed}x that clip comes out ${outputSeconds.toFixed(1)}s. Glint accepts up to ${SPEC.maxDurationSeconds}s`,
       413
     )
   }
@@ -1017,13 +1019,13 @@ export async function processUpload(
 }
 
 // ---------------------------------------------------------------------------
-// Photo posts — the stills pipeline.
+// Photo posts, the stills pipeline.
 //
-// Phone photos are routinely 4–12MB / 4000px wide, which is wasted bytes in a
+// Phone photos are routinely 4 to 12MB / 4000px wide, which is wasted bytes in a
 // 411px-wide feed and would make a 10-photo carousel enormous. Each upload is
 // re-encoded once to a 1440px-longest-edge JPEG (EXIF/GPS stripped, like video)
 // plus a 9:16 thumbnail for grids, profiles and notifications. No client-supplied
-// key ever reaches the filesystem — the id is generated here.
+// key ever reaches the filesystem, the id is generated here.
 // ---------------------------------------------------------------------------
 
 export type ProcessedPhoto = {
@@ -1051,7 +1053,7 @@ async function readImageSize(file: string): Promise<{ width: number; height: num
   } catch {
     // fall through to the MediaError below
   }
-  throw new MediaError("that file isn't a photo we can read — try a JPEG, PNG or WebP")
+  throw new MediaError("that file isn't a photo we can read, try a JPEG, PNG or WebP")
 }
 
 // Keep RAW/HEIC confusion out of the error path: ffmpeg may decode some of
@@ -1073,7 +1075,7 @@ export async function processPhoto(tmpFile: string): Promise<ProcessedPhoto> {
         "-frames:v", "1",
         "-vf", `scale=w='min(${PHOTO_MAX_EDGE},iw)':h='min(${PHOTO_MAX_EDGE},ih)':force_original_aspect_ratio=decrease`,
         "-q:v", "3",
-        // Strip EXIF/GPS — a photo taken on a phone otherwise leaks where it
+        // Strip EXIF/GPS, a photo taken on a phone otherwise leaks where it
         // was taken the moment it's posted.
         "-map_metadata", "-1",
         photoPath,
@@ -1099,7 +1101,38 @@ export async function processPhoto(tmpFile: string): Promise<ProcessedPhoto> {
     await fsp.rm(photoPath, { force: true }).catch(() => {})
     await fsp.rm(thumbPath, { force: true }).catch(() => {})
     if (err instanceof MediaError) throw err
-    throw new MediaError("that file isn't a photo we can read — try a JPEG, PNG or WebP")
+    throw new MediaError("that file isn't a photo we can read, try a JPEG, PNG or WebP")
+  }
+}
+
+/**
+ * Event posters are 4:5 so they read like a flyer on a phone and still fit a
+ * list thumbnail. The image is cover-cropped and re-encoded, and metadata is
+ * stripped just like photo posts.
+ */
+export async function processPoster(tmpFile: string): Promise<{ posterKey: string; width: number; height: number }> {
+  ensureMediaDirs()
+  const id = newId()
+  const posterKey = `posters/${id}.jpg`
+  const posterPath = keyPath(posterKey)
+  try {
+    await run(
+      "ffmpeg",
+      [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-i", tmpFile,
+        "-frames:v", "1",
+        "-vf", "scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350",
+        "-q:v", "3",
+        "-map_metadata", "-1",
+        posterPath,
+      ],
+      { maxBuffer: 20 * 1024 * 1024, timeout: 120_000 }
+    )
+    return { posterKey, width: 1080, height: 1350 }
+  } catch {
+    await fsp.rm(posterPath, { force: true }).catch(() => {})
+    throw new MediaError("that file isn't a poster we can read, try a JPEG, PNG or WebP")
   }
 }
 
@@ -1118,7 +1151,7 @@ export async function ffmpegAvailable(): Promise<boolean> {
 }
 
 // Generate a brand-colored moving gradient clip straight from lavfi and encode
-// it to the same spec real uploads use — so seeded demo content is a genuine,
+// it to the same spec real uploads use, so seeded demo content is a genuine,
 // playable 720x1280/9:16 H.264 High video, not a placeholder. Used only by the
 // seed, which falls back to placeholder keys when ffmpeg isn't installed.
 export async function generateDemoClip(

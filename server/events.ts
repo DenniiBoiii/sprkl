@@ -2,6 +2,7 @@ import { Request, Response } from "express"
 import { PrismaClient, EventStatus, EventVisibility, EventKind, Topic, NotificationType } from "@prisma/client"
 import { makeAuthMiddleware } from "./auth"
 import { sendToUser } from "./dm"
+import { existsKey } from "./media"
 
 const prisma = new PrismaClient()
 
@@ -104,6 +105,7 @@ function eventShape(event: any, viewerId?: string, attendeeStatus?: string) {
     capacity: event.capacity,
     topics: event.topics,
     kind: event.kind,
+    posterKey: event.posterKey,
     organizationName: event.organizationName,
     contactEmail: event.contactEmail,
     visibility: event.visibility,
@@ -168,7 +170,7 @@ async function canViewEvent(event: any, viewerId?: string): Promise<boolean> {
     return !!follow
   }
   if (event.visibility === EventVisibility.PRIVATE) {
-    // Private events are invite-only via share link — for now, only creator sees them
+    // Private events are invite-only via share link, for now, only creator sees them
     // Could add an EventInvite model later for true private events
     return event.creatorId === viewerId
   }
@@ -177,12 +179,15 @@ async function canViewEvent(event: any, viewerId?: string): Promise<boolean> {
 
 // Register event routes
 export function registerEventRoutes(app: any) {
-  // POST /events — create a new event
+  // POST /events, create a new event
   app.post("/events", requireAuth, async (req: Request, res: Response) => {
     const errors = validateEventInput(req.body)
     if (errors.length > 0) return res.status(400).json({ errors })
 
-    const { title, description, venueName, address, latitude, longitude, onlineLink, startsAt, endsAt, capacity, topics, visibility, kind } = req.body
+    const { title, description, venueName, address, latitude, longitude, onlineLink, startsAt, endsAt, capacity, topics, visibility, kind, posterKey } = req.body
+    if (posterKey !== undefined && posterKey !== null && (!existsKey(posterKey) || !String(posterKey).startsWith("posters/"))) {
+      return res.status(400).json({ error: "that poster wasn't uploaded to this server" })
+    }
 
     const event = await prisma.event.create({
       data: {
@@ -199,6 +204,7 @@ export function registerEventRoutes(app: any) {
         capacity: capacity ?? null,
         topics: topics ?? [],
         kind: kind ?? EventKind.CASUAL,
+        posterKey: posterKey ?? null,
         ...organizerFields(kind ?? EventKind.CASUAL, req.body),
         visibility: visibility ?? EventVisibility.PUBLIC,
         status: EventStatus.PUBLISHED,
@@ -217,7 +223,7 @@ export function registerEventRoutes(app: any) {
     res.status(201).json(eventShape(event, req.user!.id, "GOING"))
   })
 
-  // GET /events — discover events (with filters)
+  // GET /events, discover events (with filters)
   app.get("/events", optionalAuth, async (req: Request, res: Response) => {
     const viewerId = req.user?.id
     const { status, visibility, kind, topic, nearLat, nearLng, radiusKm, from, to, limit = "20", cursor } = req.query
@@ -309,7 +315,7 @@ export function registerEventRoutes(app: any) {
     res.json({ events: visibleEvents, nextCursor })
   })
 
-  // GET /events/:id — get single event
+  // GET /events/:id, get single event
   app.get("/events/:id", optionalAuth, async (req: Request, res: Response) => {
     const viewerId = req.user?.id
     const event = await prisma.event.findUnique({
@@ -329,7 +335,7 @@ export function registerEventRoutes(app: any) {
     res.json(eventShape(event, viewerId, event.attendees[0]?.status))
   })
 
-  // PATCH /events/:id — update event (creator only)
+  // PATCH /events/:id, update event (creator only)
   app.patch("/events/:id", requireAuth, async (req: Request, res: Response) => {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } })
     if (!event) return res.status(404).json({ error: "event not found" })
@@ -338,7 +344,10 @@ export function registerEventRoutes(app: any) {
     const errors = validateEventInput(req.body)
     if (errors.length > 0) return res.status(400).json({ errors })
 
-    const { title, description, venueName, address, latitude, longitude, onlineLink, startsAt, endsAt, capacity, topics, visibility, status, kind } = req.body
+    const { title, description, venueName, address, latitude, longitude, onlineLink, startsAt, endsAt, capacity, topics, visibility, status, kind, posterKey } = req.body
+    if (posterKey !== undefined && posterKey !== null && (!existsKey(posterKey) || !String(posterKey).startsWith("posters/"))) {
+      return res.status(400).json({ error: "that poster wasn't uploaded to this server" })
+    }
 
     const updated = await prisma.event.update({
       where: { id: event.id },
@@ -354,6 +363,7 @@ export function registerEventRoutes(app: any) {
         endsAt: endsAt ? new Date(endsAt) : null,
         capacity: capacity ?? null,
         topics: topics ?? undefined,
+        ...(posterKey !== undefined ? { posterKey } : {}),
         // Organizer fields only change when the kind is sent, so a plain edit
         // to a business event doesn't wipe its organizer.
         ...(kind !== undefined ? { kind, ...organizerFields(kind, req.body) } : {}),
@@ -370,7 +380,7 @@ export function registerEventRoutes(app: any) {
     res.json(eventShape(updated, req.user!.id, updated.attendees[0]?.status))
   })
 
-  // DELETE /events/:id — delete/cancel event (creator only)
+  // DELETE /events/:id, delete/cancel event (creator only)
   app.delete("/events/:id", requireAuth, async (req: Request, res: Response) => {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } })
     if (!event) return res.status(404).json({ error: "event not found" })
@@ -403,7 +413,7 @@ export function registerEventRoutes(app: any) {
     res.json({ cancelled: true })
   })
 
-  // POST /events/:id/rsvp — RSVP to an event
+  // POST /events/:id/rsvp. RSVP to an event
   app.post("/events/:id/rsvp", requireAuth, async (req: Request, res: Response) => {
     const { status: rsvpStatus } = req.body
     if (!["GOING", "INTERESTED", "DECLINED"].includes(rsvpStatus)) {
@@ -438,7 +448,7 @@ export function registerEventRoutes(app: any) {
     res.json({ rsvp: attendee.status })
   })
 
-  // DELETE /events/:id/rsvp — cancel RSVP
+  // DELETE /events/:id/rsvp, cancel RSVP
   app.delete("/events/:id/rsvp", requireAuth, async (req: Request, res: Response) => {
     const event = await prisma.event.findUnique({ where: { id: req.params.id } })
     if (!event) return res.status(404).json({ error: "event not found" })
@@ -452,7 +462,7 @@ export function registerEventRoutes(app: any) {
     res.json({ rsvp: null })
   })
 
-  // GET /events/:id/attendees — list attendees (creator or public events)
+  // GET /events/:id/attendees, list attendees (creator or public events)
   app.get("/events/:id/attendees", optionalAuth, async (req: Request, res: Response) => {
     const viewerId = req.user?.id
     const event = await prisma.event.findUnique({ where: { id: req.params.id } })
@@ -471,7 +481,7 @@ export function registerEventRoutes(app: any) {
     res.json(attendees.map((a) => ({ ...a.user, status: a.status })))
   })
 
-  // GET /me/events — my events (created + attending)
+  // GET /me/events, my events (created + attending)
   app.get("/me/events", requireAuth, async (req: Request, res: Response) => {
     const userId = req.user!.id
     const { tab = "created" } = req.query // "created" | "attending"

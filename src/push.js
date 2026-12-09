@@ -1,6 +1,6 @@
 // Native push registration for the Capacitor shell (Android FCM / iOS APNs).
 //
-// Web builds don't register here — the browser Notification API is a separate
+// Web builds don't register here, the browser Notification API is a separate
 // product surface. On native, this runs once per launch because device tokens
 // rotate; the server upserts by token.
 import { Capacitor } from "@capacitor/core";
@@ -36,7 +36,7 @@ export async function initPush({ onNotification, onAction } = {}) {
         try {
           localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: value, platform }));
         } catch {
-          // Private mode / storage pressure — the push still works this session.
+          // Private mode / storage pressure, the push still works this session.
         }
         api.registerPushToken({ token: value, platform }).catch((err) => {
           console.warn("push token registration failed", err?.message ?? err);
@@ -65,7 +65,7 @@ export async function initPush({ onNotification, onAction } = {}) {
     await PushNotifications.register();
   } catch (err) {
     // Missing google-services.json (Android) or APNs entitlement (iOS) ends up
-    // here — log and keep the app fully usable, just without remote push.
+    // here, log and keep the app fully usable, just without remote push.
     console.warn("push unavailable", err?.message ?? err);
     for (const listener of listeners) {
       listener.remove?.().catch?.(() => {});

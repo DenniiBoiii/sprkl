@@ -981,6 +981,9 @@ model Event {
   kind             EventKind       @default(CASUAL)
   organizationName String?
   contactEmail     String?
+  // Optional 4:5 poster uploaded by the creator. Shown on the event card and
+  // opened full-screen when tapped.
+  posterKey        String?
   // Visibility and status
   visibility  EventVisibility @default(PUBLIC)
   status      EventStatus     @default(DRAFT)

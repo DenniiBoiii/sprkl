@@ -2,7 +2,7 @@
 //
 // The deployment is a single API container (deploy/docker-compose.yml), so a
 // process-local sliding window is enough. If we ever run more than one API
-// replica this becomes a Postgres or Redis counter — the call sites do not
+// replica this becomes a Postgres or Redis counter, the call sites do not
 // change.
 //
 // The rules here follow the failures of older networks rather than copying
@@ -149,7 +149,7 @@ export function normalizeWebsite(input: unknown): WebsiteResult {
     return { error: "local addresses can’t be used as a profile link" };
   }
   if (isShortener(host)) {
-    return { error: "use the full link instead of a shortener — shorteners hide where the link goes" };
+    return { error: "use the full link instead of a shortener, shorteners hide where the link goes" };
   }
   // Strip fragments: they only ever point at a section of a page and are a
   // common way to smuggle extra characters past a visual check.

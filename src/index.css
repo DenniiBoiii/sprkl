@@ -1,4 +1,4 @@
-/* Fonts are loaded on demand by ensureFontPair() — only the pair the user
+/* Fonts are loaded on demand by ensureFontPair(), only the pair the user
    actually selected. These metric-matched fallback faces hold the same line box
    as the two default webfonts, so the swap doesn't shift layout (CLS). */
 @font-face {
@@ -23,7 +23,7 @@
 @tailwind utilities;
 
 :root {
-  /* Graphite-green canvas — cinematic rather than flat black. */
+  /* Graphite-green canvas, cinematic rather than flat black. */
   --void: #080B0A;
   --surface: #111714;
   --text-primary: #F5F7F4;
@@ -36,7 +36,7 @@
   --font-display: 'Space Grotesk', 'Space Grotesk Fallback', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
 
-  /* Semantic type scale — size, line-height and weight are one decision.
+  /* Semantic type scale, size, line-height and weight are one decision.
      Unitless leading scales with the size; em tracking scales with the face. */
   --text-caption: 0.8125rem;  /* 13px */
   --text-body: 1rem;          /* 16px */
@@ -58,7 +58,7 @@
   --glass-strong: rgba(13, 20, 16, 0.86);
   --nav-bg: linear-gradient(180deg, rgba(10, 15, 12, 0.72), rgba(10, 15, 12, 0.94));
 
-  /* Liquid-glass material accents — deepika-builds/liquid-glass recipe:
+  /* Liquid-glass material accents, deepika-builds/liquid-glass recipe:
      specular top highlight, 1px inset glass border, bottom inner glow, and a
      soft drop shadow. */
   --glass-highlight: rgba(255, 255, 255, 0.45);
@@ -215,7 +215,7 @@ video { display: block; }
 .glint-range:focus-visible { outline: 2px solid var(--glint-1); outline-offset: 4px; }
 
 /* --------------------------------------------------------------------------
-   Component system — reusable surface, control and layout classes. Kept as
+   Component system, reusable surface, control and layout classes. Kept as
    plain CSS on top of Tailwind so the visual language stays in one file and
    JSX can stay behaviour-first.
    -------------------------------------------------------------------------- */
@@ -261,7 +261,7 @@ video { display: block; }
   .media-control:hover { background: rgba(8, 11, 10, 0.72); }
 }
 
-/* Brand mark — the real Glint logo (transparent PNG), scaled to fit. */
+/* Brand mark, the real Glint logo (transparent PNG), scaled to fit. */
 .glint-mark {
   width: 30px;
   height: 30px;
@@ -272,7 +272,7 @@ video { display: block; }
   -webkit-user-drag: none;
 }
 
-/* App top bar — contextual brand header over the current screen. */
+/* App top bar, contextual brand header over the current screen. */
 .app-header {
   position: absolute;
   top: 0;
@@ -417,7 +417,7 @@ video { display: block; }
   overflow: hidden;
 }
 
-/* Sound orbit — concentric light-trail rings that slowly spin. */
+/* Sound orbit, concentric light-trail rings that slowly spin. */
 .sound-orbit {
   width: 46px;
   height: 46px;
@@ -469,7 +469,7 @@ video { display: block; }
   text-overflow: ellipsis;
 }
 
-/* Bottom app dock — same glass treatment as the top bar, floated over the
+/* Bottom app dock, same glass treatment as the top bar, floated over the
    content so video scrolls beneath it and the blur is actually visible. */
 .app-nav {
   position: absolute;
@@ -611,7 +611,7 @@ video { display: block; }
   .nav-item__label { transition: none; }
 }
 
-/* The raised Create control — a flat, fully-opaque, button-like action. */
+/* The raised Create control, a flat, fully-opaque, button-like action. */
 .create-control {
   width: 58px;
   height: 58px;
@@ -647,7 +647,7 @@ video { display: block; }
 .create-split__btn:active { background: rgba(8, 17, 12, 0.14); }
 .create-split__divider { width: 1px; height: 26px; background: rgba(8, 17, 12, 0.28); }
 
-/* Story ring — a partially open light-trail instead of a closed circle. */
+/* Story ring, a partially open light-trail instead of a closed circle. */
 .story-ring {
   width: 70px;
   height: 70px;
@@ -801,7 +801,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
    1px border, which drew a hard seam around the pill. */
 /* Progressive enhancement: trim the leading a font reserves above caps and
    below the baseline, so text in chips/badges sits optically centred. Browsers
-   without text-box (including Firefox today) keep the default leading — no
+   without text-box (including Firefox today) keep the default leading, no
    layout shift, no fallback needed. */
 .chip, .anthem-label, .pulse-action__count, .nav-item__label, .stat__value {
   text-box: trim-both cap alphabetic;
@@ -937,7 +937,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 .cam-action:not(:disabled):active { transform: scale(0.94); }
 
 /* --------------------------------------------------------------------------
-   Profile customisation — avatar frames and animated banners
+   Profile customisation, avatar frames and animated banners
    -------------------------------------------------------------------------- */
 
 .avatar-frame { position: relative; display: inline-block; }
@@ -990,8 +990,8 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 }
 
 /* Banners. Gradient presets; the animated ones loop. A bottom glass pane
-   dissolves the artwork into the canvas — the same masked-glass treatment the
-   floating header uses at the top, mirrored — so there's no hard line where
+   dissolves the artwork into the canvas, the same masked-glass treatment the
+   floating header uses at the top, mirrored, so there's no hard line where
    the banner ends and no flat dark band before the profile content. */
 /* Tall enough to read behind the floating glass header (which overlays the
    top of the screen on profiles) and to give uploaded art room to breathe. */
@@ -1020,7 +1020,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
   right: 0;
   bottom: 0;
   /* Same gentle treatment as the header's glass: short, weak blur, fading in
-     late — a whisper over the controls' zone that hands off to clear art. */
+     late, a whisper over the controls' zone that hands off to clear art. */
   height: 104px;
   background: linear-gradient(180deg, rgba(8, 11, 10, 0), rgba(8, 11, 10, 0.4) 55%, var(--void) 100%);
   -webkit-backdrop-filter: blur(8px) saturate(1.25);
@@ -1131,7 +1131,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 }
 
 /* --------------------------------------------------------------------------
-   App shell — framed phone mock on desktop, full-bleed on real devices
+   App shell, framed phone mock on desktop, full-bleed on real devices
    -------------------------------------------------------------------------- */
 
 .glint-frame {
@@ -1143,7 +1143,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 
 @media (max-width: 520px), (display-mode: standalone) {
   .glint-shell { padding: 0 !important; }
-  /* A real device already draws its own status bar — hide our mock one and
+  /* A real device already draws its own status bar, hide our mock one and
      inset the app for the notch instead. */
   .glint-statusbar { display: none !important; }
   .glint-frame {
@@ -1159,7 +1159,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 
 /* Profile anthem (MySpace-style profile song, played via Spotify's embed).
    Shape roles: the card is a rounded rect, the play control a circle, the
-   artwork a sound disc with the single orbit ring — spinning while audio
+   artwork a sound disc with the single orbit ring, spinning while audio
    actually plays (playback_update drives the class). */
 .anthem-card {
   border-radius: 20px;
@@ -1193,7 +1193,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
   text-transform: uppercase;
   color: var(--text-muted);
 }
-/* The anthem's progress rail (a styled range input) — accentColor carries the
+/* The anthem's progress rail (a styled range input), accentColor carries the
    lime, but the track/thumb deserve a glass look so the bar reads as part of
    the card instead of a browser default. */
 .anthem-card input[type="range"] { accent-color: var(--glint-1); }
@@ -1201,7 +1201,7 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 /* Floating glass header variant (profile screens): the header hovers over the
    banner instead of sitting above it in flow, so the artwork isn't cut off by
    a solid bar. The glass lives on a ::before pane that extends past the
-   controls and is masked to nothing — backdrop-filter can't be faded on the
+   controls and is masked to nothing, backdrop-filter can't be faded on the
    element itself, so this is how the blur genuinely dissolves instead of
    ending in a hard line (the feed's header has the same soft edge). Controls
    stay crisp and clickable; taps pass through to the banner behind. */
@@ -1881,3 +1881,46 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
   flex: none;
 }
 .spin { animation: spin 900ms linear infinite; }
+
+/* Event poster thumbnail in the list. */
+.event-poster-thumb {
+  position: relative;
+  width: 64px;
+  height: 80px;
+  flex: none;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--hairline-strong);
+  background: var(--void);
+}
+.event-poster-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.event-poster-thumb__badge {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--void);
+  border: 2px solid var(--surface);
+}
+
+/* Messages: the section switch lives in the header row, so the title row and
+   the filter row below it are not two extra bands of chrome. */
+.feed-switch--header {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.feed-switch--header::-webkit-scrollbar { display: none; }
+.feed-switch--header .feed-switch__option {
+  height: 34px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}

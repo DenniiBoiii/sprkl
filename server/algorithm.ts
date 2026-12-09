@@ -6,7 +6,7 @@ const prisma = new PrismaClient()
 export const SCORE_CONFIG = {
   // Starting score for new users
   INITIAL_SCORE: 500,
-  // Purgatory threshold — below this, content is shadowbanned from algorithmic feeds
+  // Purgatory threshold, below this, content is shadowbanned from algorithmic feeds
   PURGATORY_THRESHOLD: 100,
   // Hard floor
   MIN_SCORE: 0,

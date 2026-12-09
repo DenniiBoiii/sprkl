@@ -182,7 +182,7 @@ const INSIDE_TABS = [
     points: [
       "Templates, looks, colour adjustments, and text layers",
       "Split, ripple delete, duplicate, and trim on a timeline",
-      "Real audio waveforms and a 60–200 BPM beat grid",
+      "Real audio waveforms and a 60 to 200 BPM beat grid",
       "Dissolve transitions, baked server-side with ffmpeg",
       "10-second live clips and replay posts from the recap",
     ],

@@ -1,4 +1,4 @@
-// Where the API lives — resolved once at startup by src/servers.js (connect
+// Where the API lives, resolved once at startup by src/servers.js (connect
 // screen choice → VITE_API_BASE → this machine's dev server).
 import { activeServer } from "./servers";
 
@@ -222,7 +222,7 @@ export function updateMe(partial) {
 
 // Profile anthem: set from a pasted Spotify track link (the server snapshots
 // title/artist/artwork from Spotify's public oEmbed), or clear. Resolves to
-// { anthem } — null when cleared.
+// { anthem }, null when cleared.
 export function setAnthem(url) {
   return request("/me/anthem", {
     method: "PATCH",
@@ -275,7 +275,7 @@ export function uploadClip(file, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
       else reject(new Error(body.error || "Couldn’t upload that clip"));
     };
-    xhr.onerror = () => reject(new Error("Upload failed — check your connection"));
+    xhr.onerror = () => reject(new Error("Upload failed, check your connection"));
     xhr.send(file);
   });
 }
@@ -323,7 +323,7 @@ export function uploadAudio(file) {
 //
 // `effects` are the composer's editor choices (lens/speed/flip/trim window).
 // They ride along as query params and get baked into the file during the same
-// transcode, so what plays back is a plain video — no playback special-casing.
+// transcode, so what plays back is a plain video, no playback special-casing.
 // Only non-default values are sent, which keeps the URL (and the server's
 // parsing) trivially readable in the network log.
 export function uploadVideo(file, { onProgress, effects } = {}) {
@@ -356,14 +356,14 @@ export function uploadVideo(file, { onProgress, effects } = {}) {
       try {
         body = JSON.parse(xhr.responseText);
       } catch {
-        // non-JSON error body — fall through to the generic message below
+        // non-JSON error body, fall through to the generic message below
       }
       if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
       const err = new Error(body.error || `Upload failed (${xhr.status})`);
       err.status = xhr.status;
       reject(err);
     };
-    xhr.onerror = () => reject(new Error("Upload failed — is the server running?"));
+    xhr.onerror = () => reject(new Error("Upload failed, is the server running?"));
     xhr.onabort = () => reject(new Error("Upload cancelled"));
 
     xhr.send(file);
@@ -413,7 +413,33 @@ export function uploadPhoto(file, onProgress) {
       err.status = xhr.status;
       reject(err);
     };
-    xhr.onerror = () => reject(new Error("Upload failed — check your connection"));
+    xhr.onerror = () => reject(new Error("Upload failed, check your connection"));
+    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    xhr.send(file);
+  });
+}
+
+// Upload an event poster. The server crops it to 4:5 (1080×1350) and strips
+// location metadata, so the client only has to send the image.
+export function uploadPoster(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/media/poster`);
+    xhr.setRequestHeader("Content-Type", file.type || "image/jpeg");
+    const token = getToken();
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let body = {};
+      try { body = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
+      const err = new Error(body.error || `Upload failed (${xhr.status})`);
+      err.status = xhr.status;
+      reject(err);
+    };
+    xhr.onerror = () => reject(new Error("Upload failed, check your connection"));
     xhr.onabort = () => reject(new Error("Upload cancelled"));
     xhr.send(file);
   });
@@ -927,7 +953,7 @@ export function uploadFile(file, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
       reject(new Error(body.error || `Upload failed (${xhr.status})`));
     };
-    xhr.onerror = () => reject(new Error("Upload failed — check your connection"));
+    xhr.onerror = () => reject(new Error("Upload failed, check your connection"));
     xhr.onabort = () => reject(new Error("Upload cancelled"));
     xhr.send(file);
   });

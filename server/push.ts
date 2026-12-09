@@ -63,7 +63,7 @@ async function fcmAccessToken(): Promise<string | null> {
   const sa = readServiceAccount()
   if (!sa) {
     if (!warnedFcm) {
-      console.warn("[push] FCM_SERVICE_ACCOUNT not set — Android pushes are disabled")
+      console.warn("[push] FCM_SERVICE_ACCOUNT not set. Android pushes are disabled")
       warnedFcm = true
     }
     return null
@@ -141,7 +141,7 @@ function apnsJwt(): string | null {
   const privateKey = process.env.APNS_PRIVATE_KEY?.replace(/\\n/g, "\n")
   if (!keyId || !teamId || !privateKey) {
     if (!warnedApns) {
-      console.warn("[push] APNS_KEY_ID/APNS_TEAM_ID/APNS_PRIVATE_KEY not set — iOS pushes are disabled")
+      console.warn("[push] APNS_KEY_ID/APNS_TEAM_ID/APNS_PRIVATE_KEY not set, iOS pushes are disabled")
       warnedApns = true
     }
     return null

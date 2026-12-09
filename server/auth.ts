@@ -173,7 +173,7 @@ export function makeAuthMiddleware(
     }
 
     // Best-effort "last seen" tracking for the Active Sessions screen. Not
-    // awaited into the response path — a failed update must never break auth.
+    // awaited into the response path, a failed update must never break auth.
     prisma.session
       .update({ where: { id: session.id }, data: { lastUsedAt: new Date() } })
       .catch(() => {})
@@ -186,8 +186,7 @@ export function makeAuthMiddleware(
 }
 
 /**
- * Chain after makeAuthMiddleware(prisma) (not the optional variant) —
- * rejects with 403 if the authenticated user isn't MODERATOR or ADMIN.
+ * Chain after makeAuthMiddleware(prisma) (not the optional variant), * rejects with 403 if the authenticated user isn't MODERATOR or ADMIN.
  */
 export function requireModerator(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return res.status(401).json({ error: "Not authenticated" })
@@ -198,7 +197,7 @@ export function requireModerator(req: Request, res: Response, next: NextFunction
 }
 
 /**
- * Chain after makeAuthMiddleware(prisma) — ADMIN only (the owner console:
+ * Chain after makeAuthMiddleware(prisma). ADMIN only (the owner console:
  * verification, role management). Deliberately stricter than requireModerator:
  * verifying accounts and changing roles are owner decisions.
  */

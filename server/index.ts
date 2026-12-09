@@ -33,8 +33,10 @@ import {
   avatarExtForMime,
   MAX_AVATAR_BYTES,
   processPhoto,
+  processPoster,
   photoMimeAccepted,
   MAX_PHOTO_BYTES,
+  MAX_POSTER_BYTES,
   MAX_PHOTOS_PER_POST,
   scanPhoto,
   clipExtForMime,
@@ -98,7 +100,7 @@ const requireAuthAllowPending = makeAuthMiddleware(prisma, { allowPending: true 
 
 // Once a pulse accumulates this many unresolved reports, it stops being
 // suggested to new people (excluded from GET /pulses for everyone except
-// its own author) pending human review — the throttle-not-punishment half
+// its own author) pending human review, the throttle-not-punishment half
 // of the hybrid moderation model. Tunable; not a hardcoded product decision.
 const REPORT_SUPPRESSION_THRESHOLD = 3
 
@@ -133,7 +135,7 @@ function requireNotSuspended(req: Request, res: Response, next: () => void) {
 }
 
 // ---------------------------------------------------------------------------
-// Visibility helpers (Block & Mute, private accounts) — shared by the feed,
+// Visibility helpers (Block & Mute, private accounts), shared by the feed,
 // circles, search, and profile endpoints so the rules live in exactly one
 // place.
 // ---------------------------------------------------------------------------
@@ -159,11 +161,11 @@ async function viewerHiddenAuthorIds(viewerId?: string): Promise<string[]> {
 // Create (or re-light) one activity notification. Callers fire this after
 // the action that caused it. Rules:
 //   - never notify yourself,
-//   - never notify across a block (either direction — including for the
+//   - never notify across a block (either direction, including for the
 //     person who created the block: they don't want pings about someone they
 //     blocked any more than the blocked person wants to hear from them),
 //   - dedupe via the composite key so a row is refreshed rather than
-//     duplicated (like/unlike/relike, unfollow/refollow …) — comments carry
+//     duplicated (like/unlike/relike, unfollow/refollow …), comments carry
 //     their own commentId so every comment stays its own row.
 // The row is then pushed live over the same WebSocket the DMs use, so the
 // bell lights up without a poll.
@@ -260,7 +262,7 @@ function privateVisibilityClause(viewerId: string | undefined, followingIds: str
 // ---------------------------------------------------------------------------
 
 // Usernames: lowercase letters, numbers, underscore, period, 3-20 chars.
-// No "@" — the UI adds that prefix itself for display, so allowing it in
+// No "@", the UI adds that prefix itself for display, so allowing it in
 // the stored value produces a doubled "@@handle".
 const USERNAME_PATTERN = /^[a-z0-9_.]{3,20}$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -336,7 +338,7 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
   res.status(201).json({ user, token: session.token })
 })
 
-// POST /auth/login — password step. If the account has 2FA enabled, this
+// POST /auth/login, password step. If the account has 2FA enabled, this
 // returns a short-lived pending session (twoFactorRequired: true) rather than
 // a usable one; the client must then call /auth/2fa/verify.
 app.post("/auth/login", async (req: Request, res: Response) => {
@@ -365,7 +367,7 @@ app.post("/auth/login", async (req: Request, res: Response) => {
   res.json({ user: publicUser, token: session.token })
 })
 
-// POST /auth/2fa/verify — second login step. Accepts the pending session's
+// POST /auth/2fa/verify, second login step. Accepts the pending session's
 // token plus either a live TOTP code or a one-time recovery code. On success
 // the same session becomes a full 30-day session.
 app.post("/auth/2fa/verify", requireAuthAllowPending, async (req: Request, res: Response) => {
@@ -846,7 +848,7 @@ app.post("/auth/reset-password", async (req: Request, res: Response) => {
   res.json({ ok: true })
 })
 
-// GET /users — doubles as the People-search endpoint. ?q= filters by
+// GET /users, doubles as the People-search endpoint. ?q= filters by
 // username/displayName (case-insensitive substring). When authenticated,
 // excludes the requester and includes isFollowingByMe so the client can
 // render Follow/Following state without a second round trip.
@@ -898,7 +900,7 @@ app.get("/users", optionalAuth, async (req: Request, res: Response) => {
 })
 
 // ---------------------------------------------------------------------------
-// Feedprints — shareable snapshots of how a feed is tuned.
+// Feedprints, shareable snapshots of how a feed is tuned.
 // ---------------------------------------------------------------------------
 
 const FEEDPRINT_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -922,7 +924,7 @@ export type FeedprintSnapshot = {
 
 // What actually shapes this person's feed: what they engage with (likes and
 // bookmarks), who they follow, and what they mute. Deliberately not their
-// views — a scroll-past is not an interest statement, and exposing it would
+// views, a scroll-past is not an interest statement, and exposing it would
 // make the print feel like surveillance rather than a shared lens.
 async function buildFeedprintSnapshot(userId: string): Promise<FeedprintSnapshot> {
   const [user, likes, bookmarks, follows] = await Promise.all([
@@ -1005,7 +1007,7 @@ const pulseFeedShape = (p: any, userId?: string) => ({
   repostedByMe: userId ? p.reposts.length > 0 : undefined,
 })
 
-// GET /users/:id — full profile: real follower/following/upload counts plus
+// GET /users/:id, full profile: real follower/following/upload counts plus
 // the person's persistent uploads in feed shape. Works for any user
 // (including your own, for rendering the profile screen uniformly).
 app.get("/users/:id", optionalAuth, async (req: Request, res: Response) => {
@@ -1016,7 +1018,7 @@ app.get("/users/:id", optionalAuth, async (req: Request, res: Response) => {
   const user = await prisma.user.findUnique({
     where: { id },
     // Theme/style fields are included so a visiting user sees the owner's
-    // "vibe" — their colours, fonts, frame and banner render for everyone.
+    // "vibe", their colours, fonts, frame and banner render for everyone.
     select: {
       id: true, username: true, displayName: true, bio: true, website: true, avatarUrl: true, createdAt: true, isPrivate: true,
       themeGlint1: true, themeGlint2: true, fontDisplay: true, fontBody: true,
@@ -1129,7 +1131,7 @@ async function followListUsers(ids: string[], viewerId?: string) {
   return listUsers.map((u) => ({ ...u, isFollowingByMe: followedSet.has(u.id) }))
 }
 
-// GET /users/:id/followers — who follows this person
+// GET /users/:id/followers, who follows this person
 app.get("/users/:id/followers", optionalAuth, async (req: Request, res: Response) => {
   const { id } = req.params
   const exists = await prisma.user.findUnique({ where: { id }, select: { id: true } })
@@ -1139,7 +1141,7 @@ app.get("/users/:id/followers", optionalAuth, async (req: Request, res: Response
   res.json(await followListUsers(rows.map((r) => r.followerId), req.user?.id))
 })
 
-// GET /users/:id/following — who this person follows
+// GET /users/:id/following, who this person follows
 app.get("/users/:id/following", optionalAuth, async (req: Request, res: Response) => {
   const { id } = req.params
   const exists = await prisma.user.findUnique({ where: { id }, select: { id: true } })
@@ -1149,12 +1151,12 @@ app.get("/users/:id/following", optionalAuth, async (req: Request, res: Response
   res.json(await followListUsers(rows.map((r) => r.followedId), req.user?.id))
 })
 
-// POST /follows — follow a user, or request to follow when their account is
+// POST /follows, follow a user, or request to follow when their account is
 // private. Idempotent: re-following / re-requesting no-ops.
 app.post("/follows", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const followLimit = take(`follow:${req.user!.id}`, 60, WINDOWS.HOUR)
   if (!followLimit.ok) {
-    return res.status(429).json({ error: `that’s a lot of follows at once — try again in ${Math.ceil(followLimit.retryAfter / 60)} minutes` })
+    return res.status(429).json({ error: `that’s a lot of follows at once, try again in ${Math.ceil(followLimit.retryAfter / 60)} minutes` })
   }
   const { followedId } = req.body ?? {}
   if (!followedId) return res.status(400).json({ error: "followedId is required" })
@@ -1197,7 +1199,7 @@ app.post("/follows", requireAuth, requireNotSuspended, async (req: Request, res:
   res.status(201).json({ following: true, requested: false })
 })
 
-// DELETE /follows/:followedId — unfollow, or withdraw a pending follow
+// DELETE /follows/:followedId, unfollow, or withdraw a pending follow
 // request. Also idempotent.
 app.delete("/follows/:followedId", requireAuth, async (req: Request, res: Response) => {
   const { followedId } = req.params
@@ -1212,7 +1214,7 @@ app.delete("/follows/:followedId", requireAuth, async (req: Request, res: Respon
 // Follow requests (private accounts) + Block & Mute management
 // ---------------------------------------------------------------------------
 
-// GET /me/follow-requests — pending requests for MY account, newest first.
+// GET /me/follow-requests, pending requests for MY account, newest first.
 app.get("/me/follow-requests", requireAuth, async (req: Request, res: Response) => {
   const requests = await prisma.followRequest.findMany({
     where: { targetId: req.user!.id },
@@ -1226,7 +1228,7 @@ app.get("/me/follow-requests", requireAuth, async (req: Request, res: Response) 
   res.json(requests.map((r) => ({ id: r.id, createdAt: r.createdAt, user: r.requester })))
 })
 
-// POST /me/follow-requests/:id/accept — approve a request: creates the
+// POST /me/follow-requests/:id/accept, approve a request: creates the
 // follow and removes the request. Re-checks blocking in case the person was
 // blocked since they asked.
 app.post("/me/follow-requests/:id/accept", requireAuth, async (req: Request, res: Response) => {
@@ -1259,7 +1261,7 @@ app.post("/me/follow-requests/:id/accept", requireAuth, async (req: Request, res
   res.json({ accepted: true, requesterId })
 })
 
-// POST /me/follow-requests/:id/reject — decline a request.
+// POST /me/follow-requests/:id/reject, decline a request.
 app.post("/me/follow-requests/:id/reject", requireAuth, async (req: Request, res: Response) => {
   const { id } = req.params
   const request = await prisma.followRequest.findUnique({ where: { id } })
@@ -1270,7 +1272,7 @@ app.post("/me/follow-requests/:id/reject", requireAuth, async (req: Request, res
   res.json({ rejected: true })
 })
 
-// GET /me/blocks — users I've blocked, for the settings list.
+// GET /me/blocks, users I've blocked, for the settings list.
 app.get("/me/blocks", requireAuth, async (req: Request, res: Response) => {
   const rows = await prisma.block.findMany({
     where: { blockerId: req.user!.id },
@@ -1280,7 +1282,7 @@ app.get("/me/blocks", requireAuth, async (req: Request, res: Response) => {
   res.json(rows.map((r) => r.blocked))
 })
 
-// POST /me/blocks — block someone. Symmetric in effect: tears down follows
+// POST /me/blocks, block someone. Symmetric in effect: tears down follows
 // and pending follow requests in BOTH directions, and also removes any mute
 // (blocking already covers "I never want to see them").
 app.post("/me/blocks", requireAuth, async (req: Request, res: Response) => {
@@ -1309,14 +1311,14 @@ app.post("/me/blocks", requireAuth, async (req: Request, res: Response) => {
   res.status(201).json({ blocking: true })
 })
 
-// DELETE /me/blocks/:userId — unblock.
+// DELETE /me/blocks/:userId, unblock.
 app.delete("/me/blocks/:userId", requireAuth, async (req: Request, res: Response) => {
   const { userId } = req.params
   await prisma.block.deleteMany({ where: { blockerId: req.user!.id, blockedId: userId } })
   res.json({ blocking: false })
 })
 
-// GET /me/mutes — users I've muted, for the settings list.
+// GET /me/mutes, users I've muted, for the settings list.
 app.get("/me/mutes", requireAuth, async (req: Request, res: Response) => {
   const rows = await prisma.mute.findMany({
     where: { muterId: req.user!.id },
@@ -1326,7 +1328,7 @@ app.get("/me/mutes", requireAuth, async (req: Request, res: Response) => {
   res.json(rows.map((r) => r.muted))
 })
 
-// POST /me/mutes — mute someone (hides their content from you; they don't
+// POST /me/mutes, mute someone (hides their content from you; they don't
 // know). Doesn't touch the follow graph.
 app.post("/me/mutes", requireAuth, async (req: Request, res: Response) => {
   const { mutedId } = req.body ?? {}
@@ -1352,7 +1354,7 @@ app.post("/me/mutes", requireAuth, async (req: Request, res: Response) => {
   res.status(201).json({ muting: true })
 })
 
-// DELETE /me/mutes/:userId — unmute.
+// DELETE /me/mutes/:userId, unmute.
 app.delete("/me/mutes/:userId", requireAuth, async (req: Request, res: Response) => {
   const { userId } = req.params
   await prisma.mute.deleteMany({ where: { muterId: req.user!.id, mutedId: userId } })
@@ -1363,9 +1365,9 @@ app.delete("/me/mutes/:userId", requireAuth, async (req: Request, res: Response)
 // Data export & account deletion
 // ---------------------------------------------------------------------------
 
-// GET /me/export — the full personal-data bundle, as JSON. Deliberately
+// GET /me/export, the full personal-data bundle, as JSON. Deliberately
 // includes everything Glint stores about this person except the password hash
-// and the live TOTP secret (totpEnabled is included, the secret is not — it's
+// and the live TOTP secret (totpEnabled is included, the secret is not, it's
 // derived to one-time recovery value, not personal data).
 app.get("/me/export", requireAuth, async (req: Request, res: Response) => {
   const userId = req.user!.id
@@ -1418,7 +1420,7 @@ app.get("/me/export", requireAuth, async (req: Request, res: Response) => {
   })
 })
 
-// POST /me/export/media — mint a short-lived, single-use token for a ZIP of
+// POST /me/export/media, mint a short-lived, single-use token for a ZIP of
 // the user's videos and photos. The token keeps the 30-day session out of a
 // download URL while still letting the browser stream a large archive.
 const mediaExportTokens = new Map<string, { userId: string; expiresAt: number }>()
@@ -1526,7 +1528,7 @@ app.get("/me/export/media", async (req: Request, res: Response) => {
   void archive.finalize()
 })
 
-// DELETE /me — permanent account deletion. Requires the account password so a
+// DELETE /me, permanent account deletion. Requires the account password so a
 // stolen session alone can't destroy someone's account. Counters on pulses the
 // user interacted with are recomputed from the join tables *before* the user
 // row goes away (the relations cascade on delete), so the feed never shows
@@ -1563,7 +1565,7 @@ app.delete("/me", requireAuth, async (req: Request, res: Response) => {
   await prisma.$transaction([
     // Subtract this user's contribution from the stored counter, floored at 0,
     // matching how every other code path maintains these denormalized columns
-    // (increments/decrements — never a wholesale recompute, which would clobber
+    // (increments/decrements, never a wholesale recompute, which would clobber
     // the seed's intentionally-large engagement numbers).
     ...affectedPulses.map((p) =>
       prisma.pulse.update({
@@ -1580,14 +1582,14 @@ app.delete("/me", requireAuth, async (req: Request, res: Response) => {
   res.json({ deleted: true })
 })
 
-// GET /me/score — the authenticated user's algorithm reputation score breakdown
+// GET /me/score, the authenticated user's algorithm reputation score breakdown
 app.get("/me/score", requireAuth, async (req: Request, res: Response) => {
   const breakdown = await getScoreBreakdown(req.user!.id)
   const recentEvents = await getRecentScoreEvents(req.user!.id, 20)
   res.json({ ...breakdown, recentEvents })
 })
 
-// GET /me/score/events — paginated score event history
+// GET /me/score/events, paginated score event history
 app.get("/me/score/events", requireAuth, async (req: Request, res: Response) => {
   const cursor = typeof req.query.cursor === "string" ? req.query.cursor : undefined
   const limit = Math.min(Number(req.query.limit) || 50, 100)
@@ -1606,13 +1608,13 @@ app.get("/me/score/events", requireAuth, async (req: Request, res: Response) => 
   res.json({ events, nextCursor })
 })
 
-// POST /me/score/recalculate — admin/self-service full recalculation (rate-limited in practice)
+// POST /me/score/recalculate, admin/self-service full recalculation (rate-limited in practice)
 app.post("/me/score/recalculate", requireAuth, async (req: Request, res: Response) => {
   const breakdown = await recalculateUserScore(req.user!.id)
   res.json(breakdown)
 })
 
-// GET /sounds/pulses?audio=... — every public pulse that uses one exact sound
+// GET /sounds/pulses?audio=..., every public pulse that uses one exact sound
 // label. Backs the sound page: tap the audio on a video and see the rest of the
 // posts built on it. Circles are included (ACTIVE or EXPIRED) because their
 // sound was genuinely published, even though the post itself may no longer be
@@ -1667,7 +1669,7 @@ app.get("/sounds/pulses", optionalAuth, async (req: Request, res: Response) => {
   })
 })
 
-// GET /sounds — Glint's sound library. There is no licensed catalogue: the
+// GET /sounds. Glint's sound library. There is no licensed catalogue: the
 // "music library" is genuinely every distinct sound people have already posted
 // with, most-used first, so the create editor's music search is backed by real
 // platform content rather than invented track names. `?q=` is a
@@ -1697,18 +1699,17 @@ app.get("/sounds", optionalAuth, async (req: Request, res: Response) => {
   }
 })
 
-// GET /pulses — list evergreen Pulse-feed content (expiresAt: null)
+// GET /pulses, list evergreen Pulse-feed content (expiresAt: null)
 // Works for anonymous visitors; personalizes likedByMe/bookmarkedByMe when
 // a valid session is present.
 app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
   const userId = req.user?.id
-  // Sentinel that can never match a real uuid — keeps the include shape constant
+  // Sentinel that can never match a real uuid, keeps the include shape constant
   // (always an object, never a ternary true/false) which is friendlier to
   // Prisma's generated types than a conditionally-typed include.
   const likeFilter = userId ?? "__no_user__"
   // A feedprint lens (see GET /feedprints/:code) re-ranks discovery the way the
-  // shared feed is tuned. It never widens what the viewer is allowed to see —
-  // every existing visibility/mute/block rule still applies — it only changes
+  // shared feed is tuned. It never widens what the viewer is allowed to see, // every existing visibility/mute/block rule still applies, it only changes
   // the order within that pool, plus the owner's muted topics are hidden too.
   let lens: FeedprintSnapshot | null = null
   const lensCode = typeof req.query.feedprint === "string" ? req.query.feedprint.trim().toUpperCase() : null
@@ -1723,7 +1724,7 @@ app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
   const isModerator = req.user?.role === "MODERATOR" || req.user?.role === "ADMIN"
 
   // Flag has no real relation to Pulse (resource/resourceId is generic, so
-  // it can also point at a Comment) — compute suppression via a grouped
+  // it can also point at a Comment), compute suppression via a grouped
   // count instead of trying to express it as a single Prisma where clause.
   let suppressedIds: string[] = []
   if (!isModerator) {
@@ -1736,7 +1737,7 @@ app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
   }
 
   // FOLLOWING_ONLY: there is no ranking algorithm in Glint to actually
-  // disable (see PROGRESS.md) — this is the honest, real equivalent of
+  // disable (see PROGRESS.md), this is the honest, real equivalent of
   // that request: strictly chronological content from people you follow,
   // no wider discovery mixed in.
   let followingOnlyIds: string[] | null = null
@@ -1782,7 +1783,7 @@ app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
             OR: [
               { user: { userScore: { score: { gte: SCORE_CONFIG.PURGATORY_THRESHOLD } } } },
               // No UserScore row yet => neutral, NOT purgatory. This matches
-              // isUserInPurgatory() (which falls back to INITIAL_SCORE) — without
+              // isUserInPurgatory() (which falls back to INITIAL_SCORE), without
               // this branch, anyone who has never had a score row created is
               // wrongly excluded from discovery (e.g. every seeded creator).
               { user: { userScore: { is: null } } },
@@ -1800,7 +1801,7 @@ app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
         baseWhere,
         mutedTopics.length > 0 ? { NOT: { topics: { hasSome: mutedTopics } } } : {},
         // Suppressed pulses stay visible to their own author (so it never
-        // just silently vanishes on them) and to moderators — everyone
+        // just silently vanishes on them) and to moderators, everyone
         // else just doesn't see it while it's pending review.
         suppressedIds.length > 0
           ? { OR: [{ userId: userId ?? "__no_user__" }, { NOT: { id: { in: suppressedIds } } }] }
@@ -1870,7 +1871,7 @@ app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
   )
 })
 
-// GET /me/feedprint/preview — the card the owner sees before sharing. Built
+// GET /me/feedprint/preview, the card the owner sees before sharing. Built
 // live so it reflects their current habits; nothing is stored until they
 // explicitly create a link.
 app.get("/me/feedprint/preview", requireAuth, async (req: Request, res: Response) => {
@@ -1878,7 +1879,7 @@ app.get("/me/feedprint/preview", requireAuth, async (req: Request, res: Response
   res.json({ snapshot })
 })
 
-// GET /me/feedprints — links this person has shared (active ones only; revoked
+// GET /me/feedprints, links this person has shared (active ones only; revoked
 // codes stay reserved in the table so they can never be reassigned).
 app.get("/me/feedprints", requireAuth, async (req: Request, res: Response) => {
   const rows = await prisma.feedprint.findMany({
@@ -1889,7 +1890,7 @@ app.get("/me/feedprints", requireAuth, async (req: Request, res: Response) => {
   res.json({ feedprints: rows })
 })
 
-// POST /me/feedprints — freeze the current snapshot under a short code.
+// POST /me/feedprints, freeze the current snapshot under a short code.
 app.post("/me/feedprints", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const snapshot = await buildFeedprintSnapshot(req.user!.id)
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -1901,14 +1902,14 @@ app.post("/me/feedprints", requireAuth, requireNotSuspended, async (req: Request
       })
       return res.status(201).json({ ...created, snapshot })
     } catch (err) {
-      // Unique collision — vanishingly unlikely, but retrying is trivial.
+      // Unique collision, vanishingly unlikely, but retrying is trivial.
       if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") throw err
     }
   }
-  return res.status(503).json({ error: "couldn't allocate a feedprint code — try again" })
+  return res.status(503).json({ error: "couldn't allocate a feedprint code, try again" })
 })
 
-// GET /feedprints/:code — open someone's shared feedprint.
+// GET /feedprints/:code, open someone's shared feedprint.
 app.get("/feedprints/:code", optionalAuth, async (req: Request, res: Response) => {
   const code = String(req.params.code ?? "").trim().toUpperCase()
   if (!/^[A-Z0-9]{4,12}$/.test(code)) return res.status(404).json({ error: "feedprint not found" })
@@ -1931,7 +1932,7 @@ app.get("/feedprints/:code", optionalAuth, async (req: Request, res: Response) =
   })
 })
 
-// POST /feedprints/:code/apply — "browse their feed". Counts the use; the
+// POST /feedprints/:code/apply. "browse their feed". Counts the use; the
 // actual lens is a query param on GET /pulses, so leaving the feed restores
 // your own mix with no server state to clean up.
 app.post("/feedprints/:code/apply", requireAuth, async (req: Request, res: Response) => {
@@ -1950,7 +1951,7 @@ app.post("/feedprints/:code/apply", requireAuth, async (req: Request, res: Respo
   res.json({ code: row.code, owner: row.owner, snapshot: row.snapshot, applies: updated.applies })
 })
 
-// DELETE /me/feedprints/:code — revoke a link. Existing opens start 404ing.
+// DELETE /me/feedprints/:code, revoke a link. Existing opens start 404ing.
 app.delete("/me/feedprints/:code", requireAuth, async (req: Request, res: Response) => {
   const code = String(req.params.code ?? "").trim().toUpperCase()
   const row = await prisma.feedprint.findUnique({ where: { code }, select: { id: true, ownerId: true } })
@@ -1959,7 +1960,7 @@ app.delete("/me/feedprints/:code", requireAuth, async (req: Request, res: Respon
   res.status(204).end()
 })
 
-// GET /me/settings — the authenticated user's content preferences
+// GET /me/settings, the authenticated user's content preferences
 app.get("/me/settings", requireAuth, async (req: Request, res: Response) => {
   res.json({
     mutedTopics: req.user!.mutedTopics,
@@ -1981,7 +1982,7 @@ app.get("/me/settings", requireAuth, async (req: Request, res: Response) => {
 
 const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/
 
-// PATCH /me/settings — partial update across every personal-control
+// PATCH /me/settings, partial update across every personal-control
 // field. Each field is optional and only validated/applied if present, so
 // the topic-mute Save button and the instant-apply theme picker can both
 // call this without stomping on fields the other one owns.
@@ -2138,7 +2139,7 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
     data.pollIntervalSeconds = pollIntervalSeconds
   }
 
-  // Font pair fields — stored as CSS font-family strings
+  // Font pair fields, stored as CSS font-family strings
   if (fontDisplay !== undefined) {
     if (fontDisplay !== null && typeof fontDisplay !== "string") {
       return res.status(400).json({ error: "fontDisplay must be a string or null" })
@@ -2152,7 +2153,7 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
     data.fontBody = fontBody
   }
 
-  // Profile customisation — frame is a client-known preset id (cat/dog ears
+  // Profile customisation, frame is a client-known preset id (cat/dog ears
   // were retired); banner is a preset id or null to clear. Rejecting unknown
   // frames here stops old/removed ids from being written back to the profile.
   const FRAME_IDS = ["circle", "rounded", "heart", "star", "diamond"]
@@ -2174,9 +2175,9 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
     }
     data.bannerUrl = bannerUrl
   }
-  // Where the uploaded banner's crop sits (0–100 integers). Exactly one axis
-  // has crop room under "cover" — wide art crops left–right, tall art crops
-  // top–bottom — and the client's slider controls whichever has room.
+  // Where the uploaded banner's crop sits (0 to 100 integers). Exactly one axis
+  // has crop room under "cover", wide art crops left to right, tall art crops
+  // top to bottom, and the client's slider controls whichever has room.
   if (bannerFocus !== undefined) {
     if (typeof bannerFocus !== "number" || !Number.isInteger(bannerFocus) || bannerFocus < 0 || bannerFocus > 100) {
       return res.status(400).json({ error: "bannerFocus must be an integer between 0 and 100" })
@@ -2206,9 +2207,9 @@ app.patch("/me/settings", requireAuth, async (req: Request, res: Response) => {
   res.json(updated)
 })
 
-// PATCH /me — edit own profile basics. Returned in the same shape as the
+// PATCH /me, edit own profile basics. Returned in the same shape as the
 // auth user object so the client can replace its current user wholesale.
-// Push tokens — one row per device. The client re-registers on every launch
+// Push tokens, one row per device. The client re-registers on every launch
 // (tokens rotate); upserting by the unique token keeps the table clean.
 app.post("/me/push-token", requireAuth, async (req: Request, res: Response) => {
   const { token, platform } = req.body ?? {}
@@ -2319,7 +2320,7 @@ app.patch("/me", requireAuth, async (req: Request, res: Response) => {
     if ("error" in normalized) return res.status(400).json({ error: normalized.error })
     const limit = take(`website:${req.user!.id}`, 5, WINDOWS.DAY)
     if (!limit.ok) {
-      return res.status(429).json({ error: `that link changed too often — try again in ${Math.ceil(limit.retryAfter / 60)} minutes` })
+      return res.status(429).json({ error: `that link changed too often, try again in ${Math.ceil(limit.retryAfter / 60)} minutes` })
     }
     data.website = normalized.url
     data.websiteUpdatedAt = new Date()
@@ -2335,7 +2336,7 @@ app.patch("/me", requireAuth, async (req: Request, res: Response) => {
 })
 
 // ---------------------------------------------------------------------------
-// Profile anthem — a MySpace-style profile song with a 2026 spine. The track
+// Profile anthem, a MySpace-style profile song with a 2026 spine. The track
 // comes from a pasted Spotify link; metadata is snapshotted once (below) from
 // Spotify's public oEmbed endpoint + embed page, both keyless and unaffected
 // by the 2026-02 Web API restrictions. Playback happens in Spotify's embed
@@ -2358,7 +2359,7 @@ function parseSpotifyTrackId(input: string): string | null {
 
 // Spotify's oEmbed gives title + artwork but no artist; the artist lives in
 // the public embed page's data blob, so that is fetched once too and parsed
-// defensively — a missing artist never blocks saving the anthem.
+// defensively, a missing artist never blocks saving the anthem.
 async function fetchSpotifyTrackMeta(trackId: string): Promise<{ title: string | null; artist: string | null; artwork: string | null; preview: string | null }> {
   const oembed = await fetch(`https://open.spotify.com/oembed?url=https://open.spotify.com/track/${trackId}`)
   if (!oembed.ok) throw new Error(`spotify oembed ${oembed.status}`)
@@ -2389,8 +2390,7 @@ const ANTHEM_SELECT = {
   anthemTrackId: true, anthemTitle: true, anthemArtist: true, anthemArtwork: true, anthemPreview: true, anthemAddedAt: true,
 } as const
 
-// One-time (startup) backfill: anthems saved before anthemPreview existed —
-// or before Spotify published a preview for that track — get their MP3 URL
+// One-time (startup) backfill: anthems saved before anthemPreview existed, // or before Spotify published a preview for that track, get their MP3 URL
 // filled in here. View-time never hits Spotify; this runs once per stale row.
 async function backfillAnthemPreviews() {
   const stale = await prisma.user.findMany({
@@ -2417,7 +2417,7 @@ async function backfillAnthemPreviews() {
 }
 backfillAnthemPreviews().catch((err) => console.warn("[anthem] backfill failed:", err))
 
-// PATCH /me/anthem — set ({ url }) or clear ({ clear: true }) the caller's
+// PATCH /me/anthem, set ({ url }) or clear ({ clear: true }) the caller's
 // anthem. Setting requires a link Spotify recognises; the snapshot happens
 // here so profiles never hit Spotify at view time.
 app.patch("/me/anthem", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
@@ -2437,14 +2437,14 @@ app.patch("/me/anthem", requireAuth, requireNotSuspended, async (req: Request, r
   }
   const trackId = parseSpotifyTrackId(url)
   if (!trackId) {
-    return res.status(400).json({ error: "that doesn't look like a Spotify track link — paste an open.spotify.com/track/… link" })
+    return res.status(400).json({ error: "that doesn't look like a Spotify track link, paste an open.spotify.com/track/… link" })
   }
 
   let meta: { title: string | null; artist: string | null; artwork: string | null; preview: string | null }
   try {
     meta = await fetchSpotifyTrackMeta(trackId)
   } catch {
-    return res.status(502).json({ error: "Spotify didn't recognise that track — double-check the link and try again" })
+    return res.status(502).json({ error: "Spotify didn't recognise that track, double-check the link and try again" })
   }
   if (!meta.title) {
     return res.status(502).json({ error: "Spotify didn't return details for that track" })
@@ -2466,24 +2466,24 @@ app.patch("/me/anthem", requireAuth, requireNotSuspended, async (req: Request, r
 })
 
 // ---------------------------------------------------------------------------
-// Two-factor authentication (TOTP) — see server/totp.ts
+// Two-factor authentication (TOTP), see server/totp.ts
 // ---------------------------------------------------------------------------
 
-// GET /me/2fa — status for the Settings screen
+// GET /me/2fa, status for the Settings screen
 app.get("/me/2fa", requireAuth, async (req: Request, res: Response) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { totpEnabled: true } })
   const remaining = await prisma.recoveryCode.count({ where: { userId: req.user!.id, usedAt: null } })
   res.json({ enabled: !!user?.totpEnabled, recoveryCodesRemaining: remaining })
 })
 
-// POST /me/2fa/setup — generate a secret and return it + the otpauth URI.
+// POST /me/2fa/setup, generate a secret and return it + the otpauth URI.
 // Does NOT enable 2FA yet; /me/2fa/enable must confirm a real code first, so a
 // half-finished setup can never lock someone out of their account.
 app.post("/me/2fa/setup", requireAuth, async (req: Request, res: Response) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { totpEnabled: true, username: true } })
   if (!user) return res.status(404).json({ error: "user not found" })
   if (user.totpEnabled) {
-    return res.status(400).json({ error: "two-factor is already enabled — disable it first to set up again" })
+    return res.status(400).json({ error: "two-factor is already enabled, disable it first to set up again" })
   }
   const secret = generateTotpSecret()
   await prisma.user.update({ where: { id: req.user!.id }, data: { totpSecret: secret } })
@@ -2492,7 +2492,7 @@ app.post("/me/2fa/setup", requireAuth, async (req: Request, res: Response) => {
 
 const RECOVERY_CODE_COUNT = 8
 
-// POST /me/2fa/enable — confirm a TOTP code, turn 2FA on, and hand back
+// POST /me/2fa/enable, confirm a TOTP code, turn 2FA on, and hand back
 // one-time recovery codes (the only time they're ever returned in plaintext).
 app.post("/me/2fa/enable", requireAuth, async (req: Request, res: Response) => {
   const { code } = req.body ?? {}
@@ -2501,7 +2501,7 @@ app.post("/me/2fa/enable", requireAuth, async (req: Request, res: Response) => {
   const user = await prisma.user.findUnique({ where: { id: req.user!.id } })
   if (!user?.totpSecret) return res.status(400).json({ error: "start 2FA setup first" })
   if (!verifyTotp(user.totpSecret, code.trim())) {
-    return res.status(401).json({ error: "invalid code — check your authenticator app and try again" })
+    return res.status(401).json({ error: "invalid code, check your authenticator app and try again" })
   }
 
   const plaintextCodes = Array.from({ length: RECOVERY_CODE_COUNT }, () => generateRecoveryCode())
@@ -2516,7 +2516,7 @@ app.post("/me/2fa/enable", requireAuth, async (req: Request, res: Response) => {
   res.json({ enabled: true, recoveryCodes: plaintextCodes })
 })
 
-// POST /me/2fa/disable — requires the account password (a stolen logged-in
+// POST /me/2fa/disable, requires the account password (a stolen logged-in
 // session alone shouldn't be able to strip 2FA off).
 app.post("/me/2fa/disable", requireAuth, async (req: Request, res: Response) => {
   const { password } = req.body ?? {}
@@ -2540,7 +2540,7 @@ app.post("/me/2fa/disable", requireAuth, async (req: Request, res: Response) => 
 // Active Sessions Manager
 // ---------------------------------------------------------------------------
 
-// GET /me/sessions — every live session for this account, with the current
+// GET /me/sessions, every live session for this account, with the current
 // one flagged so the UI can label it and refuse to mistake it for a stranger.
 app.get("/me/sessions", requireAuth, async (req: Request, res: Response) => {
   const sessions = await prisma.session.findMany({
@@ -2561,7 +2561,7 @@ app.get("/me/sessions", requireAuth, async (req: Request, res: Response) => {
   )
 })
 
-// DELETE /me/sessions/:id — revoke one session (e.g. a device you don't
+// DELETE /me/sessions/:id, revoke one session (e.g. a device you don't
 // recognise). Revoking your own current session is allowed; the client then
 // drops to the login screen.
 app.delete("/me/sessions/:id", requireAuth, async (req: Request, res: Response) => {
@@ -2574,7 +2574,7 @@ app.delete("/me/sessions/:id", requireAuth, async (req: Request, res: Response) 
   res.json({ revoked: true, wasCurrent: session.token === req.sessionToken })
 })
 
-// DELETE /me/sessions — "log out everywhere else": revoke all other sessions,
+// DELETE /me/sessions. "log out everywhere else": revoke all other sessions,
 // keep the current one.
 app.delete("/me/sessions", requireAuth, async (req: Request, res: Response) => {
   const result = await prisma.session.deleteMany({
@@ -2586,7 +2586,7 @@ app.delete("/me/sessions", requireAuth, async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 // Media pipeline (roadmap item 3): upload → transcode to spec → serve.
 //
-// Upload is a RAW body stream, not multipart — no multipart dependency, and it
+// Upload is a RAW body stream, not multipart, no multipart dependency, and it
 // streams straight to a temp file instead of buffering a 200MB video in memory.
 // The client POSTs the file bytes with a `video/...` content type and an
 // `Authorization` header, gets back stored video/thumbnail keys plus the
@@ -2594,7 +2594,7 @@ app.delete("/me/sessions", requireAuth, async (req: Request, res: Response) => {
 //
 // Editor effects ride along as query params (?lens=vivid&speed=1.5&flip=1&
 // start=2.4&end=9.1) and are applied in the same ffmpeg pass that brings the
-// file to spec — baking them in means posted pulses are plain videos with no
+// file to spec, baking them in means posted pulses are plain videos with no
 // client-side re-encode and no playback special-casing.
 // See server/media.ts for the transcoding/storage internals.
 // ---------------------------------------------------------------------------
@@ -2675,7 +2675,7 @@ app.post("/media/upload", requireAuth, (req: Request, res: Response) => {
         res.status(err.status).json({ error: err.message })
       } else {
         console.error("media upload failed:", err)
-        res.status(500).json({ error: "couldn't process that video — try again" })
+        res.status(500).json({ error: "couldn't process that video, try again" })
       }
     } finally {
       discardTemp()
@@ -2685,7 +2685,7 @@ app.post("/media/upload", requireAuth, (req: Request, res: Response) => {
   req.pipe(out)
 })
 
-// POST /media/banner — upload a profile banner image (GIF/JPEG/PNG/WebP).
+// POST /media/banner, upload a profile banner image (GIF/JPEG/PNG/WebP).
 // Streams the raw bytes like /media/upload, but the only processing is a size +
 // mime check before writing into banners/. Returns the storage key so the
 // client can PATCH /me/settings { bannerUrl: key }.
@@ -2729,7 +2729,7 @@ app.post("/media/banner", requireAuth, (req: Request, res: Response) => {
   })
 })
 
-// POST /media/avatar — upload a profile photo (GIF/JPEG/PNG/WebP). Returns the
+// POST /media/avatar, upload a profile photo (GIF/JPEG/PNG/WebP). Returns the
 // storage key; the client stores it via PATCH /me { avatarUrl: key }.
 app.post("/media/avatar", requireAuth, (req: Request, res: Response) => {
   const contentType = String(req.headers["content-type"] ?? "")
@@ -2767,7 +2767,7 @@ app.post("/media/avatar", requireAuth, (req: Request, res: Response) => {
   })
 })
 
-// POST /media/photo — one still for a photo post. Raw image bytes in, stored
+// POST /media/photo, one still for a photo post. Raw image bytes in, stored
 // JPEG + 9:16 thumbnail out (see processPhoto). The client uploads each slide
 // individually so a 10-photo carousel shows real progress per image and a
 // failure can be retried without re-sending the rest.
@@ -2807,7 +2807,7 @@ app.post("/media/photo", requireAuth, (req: Request, res: Response) => {
       if (err instanceof MediaError) res.status(err.status).json({ error: err.message })
       else {
         console.error("photo upload failed:", err)
-        res.status(500).json({ error: "couldn't process that photo — try again" })
+        res.status(500).json({ error: "couldn't process that photo, try again" })
       }
     } finally {
       await fsp.rm(tmpFile, { force: true }).catch(() => {})
@@ -2819,7 +2819,56 @@ app.post("/media/photo", requireAuth, (req: Request, res: Response) => {
   })
 })
 
-// POST /media/file — a generic chat attachment. Raw bytes in, stored as-is
+// POST /media/poster, an event flyer. Cropped to 4:5 and re-encoded so the
+// stored file is predictable, with EXIF/GPS stripped like every other photo.
+app.post("/media/poster", requireAuth, (req: Request, res: Response) => {
+  const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim()
+  if (!photoMimeAccepted(contentType)) {
+    return res.status(415).json({ error: "send a JPEG, PNG, or WebP poster with its image/… content type" })
+  }
+  const declared = Number(req.headers["content-length"])
+  if (Number.isFinite(declared) && declared > MAX_POSTER_BYTES) {
+    return res.status(413).json({ error: "posters must be under 15MB" })
+  }
+  const chunks: Buffer[] = []
+  let size = 0
+  let aborted = false
+  req.on("data", (chunk: Buffer) => {
+    size += chunk.length
+    if (size > MAX_POSTER_BYTES) {
+      aborted = true
+      req.unpipe()
+      req.destroy()
+      if (!res.headersSent) res.status(413).json({ error: "posters must be under 15MB" })
+      return
+    }
+    chunks.push(chunk)
+  })
+  req.on("end", async () => {
+    if (aborted) return
+    if (size === 0) return res.status(400).json({ error: "the upload was empty" })
+    const tmpFile = newTempPath()
+    try {
+      await fsp.writeFile(tmpFile, Buffer.concat(chunks))
+      const processed = await processPoster(tmpFile)
+      res.status(201).json({ ...processed, sizeBytes: size })
+    } catch (err) {
+      if (err instanceof MediaError) res.status(err.status).json({ error: err.message })
+      else {
+        console.error("poster upload failed:", err)
+        res.status(500).json({ error: "couldn't process that poster, try again" })
+      }
+    } finally {
+      await fsp.rm(tmpFile, { force: true }).catch(() => {})
+    }
+  })
+  req.on("error", () => {
+    aborted = true
+    if (!res.headersSent) res.status(500).json({ error: "couldn't save the poster" })
+  })
+})
+
+// POST /media/file, a generic chat attachment. Raw bytes in, stored as-is
 // under files/ with the original name in the message row. No transcoding: a
 // PDF or ZIP should come back byte-for-byte.
 app.post("/media/file", requireAuth, (req: Request, res: Response) => {
@@ -2867,7 +2916,7 @@ app.post("/media/file", requireAuth, (req: Request, res: Response) => {
   })
 })
 
-// POST /media/clip — store one raw recorded segment for the multi-clip
+// POST /media/clip, store one raw recorded segment for the multi-clip
 // editor. No transcode here: the stitch step does one bake for the whole deck.
 app.post("/media/clip", requireAuth, (req: Request, res: Response) => {
   const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim()
@@ -2898,7 +2947,7 @@ app.post("/media/clip", requireAuth, (req: Request, res: Response) => {
   req.on("error", () => { aborted = true; if (!res.headersSent) res.status(500).json({ error: "couldn't save that clip" }) })
 })
 
-// POST /media/audio — a music file or recorded voiceover for the stitch.
+// POST /media/audio, a music file or recorded voiceover for the stitch.
 app.post("/media/audio", requireAuth, (req: Request, res: Response) => {
   const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim()
   const ext = audioExtForMime(contentType)
@@ -2917,7 +2966,7 @@ app.post("/media/audio", requireAuth, (req: Request, res: Response) => {
   req.on("error", () => { if (!res.headersSent) res.status(500).json({ error: "couldn't save that audio" }) })
 })
 
-// POST /media/overlay — a full-frame transparent PNG with text/stickers baked
+// POST /media/overlay, a full-frame transparent PNG with text/stickers baked
 // at their final pixel positions. Composited onto the stitched video for the
 // layer's time window.
 app.post("/media/overlay", requireAuth, (req: Request, res: Response) => {
@@ -2940,7 +2989,7 @@ app.post("/media/overlay", requireAuth, (req: Request, res: Response) => {
   req.on("error", () => { if (!res.headersSent) res.status(500).json({ error: "couldn't save that overlay" }) })
 })
 
-// POST /media/stitch — bake a timeline of clips into one final video. Each
+// POST /media/stitch, bake a timeline of clips into one final video. Each
 // entry is a validated storage key + trim/speed/grade numbers; the raw inputs
 // are deleted after the bake whether it succeeds or fails.
 app.post("/media/stitch", requireAuth, async (req: Request, res: Response) => {
@@ -2974,7 +3023,7 @@ app.post("/media/stitch", requireAuth, async (req: Request, res: Response) => {
   }
 })
 
-// GET /media/* — serve a stored asset. Keys are unguessable 32-hex ids and are
+// GET /media/*, serve a stored asset. Keys are unguessable 32-hex ids and are
 // validated against the exact key shape, so this cannot be walked out of the
 // media directory. sendFile gives Range support (video seeking) for free.
 app.get("/media/*", (req: Request, res: Response) => {
@@ -2989,12 +3038,12 @@ app.get("/media/*", (req: Request, res: Response) => {
   })
 })
 
-// POST /pulses — create a pulse from an already-uploaded, spec-conformant
+// POST /pulses, create a pulse from an already-uploaded, spec-conformant
 // video. Media keys must exist in storage (the client can't invent keys), and
 // duration/aspect ratio are read back from the stored file rather than trusted
 // from the request. `topics` are validated against the Topic enum (max 3 tags).
 // `circle: true` publishes to Circles instead of the feed: the post gets a 24h
-// expiry — the same lifetime every other circle post has — instead of
+// expiry, the same lifetime every other circle post has, instead of
 // expiresAt: null.
 // If the upload was AI-flagged (aiScan.flagged), the pulse is created with
 // status PENDING_REVIEW and held from the feed until a moderator clears it.
@@ -3007,12 +3056,12 @@ app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: 
     return res.status(400).json({ error: newPoster ? "new accounts can include one link in a post" : "posts can include up to three links" })
   }
   const postBurst = take(`post:${req.user!.id}:m`, 3, WINDOWS.FIVE_MIN)
-  if (!postBurst.ok) return res.status(429).json({ error: `that’s a fast posting run — try again in ${postBurst.retryAfter}s` })
+  if (!postBurst.ok) return res.status(429).json({ error: `that’s a fast posting run, try again in ${postBurst.retryAfter}s` })
   const postHour = take(`post:${req.user!.id}:h`, newPoster ? 3 : 12, WINDOWS.HOUR)
   if (!postHour.ok) {
     return res.status(429).json({ error: newPoster
       ? "new accounts can post three times an hour. Your next post unlocks shortly."
-      : "you’ve posted a lot this hour — take a pause." })
+      : "you’ve posted a lot this hour, take a pause." })
   }
 
   // Photo carousels arrive as [{ key, thumbnailKey }, …] from /media/photo.
@@ -3025,7 +3074,7 @@ app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: 
 
   if (isPhoto) {
     if (!Array.isArray(photos) || photos.length === 0) {
-      return res.status(400).json({ error: "add at least one photo — upload it first (POST /media/photo)" })
+      return res.status(400).json({ error: "add at least one photo, upload it first (POST /media/photo)" })
     }
     if (photos.length > MAX_PHOTOS_PER_POST) {
       return res.status(400).json({ error: `photo posts can have up to ${MAX_PHOTOS_PER_POST} photos` })
@@ -3043,11 +3092,11 @@ app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: 
     resolvedThumbnailKey = photos[0].thumbnailKey
   } else {
     if (!videoKey || !thumbnailKey) {
-      return res.status(400).json({ error: "videoKey and thumbnailKey are required — upload the video first" })
+      return res.status(400).json({ error: "videoKey and thumbnailKey are required, upload the video first" })
     }
     if (!existsKey(videoKey) || !existsKey(thumbnailKey)) {
       return res.status(400).json({
-        error: "those media keys don't exist — upload the video first (POST /media/upload)",
+        error: "those media keys don't exist, upload the video first (POST /media/upload)",
       })
     }
   }
@@ -3098,7 +3147,7 @@ app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: 
   let duration = 0
   let photoScan: any = null
   if (isPhoto) {
-    // Scan server-side rather than trusting the client's upload response — a
+    // Scan server-side rather than trusting the client's upload response, a
     // photo post must not be able to skip moderation by omitting aiScan.
     photoScan = await scanPhoto(keyPath(photoKeys[0]))
   } else {
@@ -3149,7 +3198,7 @@ app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: 
   res.status(201).json(pulse)
 })
 
-// POST /pulses/:id/share — counts a share. The actual link copying / native
+// POST /pulses/:id/share, counts a share. The actual link copying / native
 // share sheet happens client-side; this endpoint just records the action so
 // the share count on the post is real.
 app.post("/pulses/:id/share", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
@@ -3166,7 +3215,7 @@ app.post("/pulses/:id/share", requireAuth, requireNotSuspended, async (req: Requ
   res.json(updated)
 })
 
-// PATCH /pulses/:id/repost — toggle a repost. Only active, non-circle pulses
+// PATCH /pulses/:id/repost, toggle a repost. Only active, non-circle pulses
 // can be reposted, and a private author's pulse needs an accepted follower.
 app.patch("/pulses/:id/repost", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
@@ -3203,7 +3252,7 @@ app.patch("/pulses/:id/repost", requireAuth, requireNotSuspended, async (req: Re
   res.json({ reposted: !existing, repostsCount: updated?.repostsCount ?? 0 })
 })
 
-// POST /pulses/:id/seen — marks a Circle post as watched. Idempotent; also
+// POST /pulses/:id/seen, marks a Circle post as watched. Idempotent; also
 // refreshes viewedAt if watched again (ring logic is driven by "all posts
 // seen", so re-watching an old post while a new one exists keeps the ring lit).
 app.post("/pulses/:id/seen", requireAuth, async (req: Request, res: Response) => {
@@ -3222,7 +3271,7 @@ app.post("/pulses/:id/seen", requireAuth, async (req: Request, res: Response) =>
   res.json({ seen: true })
 })
 
-// POST /pulses/:id/view — first-party view row for creator analytics. Country
+// POST /pulses/:id/view, first-party view row for creator analytics. Country
 // and local hour are sent by the client (derived from locale, not an IP
 // lookup), and a re-watch never inflates the count. Self-views are ignored.
 app.post("/pulses/:id/view", requireAuth, async (req: Request, res: Response) => {
@@ -3251,7 +3300,7 @@ app.post("/pulses/:id/view", requireAuth, async (req: Request, res: Response) =>
   res.json({ recorded: created.count > 0 })
 })
 
-// PATCH /pulses/:id/like — toggle like for the authenticated user, via the Like join table
+// PATCH /pulses/:id/like, toggle like for the authenticated user, via the Like join table
 app.patch("/pulses/:id/like", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
   const userId = req.user!.id
@@ -3284,7 +3333,7 @@ app.patch("/pulses/:id/like", requireAuth, requireNotSuspended, async (req: Requ
   res.json({ liked: true, likesCount: updated?.likesCount ?? 0 })
 })
 
-// PATCH /pulses/:id/bookmark — toggle bookmark for the authenticated user
+// PATCH /pulses/:id/bookmark, toggle bookmark for the authenticated user
 app.patch("/pulses/:id/bookmark", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
   const userId = req.user!.id
@@ -3311,7 +3360,7 @@ app.patch("/pulses/:id/bookmark", requireAuth, requireNotSuspended, async (req: 
 
 const MAX_TEXT_COMMENT_LENGTH = 300
 
-// GET /pulses/:id/comments — chronological, oldest first (matches how a
+// GET /pulses/:id/comments, chronological, oldest first (matches how a
 // comment thread reads top to bottom)
 app.get("/pulses/:id/comments", optionalAuth, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
@@ -3332,8 +3381,8 @@ app.get("/pulses/:id/comments", optionalAuth, async (req: Request, res: Response
   })))
 })
 
-// POST /pulses/:id/comments — text, GIF (content = the GIF's URL), or
-// sticker (content = one of our own fixed sticker ids — never externally
+// POST /pulses/:id/comments, text, GIF (content = the GIF's URL), or
+// sticker (content = one of our own fixed sticker ids, never externally
 // hosted, so there's nothing to fetch or validate against a remote
 // service, just a string the client already knows how to render).
 // Usernames mentioned in a comment. The lookahead prevents matching the
@@ -3393,20 +3442,20 @@ app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: R
     const linkCap = fresh ? 0 : 1
     if (countLinks(content) > linkCap) {
       return res.status(400).json({ error: fresh
-        ? "new accounts can’t post links in comments yet — link after your first day"
+        ? "new accounts can’t post links in comments yet, link after your first day"
         : "comments can include one link" })
     }
     if (countMentions(content) > 5) {
       return res.status(400).json({ error: "comments can mention up to five people" })
     }
     if (repeatedRecently(commenter.id, content)) {
-      return res.status(429).json({ error: "you just posted that — say something new" })
+      return res.status(429).json({ error: "you just posted that, say something new" })
     }
   }
 
   const burst = take(`comment:${commenter.id}`, fresh ? 8 : 20, WINDOWS.FIVE_MIN)
   if (!burst.ok) {
-    return res.status(429).json({ error: `you’re commenting quickly — try again in ${burst.retryAfter}s` })
+    return res.status(429).json({ error: `you’re commenting quickly, try again in ${burst.retryAfter}s` })
   }
   const hourly = take(`comment-hour:${commenter.id}`, fresh ? 30 : 120, WINDOWS.HOUR)
   if (!hourly.ok) {
@@ -3416,7 +3465,7 @@ app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: R
   // minute. Replies count against the same thread.
   const slow = take(`comment-thread:${commenter.id}:${pulseId}`, 1, 4000)
   if (!slow.ok) {
-    return res.status(429).json({ error: `one comment every few seconds in a thread — wait ${slow.retryAfter}s` })
+    return res.status(429).json({ error: `one comment every few seconds in a thread, wait ${slow.retryAfter}s` })
   }
 
   const pulse = await prisma.pulse.findUnique({ where: { id: pulseId } })
@@ -3495,7 +3544,7 @@ app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: R
   res.status(201).json({ ...comment, likesCount: 0, likedByMe: false })
 })
 
-// PATCH /comments/:id/like — toggle a like on one comment. The count is
+// PATCH /comments/:id/like, toggle a like on one comment. The count is
 // derived from the join table, so unlike is always exact.
 app.patch("/comments/:id/like", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const comment = await prisma.comment.findUnique({
@@ -3529,7 +3578,7 @@ app.patch("/comments/:id/like", requireAuth, requireNotSuspended, async (req: Re
   res.json({ liked: true, likesCount })
 })
 
-// DELETE /comments/:id — only the comment's own author can remove it
+// DELETE /comments/:id, only the comment's own author can remove it
 app.delete("/comments/:id", requireAuth, async (req: Request, res: Response) => {
   const { id } = req.params
   const comment = await prisma.comment.findUnique({ where: { id } })
@@ -3546,7 +3595,7 @@ app.delete("/comments/:id", requireAuth, async (req: Request, res: Response) => 
   res.status(204).end()
 })
 
-// GET /circles — for the authenticated user, list followed users and ALL of
+// GET /circles, for the authenticated user, list followed users and ALL of
 // their currently unexpired posts (not just the most recent), so the client
 // can support tap-through navigation across multiple story posts per user.
 // The viewer's own story is always shown at the front of the bar.
@@ -3562,7 +3611,7 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
   ])
   const hiddenSet = new Set(hiddenIds)
   // Circles only ever shows people the viewer already follows (accepted), so
-  // private-account gating is inherently satisfied here — blocked/muted
+  // private-account gating is inherently satisfied here, blocked/muted
   // however still need filtering out.
   const followedIds = follows.map((f) => f.followedId).filter((id) => !hiddenSet.has(id))
 
@@ -3628,7 +3677,7 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
 
   // Also include the current user's own story at the front of the circles bar.
   // Wrapped so a failure in this optional extra can never take the whole API
-  // down — followed circles still load if the own-story lookup fails.
+  // down, followed circles still load if the own-story lookup fails.
   let ownEntries: any[] = []
   try {
     const myStories = await prisma.pulse.findMany({
@@ -3664,7 +3713,7 @@ app.get("/circles", requireAuth, async (req: Request, res: Response) => {
   res.json([...ownEntries, ...Array.from(byUser.values())])
 })
 
-// GET /circles/:pulseId/analytics — owner-only view count + viewer list for
+// GET /circles/:pulseId/analytics, owner-only view count + viewer list for
 // one circle post. This is what the swipe-up sheet renders.
 app.get("/circles/:pulseId/analytics", requireAuth, async (req: Request, res: Response) => {
   const pulse = await prisma.pulse.findUnique({
@@ -3681,7 +3730,7 @@ app.get("/circles/:pulseId/analytics", requireAuth, async (req: Request, res: Re
   res.json({ pulse, views, total: views.length })
 })
 
-// GET /me/analytics?days=30 — first-party creator analytics for the signed-in
+// GET /me/analytics?days=30, first-party creator analytics for the signed-in
 // user: views, engagement, top pulses, viewer countries, age/gender buckets,
 // and the most active viewer hours. Demographics are only returned when there
 // are enough distinct viewers, and small buckets are suppressed so a chart can
@@ -3815,7 +3864,7 @@ app.get("/me/analytics", requireAuth, async (req: Request, res: Response) => {
   })
 })
 
-// GET /me/reports — the reports the signed-in user has submitted (not the
+// GET /me/reports, the reports the signed-in user has submitted (not the
 // reports against their content; that is /me/moderation). Powers the Care
 // Centre's "Your reports" tab so people can follow up on what they flagged.
 app.get("/me/reports", requireAuth, async (req: Request, res: Response) => {
@@ -3844,7 +3893,7 @@ app.get("/me/reports", requireAuth, async (req: Request, res: Response) => {
   res.json(items)
 })
 
-// GET /live — active live rooms from people you follow plus your own. The
+// GET /live, active live rooms from people you follow plus your own. The
 // media path is peer-to-peer; this endpoint only advertises the room and the
 // in-memory viewer count.
 app.get("/live", requireAuth, async (req: Request, res: Response) => {
@@ -3863,7 +3912,7 @@ app.get("/live", requireAuth, async (req: Request, res: Response) => {
   res.json(rows.map((row) => ({ ...row, viewerCount: counts[row.id] ?? 0 })))
 })
 
-// POST /live/:id/report — a host flags a viewer's live-chat message. Live chat
+// POST /live/:id/report, a host flags a viewer's live-chat message. Live chat
 // is ephemeral, so the message text rides along in the moderator email rather
 // than a reversible content row.
 app.post("/live/:id/report", requireAuth, async (req: Request, res: Response) => {
@@ -3888,7 +3937,7 @@ app.post("/live/:id/report", requireAuth, async (req: Request, res: Response) =>
   res.status(201).json({ reported: true })
 })
 
-// GET /me/live — the signed-in user's live history.
+// GET /me/live, the signed-in user's live history.
 app.get("/me/live", requireAuth, async (req: Request, res: Response) => {
   const rows = await prisma.liveStream.findMany({
     where: { hostId: req.user!.id },
@@ -3899,10 +3948,10 @@ app.get("/me/live", requireAuth, async (req: Request, res: Response) => {
 })
 
 // ---------------------------------------------------------------------------
-// Reports, moderation queue, and appeals — the hybrid model: reports queue
+// Reports, moderation queue, and appeals, the hybrid model: reports queue
 // for human review and suppress a pulse from discovery past a threshold;
 // nothing gets auto-removed by report count alone. AI-based scanning (e.g.
-// for nudity) is NOT implemented here — it depends on a real media
+// for nudity) is NOT implemented here, it depends on a real media
 // pipeline existing first, which it doesn't yet (see PROGRESS.md).
 // ---------------------------------------------------------------------------
 
@@ -3930,7 +3979,7 @@ async function getResourcePreview(resource: string, resourceId: string) {
   return null
 }
 
-// POST /reports — report a Pulse or Comment. Idempotent per reporter+content
+// POST /reports, report a Pulse or Comment. Idempotent per reporter+content
 // via the schema's unique constraint.
 app.post("/reports", requireAuth, async (req: Request, res: Response) => {
   const { resource, resourceId, reason, details } = req.body ?? {}
@@ -3939,7 +3988,7 @@ app.post("/reports", requireAuth, async (req: Request, res: Response) => {
   // suppression threshold below still needs a handful of *distinct* reporters.
   const reportLimit = take(`report:${req.user!.id}`, 20, WINDOWS.HOUR)
   if (!reportLimit.ok) {
-    return res.status(429).json({ error: "you’ve sent a lot of reports this hour — the queue has them." })
+    return res.status(429).json({ error: "you’ve sent a lot of reports this hour, the queue has them." })
   }
 
   if (resource !== "Pulse" && resource !== "Comment") {
@@ -3965,9 +4014,9 @@ app.post("/reports", requireAuth, async (req: Request, res: Response) => {
   res.status(201).json({ reported: true })
 })
 
-// GET /me/moderation — transparency for the author: every report and
+// GET /me/moderation, transparency for the author: every report and
 // appeal against their own content, with the real reason and (once
-// resolved) the moderator's actual reasoning — not a vague notice.
+// resolved) the moderator's actual reasoning, not a vague notice.
 app.get("/me/moderation", requireAuth, async (req: Request, res: Response) => {
   const myPulseIds = (await prisma.pulse.findMany({ where: { userId: req.user!.id }, select: { id: true } })).map((p) => p.id)
   const myCommentIds = (await prisma.comment.findMany({ where: { userId: req.user!.id }, select: { id: true } })).map((c) => c.id)
@@ -4002,7 +4051,7 @@ app.get("/me/moderation", requireAuth, async (req: Request, res: Response) => {
   res.json(withPreviews)
 })
 
-// POST /appeals — only the content's own author can appeal, and only
+// POST /appeals, only the content's own author can appeal, and only
 // against a flag that actually resulted in removal.
 app.post("/appeals", requireAuth, async (req: Request, res: Response) => {
   const { flagId, message } = req.body ?? {}
@@ -4032,7 +4081,7 @@ app.post("/appeals", requireAuth, async (req: Request, res: Response) => {
   }
 })
 
-// GET /moderation/queue — grouped by content, so a moderator resolves one
+// GET /moderation/queue, grouped by content, so a moderator resolves one
 // pulse/comment once rather than once per individual report against it.
 // Also includes AI-flagged posts (status PENDING_REVIEW) that have no user reports yet.
 app.get("/moderation/queue", requireAuth, requireModerator, async (_req: Request, res: Response) => {
@@ -4073,7 +4122,7 @@ app.get("/moderation/queue", requireAuth, requireModerator, async (_req: Request
   res.json(queue)
 })
 
-// POST /moderation/flags/:id/resolve — resolves EVERY unresolved flag
+// POST /moderation/flags/:id/resolve, resolves EVERY unresolved flag
 // against the same piece of content at once (multiple people may have
 // reported the same thing), and applies the actual removal if decided.
 app.post("/moderation/flags/:id/resolve", requireAuth, requireModerator, async (req: Request, res: Response) => {
@@ -4085,7 +4134,7 @@ app.post("/moderation/flags/:id/resolve", requireAuth, requireModerator, async (
   }
   const trimmedNote = typeof note === "string" ? note.trim() : ""
   if (resolution === FlagResolution.REMOVED && trimmedNote === "") {
-    return res.status(400).json({ error: "a note is required when removing content — the author sees it" })
+    return res.status(400).json({ error: "a note is required when removing content, the author sees it" })
   }
 
   const flag = await prisma.flag.findUnique({ where: { id } })
@@ -4120,7 +4169,7 @@ app.post("/moderation/flags/:id/resolve", requireAuth, requireModerator, async (
   res.json({ resolved: true, resolution, affectedReports: relatedFlags.length, note: note || null })
 })
 
-// POST /moderation/ai-flag/:pulseId/resolve — moderator action on an AI-flagged
+// POST /moderation/ai-flag/:pulseId/resolve, moderator action on an AI-flagged
 // pulse (status PENDING_REVIEW). action: "approve" → ACTIVE, "remove" → REMOVED.
 // No Flag row exists for AI flags, so this is a separate endpoint.
 app.post("/moderation/ai-flag/:pulseId/resolve", requireAuth, requireModerator, async (req: Request, res: Response) => {
@@ -4146,14 +4195,14 @@ app.post("/moderation/ai-flag/:pulseId/resolve", requireAuth, requireModerator, 
   res.json({ resolved: true, action, newStatus })
 })
 
-// POST /moderation/users/:id/suspend — suspend an account for N days with a
+// POST /moderation/users/:id/suspend, suspend an account for N days with a
 // required, user-visible reason. Moderators can't suspend themselves or other
 // staff.
 app.post("/moderation/users/:id/suspend", requireAuth, requireModerator, async (req: Request, res: Response) => {
   const { id } = req.params
   const { reason, days } = req.body ?? {}
   if (typeof reason !== "string" || reason.trim() === "") {
-    return res.status(400).json({ error: "reason is required — the suspended user sees it" })
+    return res.status(400).json({ error: "reason is required, the suspended user sees it" })
   }
   if (id === req.user!.id) return res.status(400).json({ error: "you can't suspend yourself" })
 
@@ -4174,7 +4223,7 @@ app.post("/moderation/users/:id/suspend", requireAuth, requireModerator, async (
   res.json({ suspended: true, suspendedUntil, reason: reason.trim() })
 })
 
-// POST /moderation/users/:id/unsuspend — lift a suspension immediately.
+// POST /moderation/users/:id/unsuspend, lift a suspension immediately.
 app.post("/moderation/users/:id/unsuspend", requireAuth, requireModerator, async (req: Request, res: Response) => {
   const { id } = req.params
   await prisma.user.updateMany({
@@ -4184,7 +4233,7 @@ app.post("/moderation/users/:id/unsuspend", requireAuth, requireModerator, async
   res.json({ suspended: false })
 })
 
-// GET /moderation/appeals — pending appeals, with the original report's
+// GET /moderation/appeals, pending appeals, with the original report's
 // content for context.
 app.get("/moderation/appeals", requireAuth, requireModerator, async (_req: Request, res: Response) => {
   const appeals = await prisma.appeal.findMany({
@@ -4200,8 +4249,8 @@ app.get("/moderation/appeals", requireAuth, requireModerator, async (_req: Reque
   res.json(withPreviews)
 })
 
-// POST /moderation/appeals/:id/resolve — OVERTURNED restores the content;
-// UPHELD leaves it removed. decisionNote is required either way — the
+// POST /moderation/appeals/:id/resolve. OVERTURNED restores the content;
+// UPHELD leaves it removed. decisionNote is required either way, the
 // author always gets real reasoning, not just a status change.
 app.post("/moderation/appeals/:id/resolve", requireAuth, requireModerator, async (req: Request, res: Response) => {
   const { id } = req.params
@@ -4234,12 +4283,12 @@ app.post("/moderation/appeals/:id/resolve", requireAuth, requireModerator, async
 })
 
 // ---------------------------------------------------------------------------
-// Moderation dashboard — counts + a moderator-level user browser. The
+// Moderation dashboard, counts + a moderator-level user browser. The
 // console UI uses these to show the state of the whole system at a glance,
 // instead of only the raw report queue.
 // ---------------------------------------------------------------------------
 
-// GET /moderation/stats — one round-trip of counts for the overview cards.
+// GET /moderation/stats, one round-trip of counts for the overview cards.
 app.get("/moderation/stats", requireAuth, requireModerator, async (_req: Request, res: Response) => {
   const [openReports, flaggedContent, pendingReview, openAppeals, suspendedUsers, verifiedUsers, resolvedToday] = await Promise.all([
     prisma.flag.count({ where: { resolved: false } }),
@@ -4261,7 +4310,7 @@ app.get("/moderation/stats", requireAuth, requireModerator, async (_req: Request
   })
 })
 
-// GET /moderation/users — searchable user browser for moderators. Verification
+// GET /moderation/users, searchable user browser for moderators. Verification
 // stays admin-only (it's in the owner console); this is for suspensions and
 // for understanding who is posting what's being reported.
 app.get("/moderation/users", requireAuth, requireModerator, async (req: Request, res: Response) => {
@@ -4281,11 +4330,11 @@ app.get("/moderation/users", requireAuth, requireModerator, async (req: Request,
 })
 
 // ---------------------------------------------------------------------------
-// Owner console — ADMIN-only user administration. Verification is the start;
+// Owner console. ADMIN-only user administration. Verification is the start;
 // role management + a full user browser follow in the console UI.
 // ---------------------------------------------------------------------------
 
-// GET /admin/analytics?days=7|30|90 — app-wide first-party metrics for the
+// GET /admin/analytics?days=7|30|90, app-wide first-party metrics for the
 // owner console. Everything here is counted from our own tables; nothing is
 // estimated. Vanity totals are separated from signal (shares/saves/comments,
 // engagement per pulse) and safety health (backlog, resolution time).
@@ -4368,7 +4417,7 @@ app.get("/admin/analytics", requireAuth, requireAdmin, async (req: Request, res:
   })
 })
 
-// POST /admin/users/:id/verify — grant ({}) or revoke ({ revoke: true }) the
+// POST /admin/users/:id/verify, grant ({}) or revoke ({ revoke: true }) the
 // checkmark. verifiedBy is the granting admin (accountability); a revoke
 // clears both fields so a re-grant reads as fresh.
 app.post("/admin/users/:id/verify", requireAuth, requireAdmin, async (req: Request, res: Response) => {
@@ -4389,7 +4438,7 @@ app.post("/admin/users/:id/verify", requireAuth, requireAdmin, async (req: Reque
   res.json({ verified: true, verifiedAt })
 })
 
-// GET /admin/users — the console's user browser: search by username/display
+// GET /admin/users, the console's user browser: search by username/display
 // name, newest first, with the fields the console acts on (role, suspension,
 // verification). Paginated (100/page) rather than unbounded.
 app.get("/admin/users", requireAuth, requireAdmin, async (req: Request, res: Response) => {
@@ -4417,7 +4466,7 @@ app.get("/admin/users", requireAuth, requireAdmin, async (req: Request, res: Res
   res.json({ users: users.slice(0, take), total, page, hasMore })
 })
 
-// POST /admin/users/:id/reset-link — owner-issued password recovery. Works
+// POST /admin/users/:id/reset-link, owner-issued password recovery. Works
 // even when the account has no email: the owner copies the one-time link and
 // sends it to the person directly. If an address is on file, it is emailed as
 // well. Issuing a new link invalidates any previous unused reset link.
@@ -4443,7 +4492,7 @@ app.post("/admin/users/:id/reset-link", requireAuth, requireAdmin, async (req: R
   })
 })
 
-// GET /admin/business-applications — owner review list, newest first.
+// GET /admin/business-applications, owner review list, newest first.
 app.get("/admin/business-applications", requireAuth, requireAdmin, async (_req: Request, res: Response) => {
   const applications = await prisma.businessApplication.findMany({
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
@@ -4452,7 +4501,7 @@ app.get("/admin/business-applications", requireAuth, requireAdmin, async (_req: 
   res.json({ applications })
 })
 
-// PATCH /admin/business-applications/:id — approve or decline. Approval only
+// PATCH /admin/business-applications/:id, approve or decline. Approval only
 // marks the application; the account is created through the normal invite flow.
 app.patch("/admin/business-applications/:id", requireAuth, requireAdmin, async (req: Request, res: Response) => {
   const status = req.body?.status
@@ -4468,7 +4517,7 @@ app.patch("/admin/business-applications/:id", requireAuth, requireAdmin, async (
   res.json(updated)
 })
 
-// POST /admin/users/:id/role — promote/demote between USER / MODERATOR.
+// POST /admin/users/:id/role, promote/demote between USER / MODERATOR.
 // Role can't be set to ADMIN here (there's exactly one owner; changing that
 // is a database decision, not an API one), and the owner can't demote
 // themselves into a broken state.
@@ -4486,7 +4535,7 @@ app.post("/admin/users/:id/role", requireAuth, requireAdmin, async (req: Request
   res.json({ role })
 })
 
-// POST /media/cover — a frame chosen as the post's cover image.
+// POST /media/cover, a frame chosen as the post's cover image.
 app.post("/media/cover", requireAuth, (req: Request, res: Response) => {
   if (String(req.headers["content-type"] ?? "").split(";")[0].trim() !== "image/png") {
     return res.status(415).json({ error: "send a PNG cover frame" })
@@ -4501,7 +4550,7 @@ app.post("/media/cover", requireAuth, (req: Request, res: Response) => {
   req.on("error", () => { if (!res.headersSent) res.status(500).json({ error: "couldn't save that cover" }) })
 })
 
-// POST /media/stamp-design — upload artwork for a community stamp design.
+// POST /media/stamp-design, upload artwork for a community stamp design.
 app.post("/media/stamp-design", requireAuth, (req: Request, res: Response) => {
   const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim()
   if (contentType !== "image/png") return res.status(415).json({ error: "send a PNG stamp design" })
@@ -4519,7 +4568,7 @@ app.post("/media/stamp-design", requireAuth, (req: Request, res: Response) => {
   req.on("error", () => { if (!res.headersSent) res.status(500).json({ error: "couldn't save that design" }) })
 })
 
-// GET /stamps/designs — approved designs available to use as profile stamps.
+// GET /stamps/designs, approved designs available to use as profile stamps.
 app.get("/stamps/designs", requireAuth, async (_req: Request, res: Response) => {
   const designs = await prisma.stampDesign.findMany({
     where: { status: StampDesignStatus.APPROVED },
@@ -4529,7 +4578,7 @@ app.get("/stamps/designs", requireAuth, async (_req: Request, res: Response) => 
   res.json({ designs: designs.map((d) => ({ ...d, imageUrl: `/media/${d.imageKey}` })) })
 })
 
-// POST /stamps/designs/submit — a user sends in artwork for admin review.
+// POST /stamps/designs/submit, a user sends in artwork for admin review.
 app.post("/stamps/designs/submit", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { name, code, imageKey } = req.body ?? {}
   if (typeof name !== "string" || name.trim() === "" || name.length > 60) {
@@ -4552,7 +4601,7 @@ app.post("/stamps/designs/submit", requireAuth, requireNotSuspended, async (req:
   }
 })
 
-// GET /admin/stamp-designs — every submitted design for the owner console.
+// GET /admin/stamp-designs, every submitted design for the owner console.
 app.get("/admin/stamp-designs", requireAuth, requireAdmin, async (_req: Request, res: Response) => {
   const designs = await prisma.stampDesign.findMany({
     orderBy: { createdAt: "desc" },
@@ -4563,7 +4612,7 @@ app.get("/admin/stamp-designs", requireAuth, requireAdmin, async (_req: Request,
   })
 })
 
-// POST /admin/stamp-designs/:id/review — approve or reject a submission.
+// POST /admin/stamp-designs/:id/review, approve or reject a submission.
 app.post("/admin/stamp-designs/:id/review", requireAuth, requireAdmin, async (req: Request, res: Response) => {
   const { status } = req.body ?? {}
   if (status !== StampDesignStatus.APPROVED && status !== StampDesignStatus.REJECTED) {
@@ -4577,10 +4626,10 @@ app.post("/admin/stamp-designs/:id/review", requireAuth, requireAdmin, async (re
 })
 
 // ---------------------------------------------------------------------------
-// Passport stamps — collectible postcard stamps offered by selected profiles.
+// Passport stamps, collectible postcard stamps offered by selected profiles.
 // ---------------------------------------------------------------------------
 
-// GET /stamps — the caller's passport: every collected stamp and the profile
+// GET /stamps, the caller's passport: every collected stamp and the profile
 // it came from. No stamp is fabricated; only real rows are returned.
 app.get("/stamps", requireAuth, async (req: Request, res: Response) => {
   const stamps = await prisma.passportStamp.findMany({
@@ -4594,7 +4643,7 @@ app.get("/stamps", requireAuth, async (req: Request, res: Response) => {
   res.json({ stamps })
 })
 
-// POST /stamps/:targetId/collect — tap a stamp on someone's profile to add it.
+// POST /stamps/:targetId/collect, tap a stamp on someone's profile to add it.
 // Idempotent: the unique (collector, target) pair means a double tap is safe.
 app.post("/stamps/:targetId/collect", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { targetId } = req.params
@@ -4615,7 +4664,7 @@ app.post("/stamps/:targetId/collect", requireAuth, requireNotSuspended, async (r
   res.status(201).json({ stamp })
 })
 
-// POST /admin/users/:id/stamp — owner console: make a profile a stamp stop.
+// POST /admin/users/:id/stamp, owner console: make a profile a stamp stop.
 app.post("/admin/users/:id/stamp", requireAuth, requireAdmin, async (req: Request, res: Response) => {
   const { enabled, code } = req.body ?? {}
   let value: string | null = null
@@ -4665,7 +4714,7 @@ app.post("/hosting-interest", async (req: Request, res: Response) => {
   const now = Date.now()
   const hits = (hostingInterestHits.get(ip) ?? []).filter((t) => now - t < 60_000)
   if (hits.length >= 5) {
-    return res.status(429).json({ error: "Too many requests — try again in a minute" })
+    return res.status(429).json({ error: "Too many requests, try again in a minute" })
   }
   hits.push(now)
   hostingInterestHits.set(ip, hits)
@@ -4705,7 +4754,7 @@ app.post("/business-applications", async (req: Request, res: Response) => {
   const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim() || req.ip || "unknown"
   const now = Date.now()
   const hits = (businessHits.get(ip) ?? []).filter((t) => now - t < 60_000)
-  if (hits.length >= 3) return res.status(429).json({ error: "Too many applications — try again in a minute" })
+  if (hits.length >= 3) return res.status(429).json({ error: "Too many applications, try again in a minute" })
   hits.push(now)
   businessHits.set(ip, hits)
   if (businessHits.size > 5000) businessHits.clear()
@@ -4782,7 +4831,7 @@ app.patch("/admin/config", requireAuth, requireAdmin, async (req: Request, res: 
 })
 
 // ---------------------------------------------------------------------------
-// Notifications — the in-app activity feed. Events are created by the
+// Notifications, the in-app activity feed. Events are created by the
 // notify() helper inside the like/comment/follow/request/accept handlers
 // above and pushed live over the shared WebSocket. These routes only read
 // the feed and flip the unread flag.
@@ -4798,7 +4847,7 @@ const NOTIFICATION_LIST_SHAPE = {
   comment: { select: { id: true, content: true, type: true } },
 } as const
 
-// GET /notifications — the feed, newest first, with unread count. Hidden
+// GET /notifications, the feed, newest first, with unread count. Hidden
 // authors (blocked either way, or muted) are excluded just like the feed
 // filters them, so pings from people you've hidden never resurface.
 app.get("/notifications", requireAuth, async (req: Request, res: Response) => {
@@ -4817,7 +4866,7 @@ app.get("/notifications", requireAuth, async (req: Request, res: Response) => {
   res.json({ notifications, unreadCount })
 })
 
-// POST /notifications/read — mark everything read (opening the feed auto-
+// POST /notifications/read, mark everything read (opening the feed auto-
 // reads, like every mainstream activity feed).
 app.post("/notifications/read", requireAuth, async (req: Request, res: Response) => {
   await prisma.notification.updateMany({
@@ -4827,7 +4876,7 @@ app.post("/notifications/read", requireAuth, async (req: Request, res: Response)
   res.json({ unreadCount: 0 })
 })
 
-// POST /notifications/:id/read — mark a single one read (tapping a row).
+// POST /notifications/:id/read, mark a single one read (tapping a row).
 app.post("/notifications/:id/read", requireAuth, async (req: Request, res: Response) => {
   const notification = await prisma.notification.findUnique({ where: { id: req.params.id } })
   if (!notification || notification.recipientId !== req.user!.id) {
@@ -4837,7 +4886,7 @@ app.post("/notifications/:id/read", requireAuth, async (req: Request, res: Respo
   res.json({ ok: true })
 })
 
-// DMs live on the same HTTP server — the WebSocket shares the :3001 port
+// DMs live on the same HTTP server, the WebSocket shares the :3001 port
 // (path /ws), so there's no second origin to configure in the frontend.
 // Sending/read-marking go over the socket; history/inbox come from the HTTP
 // routes above. See server/dm.ts for the full protocol.

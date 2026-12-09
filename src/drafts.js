@@ -1,10 +1,10 @@
 // ---------------------------------------------------------------------------
-// Drafts — recordings you finished but didn't post, kept on the device.
+// Drafts, recordings you finished but didn't post, kept on the device.
 //
 // Why IndexedDB: a recorded clip is a Blob of tens of megabytes, which
 // localStorage cannot hold (and cannot store non-strings at all). IndexedDB is
 // the only browser store that fits. It's also unavailable in some
-// private/incognito modes, so every call here can reject — callers surface a
+// private/incognito modes, so every call here can reject, callers surface a
 // real error rather than silently dropping the user's take.
 //
 // Why local rather than server-side: drafts are inherently per-device (TikTok
@@ -35,7 +35,7 @@ function openDb() {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error("couldn't open draft storage"));
   });
-  // Don't cache a rejected promise — a transient failure shouldn't poison
+  // Don't cache a rejected promise, a transient failure shouldn't poison
   // every later attempt for the life of the page.
   dbPromise.catch(() => {
     dbPromise = null;

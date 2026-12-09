@@ -1,13 +1,13 @@
 // GIF search via GIPHY's Tenor-compatibility layer. Google fully shut down
 // the public Tenor API on 2026-06-30 (new key signups were frozen back in
-// January) — this is not a workaround, it's GIPHY's own purpose-built
+// January), this is not a workaround, it's GIPHY's own purpose-built
 // migration endpoint: https://developers.giphy.com/docs/api/tenor-migration/
 //
 // The compatibility layer intentionally mirrors Tenor's v2 shape (same
 // `/v2/search` and `/v2/featured` paths, same `key`/`client_key`/
 // `media_filter` params, same `results[].media_formats` response shape),
 // so the only real change from the old Tenor integration is the hostname
-// and the key itself — Tenor keys do NOT work here, a new GIPHY key is
+// and the key itself. Tenor keys do NOT work here, a new GIPHY key is
 // required: https://developers.giphy.com/dashboard/?create=true
 //
 // Note: beta GIPHY keys are rate-limited to 100 requests/hour. If that's
@@ -15,7 +15,7 @@
 // key, or Klipy (klipy.com) is another near-identical Tenor replacement
 // worth knowing about if this becomes a real bottleneck.
 //
-// Still not tested against a live key in this environment — same caveat
+// Still not tested against a live key in this environment, same caveat
 // as before, this needs a real run to confirm it behaves as documented.
 
 const GIPHY_API_KEY = import.meta.env.VITE_GIPHY_API_KEY;
@@ -27,7 +27,7 @@ export function isGifSearchConfigured() {
 
 export async function searchGifs(query, limit = 20) {
   if (!GIPHY_API_KEY) {
-    throw new Error("GIF search isn't configured — add VITE_GIPHY_API_KEY to .env");
+    throw new Error("GIF search isn't configured, add VITE_GIPHY_API_KEY to .env");
   }
   const params = new URLSearchParams({
     q: query,
@@ -48,7 +48,7 @@ export async function searchGifs(query, limit = 20) {
 
 export async function trendingGifs(limit = 20) {
   if (!GIPHY_API_KEY) {
-    throw new Error("GIF search isn't configured — add VITE_GIPHY_API_KEY to .env");
+    throw new Error("GIF search isn't configured, add VITE_GIPHY_API_KEY to .env");
   }
   const params = new URLSearchParams({
     key: GIPHY_API_KEY,

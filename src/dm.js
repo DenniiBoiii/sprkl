@@ -2,7 +2,7 @@ import { getToken } from "./api";
 import { activeServer } from "./servers";
 
 // Tiny event-bus wrapper around the DM WebSocket (server/dm.ts protocol).
-// One connection for the whole app lifetime while logged in — the inbox
+// One connection for the whole app lifetime while logged in, the inbox
 // badge, the conversation list, and an open thread all key off this single
 // socket, so a message lighting up your phone arrives wherever the app hangs.
 
@@ -126,7 +126,7 @@ export const dm = {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ kind: "send", to, content, tempId, ...extra }));
     } else {
-      emit("error", { tempId, message: "Not connected — the message didn't send. Give it a moment." });
+      emit("error", { tempId, message: "Not connected, the message didn't send. Give it a moment." });
     }
   },
 

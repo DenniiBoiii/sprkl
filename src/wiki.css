@@ -226,3 +226,50 @@
 .wiki-article__body li::marker { color: var(--lp-lime); }
 .wiki-article__body li > ul,
 .wiki-article__body li > ol { margin-top: 5px; margin-bottom: 5px; }
+
+/* Sizing reference table. */
+.wiki-table-wrap {
+  margin: 16px 0 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  overflow-x: auto;
+  background: var(--surface);
+}
+.wiki-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.wiki-table th {
+  text-align: left;
+  padding: 11px 13px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--hairline-strong);
+  white-space: nowrap;
+}
+.wiki-table td {
+  padding: 11px 13px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: top;
+}
+.wiki-table tbody tr:last-child td { border-bottom: 0; }
+.wiki-table td:first-child {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.wiki-table td:nth-child(2),
+.wiki-table td:nth-child(3) {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-primary);
+}

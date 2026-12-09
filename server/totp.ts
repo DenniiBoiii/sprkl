@@ -44,7 +44,7 @@ export function base32Decode(input: string): Buffer {
   return Buffer.from(out)
 }
 
-/** 20 random bytes, base32-encoded — the standard authenticator-app secret size. */
+/** 20 random bytes, base32-encoded, the standard authenticator-app secret size. */
 export function generateTotpSecret(): string {
   return base32Encode(crypto.randomBytes(20))
 }
