@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.62",
+    date: "2026-12-09",
+    title: "Current screenshots",
+    items: [
+      "The landing hero, messages band and desktop workspace were regenerated from the current build, including the raised dock and the updated host card.",
+      "The desktop host card now points to the available one-command installer instead of a coming-soon waitlist.",
+    ],
+  },
+  {
     version: "1.2.61",
     date: "2026-12-09",
     title: "A sharper site and a clearer app",

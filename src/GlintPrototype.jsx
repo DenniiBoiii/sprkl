@@ -20513,8 +20513,8 @@ function DesktopAside({ user, onOpenProfile }) {
           <Sparkles size={16} style={{ color: "var(--glint-2)" }} />
           <strong>Host your own</strong>
         </div>
-        <p>Run a node on your own hardware. The self-host build is coming soon.</p>
-        <a className="desktop-aside__more" href="/#host">Join the list <ArrowLeft size={12} style={{ transform: "rotate(180deg)" }} /></a>
+        <p>Run a node on your own hardware. The one-command installer is in the repository.</p>
+        <a className="desktop-aside__more" href="/#host">Setup <ArrowLeft size={12} style={{ transform: "rotate(180deg)" }} /></a>
       </div>
 
       <div className="desktop-aside__fine">

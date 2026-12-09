@@ -382,7 +382,7 @@ export default function LandingPage() {
         <section className="lp-section lp-message-band">
           <div className="lp-message-band__inner">
             <figure className="lp-message-band__shot">
-              <img src={messagesShot} alt="sprkl messages with Chats, Groups, Requests, and Calls" width="780" height="1688" loading="lazy" />
+              <img src={messagesShot} alt="sprkl messages thread with a conversation and the composer" width="780" height="1688" loading="lazy" />
             </figure>
             <div className="lp-message-band__copy">
               <span className="lp-message-band__num" aria-hidden="true">03</span>
