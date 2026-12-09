@@ -21475,18 +21475,20 @@ export default function GlintPrototype() {
   useEffect(() => {
     if (!pickPending) return undefined;
     let timer = null;
+    // Phones can take several seconds to copy a large photo out of the
+    // gallery. A desktop file dialog returns immediately, so waiting the same
+    // eight seconds after a cancel would feel broken.
+    const settleDelay = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 8000 : 1500;
     const settle = () => {
       if (document.visibilityState !== "visible") return;
       clearTimeout(timer);
-      // Give the picker time to hand back a large photo. If nothing arrives,
-      // the person cancelled and the overlay should not trap them.
       timer = setTimeout(() => {
         setPickPending((pending) => {
           if (!pending) return pending;
           try { sessionStorage.removeItem("sprkl.pick.pending"); } catch { /* ignore */ }
           return false;
         });
-      }, 8000);
+      }, settleDelay);
     };
     document.addEventListener("visibilitychange", settle);
     window.addEventListener("focus", settle);

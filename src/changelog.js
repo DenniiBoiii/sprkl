@@ -4,6 +4,14 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.68",
+    date: "2026-12-09",
+    title: "Picker polish",
+    items: [
+      "The preparing screen clears in about a second if a desktop file dialog is cancelled, while phones still wait longer for a large file to hand over.",
+    ],
+  },
+  {
     version: "1.2.67",
     date: "2026-12-09",
     title: "Upload without the flash",
