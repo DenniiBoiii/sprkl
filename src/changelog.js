@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.64",
+    date: "2026-12-09",
+    title: "Call effects polish",
+    items: [
+      "Background effects show “Preparing…” until the first mask lands, so you never see a bare camera frame while the on-device model loads.",
+      "The chat Folders sheet dims the list behind it and clears the home indicator.",
+    ],
+  },
+  {
     version: "1.2.63",
     date: "2026-12-09",
     title: "Calls that run cooler",

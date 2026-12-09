@@ -5164,8 +5164,9 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
         </div>
       )}
       {folderListOpen && (
-        <div className="absolute inset-0 z-50 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setFolderListOpen(false)}>
-          <div className="rounded-t-3xl p-5" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="absolute inset-0 z-50 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.72)" }} onClick={() => setFolderListOpen(false)}>
+          <div className="rounded-t-3xl px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)]" style={{ background: "var(--surface)", borderTop: "1px solid var(--hairline-strong)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="w-9 h-1 rounded-full mx-auto mb-3" style={{ background: "var(--hairline-strong)" }} />
             <div className="flex items-center justify-between mb-2">
               <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Folders</p>
               <button onClick={() => setFolderListOpen(false)} aria-label="Close folders" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
@@ -8160,6 +8161,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       effectRef.current = null;
       try { cancelAnimationFrame(fx.raf); } catch { /* noop */ }
       if (fx.pumpTimer) clearInterval(fx.pumpTimer);
+      if (fx.loadingTimer) clearTimeout(fx.loadingTimer);
       fx.stream?.getTracks().forEach((track) => track.stop());
       if (fx.video) { fx.video.srcObject = null; fx.video.remove(); }
     }
@@ -8544,12 +8546,15 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     if (type !== "video" || !localStreamRef.current) return;
     if (mode === "none" && !low) { stopVideoEffect(true); return; }
     stopVideoEffect(false);
+    const needsMask = mode === "blur" || mode === "aurora" || mode === "night";
     const token = ++effectTokenRef.current;
     setEffectMode(mode);
     setLowLight(low);
-    setEffectLoading(mode !== "none");
+    setEffectLoading(needsMask);
+    // The model is a few megabytes on first use. Keep "Preparing…" up until
+    // the first mask lands, but never leave it stuck if the CDN is slow.
+    const loadingTimer = needsMask ? setTimeout(() => setEffectLoading(false), 8000) : null;
     try {
-      const needsMask = mode === "blur" || mode === "aurora" || mode === "night";
       let segmenter = null;
       if (needsMask) {
         const Ctor = await ensureSelfieSegmentation();
@@ -8705,7 +8710,11 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
         glowCtx.fillStyle = mode === "night" ? "rgba(98,112,255,0.42)" : "rgba(194,242,119,0.38)";
         glowCtx.fillRect(0, 0, W, H);
         glowCtx.globalCompositeOperation = "source-over";
-        hasPerson = true;
+        if (!hasPerson) {
+          hasPerson = true;
+          if (loadingTimer) clearTimeout(loadingTimer);
+          setEffectLoading(false);
+        }
       };
 
       if (segmenter) segmenter.onResults(drawMaskedPerson);
@@ -8766,9 +8775,9 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
         }, 150);
       }
 
-      effectRef.current = { raf: 0, pumpTimer, stream, video, canvas, person, glow, segmenter };
+      effectRef.current = { raf: 0, pumpTimer, loadingTimer, stream, video, canvas, person, glow, segmenter };
       render();
-      setEffectLoading(false);
+      if (!needsMask) setEffectLoading(false);
     } catch (err) {
       if (token !== effectTokenRef.current) return;
       stopVideoEffect(false);
