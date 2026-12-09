@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.67",
+    date: "2026-12-09",
+    title: "Upload without the flash",
+    items: [
+      "Picking photos from the gallery now shows a preparing screen with the tiles you are about to post, instead of dropping back to the feed while Android hands the files over.",
+      "The details screen opens immediately, with each photo’s upload progress in a strip under the caption. You can write the caption and choose topics while the bytes move, and Post unlocks when they finish.",
+      "Photos can be removed or edited from that strip, a failed upload can be retried, and editing a photo replaces its tile instead of adding a second copy.",
+    ],
+  },
+  {
     version: "1.2.66",
     date: "2026-12-09",
     title: "Posters, sizes and a cleaner line",

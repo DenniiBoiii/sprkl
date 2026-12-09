@@ -1924,3 +1924,18 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
   font-size: 11.5px;
   flex-shrink: 0;
 }
+
+/* Gallery pick hand-off. Three quiet 9:16 tiles while the OS returns the file. */
+.pick-skeleton {
+  width: 64px;
+  height: 96px;
+  border-radius: 14px;
+  border: 1px solid var(--hairline);
+  background: linear-gradient(100deg, var(--surface) 18%, var(--surface-2) 42%, var(--surface) 66%);
+  background-size: 240% 100%;
+  animation: pick-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes pick-shimmer {
+  0% { background-position: 150% 0; }
+  100% { background-position: -50% 0; }
+}
