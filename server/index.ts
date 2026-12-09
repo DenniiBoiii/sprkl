@@ -3976,6 +3976,15 @@ async function getResourcePreview(resource: string, resourceId: string) {
       ? { resource, id: comment.id, preview: comment.type === "TEXT" ? comment.content : `[${comment.type.toLowerCase()}]`, status: comment.removed ? "REMOVED" : "ACTIVE", authorId: comment.userId, authorUsername: comment.user.username, thumbnailKey: null, createdAt: comment.createdAt }
       : null
   }
+  if (resource === "User") {
+    const user = await prisma.user.findUnique({
+      where: { id: resourceId },
+      select: { id: true, username: true, displayName: true, avatarUrl: true, createdAt: true },
+    })
+    return user
+      ? { resource, id: user.id, preview: `@${user.username} · ${user.displayName}`, status: "ACTIVE", authorId: user.id, authorUsername: user.username, thumbnailKey: null, avatarUrl: user.avatarUrl, createdAt: user.createdAt }
+      : null
+  }
   return null
 }
 
@@ -3991,8 +4000,8 @@ app.post("/reports", requireAuth, async (req: Request, res: Response) => {
     return res.status(429).json({ error: "you’ve sent a lot of reports this hour, the queue has them." })
   }
 
-  if (resource !== "Pulse" && resource !== "Comment") {
-    return res.status(400).json({ error: "resource must be Pulse or Comment" })
+  if (resource !== "Pulse" && resource !== "Comment" && resource !== "User") {
+    return res.status(400).json({ error: "resource must be Pulse, Comment or User" })
   }
   if (!Object.values(ReportReason).includes(reason)) {
     return res.status(400).json({ error: `reason must be one of: ${Object.values(ReportReason).join(", ")}` })
@@ -4026,6 +4035,7 @@ app.get("/me/moderation", requireAuth, async (req: Request, res: Response) => {
       OR: [
         { resource: "Pulse", resourceId: { in: myPulseIds } },
         { resource: "Comment", resourceId: { in: myCommentIds } },
+        { resource: "User", resourceId: req.user!.id },
       ],
     },
     orderBy: { createdAt: "desc" },
@@ -4159,6 +4169,12 @@ app.post("/moderation/flags/:id/resolve", requireAuth, requireModerator, async (
       const comment = await prisma.comment.findUnique({ where: { id: flag.resourceId }, select: { userId: true } })
       if (comment) targetUserId = comment.userId
       await prisma.comment.update({ where: { id: flag.resourceId }, data: { removed: true } })
+    } else if (flag.resource === "User") {
+      // A report against a person has no piece of content to remove. It still
+      // counts against the account's score, and the moderator can suspend the
+      // account from the queue's account tools.
+      const target = await prisma.user.findUnique({ where: { id: flag.resourceId }, select: { id: true } })
+      if (target) targetUserId = target.id
     }
     // Apply score penalty to the content author
     if (targetUserId) {

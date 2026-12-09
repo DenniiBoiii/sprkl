@@ -5423,8 +5423,10 @@ const RTC_ICE_SERVERS = [
 // which on a phone means a hot back and a dead battery. Cap the encoder and
 // let it trade quality before resolution. Every peer goes through
 // newPeerConnection so group, live, and 1:1 calls share the same ceiling.
+const tunedPeers = new WeakSet();
 const tuneVideoSender = (pc, maxBitrate = 1_100_000) => {
-  if (!pc) return;
+  if (!pc || tunedPeers.has(pc)) return;
+  tunedPeers.add(pc);
   for (const sender of pc.getSenders()) {
     if (sender.track?.kind !== "video") continue;
     try {
@@ -5443,7 +5445,7 @@ const tuneVideoSender = (pc, maxBitrate = 1_100_000) => {
 };
 
 const newPeerConnection = () => {
-  const pc = newPeerConnection();
+  const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
   const apply = () => tuneVideoSender(pc);
   pc.addEventListener("negotiationneeded", apply);
   pc.addEventListener("connectionstatechange", () => {
@@ -8286,6 +8288,14 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   const autoAnsweredRef = useRef(false);
   const connectedHapticRef = useRef(false);
   const endSoundPlayedRef = useRef(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const reconnectTimerRef = useRef(null);
+  const reconnectAttemptsRef = useRef(0);
+  const activeRef = useRef(false);
+  useEffect(() => { activeRef.current = status === "active"; }, [status]);
 
   useEffect(() => {
     stopAllCallSounds();
@@ -8321,6 +8331,9 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       playCallEndSound();
     }
     if (notify) dm.signal({ kind: "call-end", to: partner.id, callId });
+    if (reconnectTimerRef.current) { clearTimeout(reconnectTimerRef.current); reconnectTimerRef.current = null; }
+    setReconnecting(false);
+    reconnectAttemptsRef.current = 0;
     if (voiceRef.current) {
       try { voiceRef.current.ctx?.close(); } catch { /* noop */ }
       voiceRef.current = null;
@@ -8363,6 +8376,46 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     onCloseRef.current?.();
   }, [callId, partner.id]);
 
+  // ICE can recover on its own for a moment, but a real network hand-off
+  // (Wi-Fi to cellular, a tunnel, a sleeping radio) needs new ICE credentials.
+  // The original caller renegotiates; the callee asks it to. Every attempt is
+  // visible as "Reconnecting…" instead of a frozen video.
+  const startReconnect = useCallback(async () => {
+    const pc = pcRef.current;
+    if (!pc || pc.connectionState === "connected") return;
+    try {
+      pc.restartIce();
+      const offer = await pc.createOffer({ iceRestart: true });
+      await pc.setLocalDescription(offer);
+      dm.signal({ kind: "call-reconnect", to: partner.id, callId, sdp: pc.localDescription });
+    } catch {
+      /* the retry timer will try again */
+    }
+  }, [callId, partner.id]);
+
+  const handleDropped = useCallback(() => {
+    const pc = pcRef.current;
+    if (!pc) return;
+    if (pc.connectionState === "connected") {
+      reconnectAttemptsRef.current = 0;
+      setReconnecting(false);
+      return;
+    }
+    reconnectAttemptsRef.current += 1;
+    if (reconnectAttemptsRef.current > 4) {
+      setReconnecting(false);
+      setError("The call dropped");
+      setStatus("error");
+      setTimeout(() => cleanup(false), 800);
+      return;
+    }
+    setReconnecting(true);
+    if (incoming) dm.signal({ kind: "call-reconnect-ask", to: partner.id, callId });
+    else void startReconnect();
+    clearTimeout(reconnectTimerRef.current);
+    reconnectTimerRef.current = setTimeout(handleDropped, 7000);
+  }, [callId, incoming, partner.id, startReconnect, cleanup]);
+
   useEffect(() => {
     const onAnswer = async (msg) => {
       if (msg.callId !== callId || msg.from !== partner.id) return;
@@ -8372,7 +8425,8 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
         await pc.setRemoteDescription(msg.sdp);
         for (const c of pendingIceRef.current) await pc.addIceCandidate(c).catch(() => {});
         pendingIceRef.current = [];
-        setStatus("connecting");
+        setReconnecting(false);
+        if (!activeRef.current) setStatus("connecting");
       } catch {
         setError("Couldn’t connect the call");
         setStatus("error");
@@ -8399,6 +8453,26 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       setStatus("declined");
       setTimeout(() => cleanup(false), 700);
     };
+    const onReconnect = async (msg) => {
+      if (msg.callId !== callId || msg.from !== partner.id) return;
+      const pc = pcRef.current;
+      if (!pc) return;
+      try {
+        await pc.setRemoteDescription(msg.sdp);
+        for (const c of pendingIceRef.current) await pc.addIceCandidate(c).catch(() => {});
+        pendingIceRef.current = [];
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        dm.signal({ kind: "call-answer", to: partner.id, callId, sdp: pc.localDescription });
+      } catch {
+        /* the caller will retry */
+      }
+    };
+    const onReconnectAsk = (msg) => {
+      if (msg.callId !== callId || msg.from !== partner.id) return;
+      if (incoming) return;
+      void startReconnect();
+    };
     const onReaction = (msg) => {
       if (msg.callId !== callId || !msg.emoji) return;
       setReactionNotice({ emoji: msg.emoji, name: `@${partner.username}` });
@@ -8415,6 +8489,8 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     dm.on("call-reject", onReject);
     dm.on("call-reaction", onReaction);
     dm.on("call-recording", onRecording);
+    dm.on("call-reconnect", onReconnect);
+    dm.on("call-reconnect-ask", onReconnectAsk);
     return () => {
       dm.off("call-answer", onAnswer);
       dm.off("call-ice", onIce);
@@ -8422,6 +8498,8 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       dm.off("call-reject", onReject);
       dm.off("call-reaction", onReaction);
       dm.off("call-recording", onRecording);
+      dm.off("call-reconnect", onReconnect);
+      dm.off("call-reconnect-ask", onReconnectAsk);
       if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
     };
   }, [callId, partner.id, cleanup]);
@@ -8456,27 +8534,22 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
         if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+        reconnectAttemptsRef.current = 0;
+        setReconnecting(false);
         attachRemote();
         setStatus("active");
       }
-      if (pc.connectionState === "failed") {
-        setError("The call dropped");
-        setStatus("error");
-        setTimeout(() => cleanup(false), 800);
-        return;
-      }
-      // ICE can briefly report "disconnected" when the app is backgrounded,
-      // the network changes, or a camera switch swaps tracks. Give it a few
-      // seconds to recover before ending the call.
-      if (pc.connectionState === "disconnected" && !disconnectTimer) {
+      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+        if (disconnectTimer) return;
+        // A brief ICE blip (backgrounding, a camera swap) usually heals on its
+        // own. Wait a moment, then start a real ICE restart with visible state.
         disconnectTimer = setTimeout(() => {
           disconnectTimer = null;
-          if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
-            setError("The call dropped");
-            setStatus("error");
-            setTimeout(() => cleanup(false), 800);
-          }
-        }, 6000);
+          if (pc.connectionState === "connected") return;
+          handleDropped();
+        }, pc.connectionState === "failed" ? 400 : 2500);
       }
     };
     pc.oniceconnectionstatechange = () => {
@@ -9249,6 +9322,18 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
 
   const end = () => { hapticTap(); cleanup(true); };
 
+  const blockCallPartner = async () => {
+    try {
+      await api.blockUser(partner.id);
+      toast(`Blocked @${partner.username}`);
+      setBlockConfirmOpen(false);
+      setSafetyOpen(false);
+      cleanup(true);
+    } catch (err) {
+      toast(err.message || "Couldn’t block that account", { tone: "error" });
+    }
+  };
+
   const avatar = avatarSrc(partner.avatarUrl);
   const showRemoteVideo = type === "video" && status === "active";
 
@@ -9339,6 +9424,13 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full" style={{ background: "rgba(5,8,7,0.82)", border: "1px solid var(--danger)" }} aria-label="The other person is recording this call">
             <span className="w-2 h-2 rounded-full" style={{ background: "var(--danger)" }} />
             <span className="font-body text-[10px] font-semibold" style={{ color: "#fff" }}>Call is being recorded</span>
+          </div>
+        )}
+
+        {reconnecting && status === "active" && !minimized && (
+          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full" style={{ background: "rgba(5,8,7,0.9)", border: "1px solid var(--glint-1)" }} role="status" aria-live="polite">
+            <Loader2 size={12} className="spin" style={{ color: "var(--glint-1)" }} />
+            <span className="font-body text-[11px] font-semibold" style={{ color: "#fff" }}>Reconnecting…</span>
           </div>
         )}
 
@@ -9437,6 +9529,11 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
             <button onClick={() => setReactionOpen((open) => !open)} aria-label="Send a reaction" className="call-control rounded-full flex items-center justify-center" style={{ background: reactionOpen ? "var(--glint-1)" : "rgba(255,255,255,0.12)" }}>
               <Smile size={20} color={reactionOpen ? "var(--void)" : "#fff"} />
             </button>
+            {type !== "video" && (
+              <button onClick={() => setSafetyOpen(true)} aria-label="Call safety options" className="call-control rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
+                <ShieldAlert size={20} color="#fff" />
+              </button>
+            )}
             <button onClick={() => setMinimized(true)} aria-label="Minimize call" className="call-control rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.12)" }}>
               <Minimize2 size={20} color="#fff" />
             </button>
@@ -9532,11 +9629,57 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
                     <PhoneOutgoing size={15} /> Transfer
                   </button>
                 )}
+                <button onClick={() => { setEffectSheetOpen(false); setSafetyOpen(true); }} aria-label="Call safety options" className="fx-action">
+                  <ShieldAlert size={15} /> Safety
+                </button>
               </div>
 
               <button onClick={() => setEffectSheetOpen(false)} className="w-full rounded-full py-2.5 mt-3 font-display text-[12px] font-bold press" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Done</button>
             </div>
           </div>
+        )}
+
+        {safetyOpen && (
+          <div className="absolute inset-0 z-30 flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => { setSafetyOpen(false); setBlockConfirmOpen(false); }}>
+            <div className="rounded-t-3xl px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+14px)]" style={{ background: "var(--surface)" }} onClick={(e) => e.stopPropagation()}>
+              <div className="w-9 h-1 rounded-full mx-auto mb-3" style={{ background: "var(--hairline-strong)" }} />
+              <div className="flex items-center justify-between mb-3">
+                <div className="min-w-0">
+                  <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Safety</p>
+                  <p className="font-body text-[11px] mt-0.5 truncate" style={{ color: "var(--text-muted)" }}>@{partner.username}</p>
+                </div>
+                <button onClick={() => { setSafetyOpen(false); setBlockConfirmOpen(false); }} aria-label="Close safety options" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
+              </div>
+
+              {!blockConfirmOpen ? (
+                <>
+                  <p className="font-body text-[12px] mb-3" style={{ color: "var(--text-muted)" }}>
+                    Reports go to the moderation queue with the reason you pick. Blocking is instant and also ends this call.
+                  </p>
+                  <button onClick={() => { setSafetyOpen(false); setReportOpen(true); }} className="safety-action mb-2">
+                    <Flag size={15} style={{ color: "var(--glint-1)" }} /> Report @{partner.username}
+                  </button>
+                  <button onClick={() => setBlockConfirmOpen(true)} className="safety-action" style={{ color: "var(--danger)" }}>
+                    <ShieldAlert size={15} /> Block @{partner.username}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="font-body text-[13px] mb-3" style={{ color: "var(--text-primary)" }}>
+                    Block @{partner.username}? They can’t call or message you, and they won’t see your profile. This call ends.
+                  </p>
+                  <div className="flex gap-2">
+                    <button onClick={() => setBlockConfirmOpen(false)} className="chip flex-1 h-11 justify-center">Cancel</button>
+                    <button onClick={blockCallPartner} className="flex-1 h-11 rounded-full font-display text-[12px] font-bold press" style={{ background: "var(--danger)", color: "#fff" }}>Block</button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {reportOpen && (
+          <ReportSheet resource="User" resourceId={partner.id} onClose={() => setReportOpen(false)} />
         )}
 
         {voicemailOpen && (

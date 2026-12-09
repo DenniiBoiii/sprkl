@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.69",
+    date: "2026-12-10",
+    title: "Calls that come back",
+    items: [
+      "Fixed a regression from the cooling work that stopped calls from connecting at all: the peer factory called itself instead of creating a connection.",
+      "A dropped call now tries an ICE restart, shows “Reconnecting…” instead of freezing, retries a few times, and only ends if it cannot recover.",
+      "In-call Safety: report the other person with the same reason list and moderator queue as a post, or block them, which also ends the call.",
+    ],
+  },
+  {
     version: "1.2.68",
     date: "2026-12-09",
     title: "Picker polish",

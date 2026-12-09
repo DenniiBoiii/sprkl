@@ -1939,3 +1939,22 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
   0% { background-position: 150% 0; }
   100% { background-position: -50% 0; }
 }
+
+/* Call safety actions. */
+.safety-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 13px;
+  border-radius: 14px;
+  background: var(--void);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-align: left;
+}
+.safety-action:active { transform: scale(0.99); }
