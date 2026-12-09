@@ -1,0 +1,75 @@
+# F-Droid
+
+The app is prepared for F-Droid, but **not submitted yet**. Submission is a
+merge request against [fdroiddata](https://gitlab.com/fdroid/fdroiddata); it
+needs a GitLab account, so it is the last manual step.
+
+## What was changed for the listing
+
+- **No Google Play Services.** Removed `@capacitor/push-notifications`, which
+  pulled Firebase Messaging. Native push is gone; in-app notifications and the
+  DM socket still work while the app is open. A self-hosted push transport
+  (UnifiedPush) can replace it later.
+- **No runtime code from a CDN.** The MediaPipe selfie-segmentation JS, WASM,
+  model and binarypb are bundled in `public/mediapipe/`. The call effects load
+  `/mediapipe/...` from the APK.
+- **Fonts are self-hosted.** `src/fonts.css` and `public/fonts/` replace the
+  Google Fonts request; `index.html` has no preconnect left.
+- **No self-update in store builds.** `VITE_STORE_BUILD=1` compiles out the
+  in-app update notice. The build recipe sets it. Sideload builds keep the
+  update prompt.
+- **Permissions trimmed.** Removed `READ/WRITE_EXTERNAL_STORAGE`; added
+  optional camera/microphone features; `allowBackup=false`;
+  `usesCleartextTraffic=false`. Custom servers must use HTTPS.
+- **Privacy policy.** `https://sprkl.site/privacy` (new page) is referenced in
+  the metadata.
+
+## Metadata
+
+- `fdroid/com.sprkl.app.yml` is the recipe to copy into `metadata/` in the
+  fdroiddata merge request.
+- `fastlane/metadata/android/en-US/` has the title, descriptions, changelog,
+  512px icon and three phone screenshots.
+
+## Build recipe
+
+The recipe installs Node 22 (Capacitor CLI requires >=22), installs npm
+dependencies, builds the web bundle with `VITE_STORE_BUILD=1`, syncs Capacitor
+into `android/`, and runs `assembleRelease`. F-Droid signs the unsigned APK
+with its own key.
+
+Test it locally:
+
+```sh
+VITE_STORE_BUILD=1 npm run build
+npx cap sync android
+cd android && ./gradlew assembleRelease
+```
+
+`app-release-unsigned.apk` should appear in
+`android/app/build/outputs/apk/release/`.
+
+## Submitting
+
+1. Fork `fdroiddata` on GitLab.
+2. Add `metadata/com.sprkl.app.yml` from `fdroid/com.sprkl.app.yml`.
+3. Run `fdroid lint com.sprkl.app` and `fdroid readmeta`.
+4. Open a merge request with the app name and the tag `v1.2.72`.
+5. Answer review notes on the MR. The first build runs on F-Droid's build
+   server; if it fails, the log is in the MR.
+
+## Things a reviewer may raise
+
+- **Signing key:** F-Droid signs with its own key. The F-Droid build cannot
+  upgrade over the sideload APK; users must uninstall the sideload build once.
+- **Optional non-free services:** GIF/sticker search uses GIPHY only when the
+  server operator sets `VITE_GIPHY_API_KEY`; a profile anthem embeds Spotify
+  only when the owner sets one. Neither is required. If F-Droid adds the
+  *NonFreeNet* anti-feature for these, that is a fair note, not a build failure.
+- **Build weight:** the root `package.json` also carries the server
+  dependencies (`@prisma/client`, `tfjs-node`, `nsfwjs`). They are not in the
+  APK, but `npm ci` installs them on the build server. A future split into
+  `app/` and `server/` packages would make the F-Droid build faster.
+- **Reproducibility:** the web bundle is generated in `prebuild`. F-Droid may
+  ask for a second build to compare; the source is deterministic apart from
+  dependency downloads.

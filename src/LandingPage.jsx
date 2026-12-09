@@ -252,16 +252,6 @@ export default function LandingPage() {
     return () => { cancelled = true }
   }, [])
 
-  useEffect(() => {
-    // The landing uses the same two faces as the product, loaded once.
-    if (document.getElementById("sprkl-landing-fonts")) return
-    const link = document.createElement("link")
-    link.id = "sprkl-landing-fonts"
-    link.rel = "stylesheet"
-    link.href = "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
-    document.head.appendChild(link)
-  }, [])
-
   const submitInterest = async (event) => {
     event.preventDefault()
     if (!email.trim() || interestState === "sending") return
@@ -685,6 +675,7 @@ export default function LandingPage() {
             <a href="#download">Download</a>
             <a href="#host">Host your own</a>
             <a href="/help">Wiki</a>
+            <a href="/privacy">Privacy</a>
             <a href="/dmca">Copyright</a>
             <a href="#changelog">Changelog</a>
             <a href="https://sprkl.site/api/health" target="_blank" rel="noreferrer">Status</a>

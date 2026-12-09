@@ -4,7 +4,9 @@ import App from "./App.jsx"
 import LandingPage from "./LandingPage.jsx"
 import WikiPage from "./WikiPage.jsx"
 import DmcaPage from "./DmcaPage.jsx"
+import PrivacyPage from "./PrivacyPage.jsx"
 import { applyPlatformAttributes, appDeepLink, isNativeApp } from "./device.js"
+import "./fonts.css"
 import "./index.css"
 
 applyPlatformAttributes()
@@ -21,6 +23,7 @@ const deepLink = native ? null : appDeepLink(pathname, window.location.search, w
 const showApp = native || /^\/app(\/|$)/.test(pathname)
 const showWiki = !showApp && /^\/(help|wiki)(\/|$)/.test(pathname)
 const showDmca = !showApp && !showWiki && /^\/dmca(\/|$)/.test(pathname)
+const showPrivacy = !showApp && !showWiki && !showDmca && /^\/privacy(\/|$)/.test(pathname)
 
 if (deepLink) {
   window.location.replace(deepLink)
@@ -32,10 +35,12 @@ document.title = showApp
     ? "sprkl wiki: how sprkl works"
     : showDmca
       ? "sprkl: copyright and DMCA"
-      : "sprkl: small moments, bright circles."
+      : showPrivacy
+        ? "sprkl: privacy"
+        : "sprkl: small moments, bright circles."
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    {showApp ? <App /> : showWiki ? <WikiPage /> : showDmca ? <DmcaPage /> : <LandingPage />}
+    {showApp ? <App /> : showWiki ? <WikiPage /> : showDmca ? <DmcaPage /> : showPrivacy ? <PrivacyPage /> : <LandingPage />}
   </React.StrictMode>
 )

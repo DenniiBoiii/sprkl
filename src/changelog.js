@@ -4,6 +4,18 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.72",
+    date: "2026-12-10",
+    title: "Ready for F-Droid",
+    items: [
+      "Android builds no longer include Firebase or Google Play Services. Native push is gone for now; in-app notifications and the message socket still work while the app is open.",
+      "Webfonts and the call-background model ship inside the app, so no executable code is fetched from a CDN at runtime.",
+      "Store builds do not self-update. The sideload build keeps the update prompt.",
+      "Android permissions are trimmed, app backups are off, and cleartext traffic is disabled. Custom servers need HTTPS.",
+      "A privacy policy now lives at /privacy, and the F-Droid metadata, listing text and screenshots are prepared.",
+    ],
+  },
+  {
     version: "1.2.71",
     date: "2026-12-10",
     title: "The site looks like the app",

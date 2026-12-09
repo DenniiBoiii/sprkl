@@ -1,0 +1,21 @@
+sprkl is a media-first home for the people you actually keep up with.
+
+Post a pulse, drop a 24-hour circle, start a group chat, or call someone. The feed is chronological by default, there is no public scoreboard, and the app does not invent metrics to keep you scrolling.
+
+WHAT IS INSIDE
+- Pulse: short videos and photo sets, with captions, sounds and replies.
+- Circles: 24-hour posts for the people you choose.
+- Messages: direct and group chats, photos, files, voice notes, calls, folders.
+- Calls: one-to-one and small group calls, screen share, recording, effects.
+- Live: host a room, invite up to three guests, and keep the replay.
+- Events: post a 4:5 poster, RSVP, and add it to your calendar.
+- Editor: trim, split, text, stickers, GIF loops, music and voiceover.
+- Profile: a theme, a banner, a profile link, stamps and an anthem.
+
+PRIVACY
+No ads, no third-party analytics, no data sales and no cross-site tracking. Fonts and media models ship inside the app instead of being fetched from a CDN. You can export everything as a ZIP or delete the account from Settings. Read the full policy at https://sprkl.site/privacy.
+
+OPEN SOURCE AND SELF-HOSTING
+sprkl is AGPL-3.0. The server is in the same repository and deploy/selfhost.sh installs it. The app can connect to sprkl.site or to a server you run yourself.
+
+This build contains no Firebase, Google Play Services or native push registration. In-app notifications work while the app is open, and the server can send email.

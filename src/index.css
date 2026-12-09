@@ -1,6 +1,6 @@
-/* Fonts are loaded on demand by ensureFontPair(), only the pair the user
-   actually selected. These metric-matched fallback faces hold the same line box
-   as the two default webfonts, so the swap doesn't shift layout (CLS). */
+/* The webfonts themselves are self-hosted in src/fonts.css. These
+   metric-matched fallback faces hold the same line box as the two default
+   webfonts, so the swap doesn't shift layout (CLS). */
 @font-face {
   font-family: "Inter Fallback";
   src: local("Arial");

@@ -1,0 +1,5 @@
+- Self-hosted Space Grotesk, Inter and the other theme fonts, with no Google Fonts request.
+- Call backgrounds use a bundled MediaPipe model instead of a CDN.
+- Removed the Firebase push plugin so the build has no Google Play Services.
+- Trimmed Android permissions and disabled cleartext traffic and backups.
+- Added a privacy policy page.

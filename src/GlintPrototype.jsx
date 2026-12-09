@@ -22,6 +22,10 @@ import glintLogo from "./assets/glint-logo.png";
 import "./liquid-glass"; // attaches window.liquidGlass (Chromium refraction + frosted fallback)
 import PhotoEditor from "./PhotoEditor";
 
+// F-Droid (and any store) build: the store owns updates, so the in-app update
+// notice and the GitHub APK download are compiled out by the build flag.
+const STORE_BUILD = import.meta.env.VITE_STORE_BUILD === "1";
+
 // ---------------------------------------------------------------------------
 // Pulse (feed) and Circles (stories) content, profiles, create, share,
 // messages/DMs, and notifications all come from the real API, see the
@@ -115,38 +119,8 @@ const FONT_PAIRS = [
 // weights the UI actually uses (400/500/600/700); font-display=swap keeps text
 // visible, and the metric-matched fallback faces in index.css hold the line box
 // steady until the webfont arrives.
-const FONT_SLUGS = {
-  epilogue: "Epilogue", baskervville: "Baskervville",
-  "space grotesk": "Space+Grotesk", inter: "Inter",
-  outfit: "Outfit", "ibm plex serif": "IBM+Plex+Serif",
-  "dm sans": "DM+Sans", "playfair display": "Playfair+Display",
-  manrope: "Manrope", lora: "Lora",
-  sora: "Sora", "bricolage grotesque": "Bricolage+Grotesque",
-  syne: "Syne", fraunces: "Fraunces", archivo: "Archivo",
-  "source sans 3": "Source+Sans+3", "plus jakarta sans": "Plus+Jakarta+Sans",
-};
-function ensureFontPair(display, body) {
-  if (typeof document === "undefined") return;
-  const families = [display, body]
-    .map((stack) => {
-      const match = String(stack || "").match(/['"]([^'"]+)['"]/);
-      const name = match?.[1]?.toLowerCase();
-      return FONT_SLUGS[name] || null;
-    })
-    .filter(Boolean);
-  if (families.length === 0) families.push("Space+Grotesk", "Inter");
-  else if (families.length === 1) families.push(families[0] === "Inter" ? "Space+Grotesk" : "Inter");
-  const unique = [...new Set(families)];
-  const href = `https://fonts.googleapis.com/css2?${unique.map((f) => `family=${f}:wght@400;500;600;700`).join("&")}&display=swap`;
-  let link = document.getElementById("sprkl-fonts");
-  if (!link) {
-    link = document.createElement("link");
-    link.id = "sprkl-fonts";
-    link.rel = "stylesheet";
-    document.head.appendChild(link);
-  }
-  if (link.getAttribute("href") !== href) link.setAttribute("href", href);
-}
+// Webfonts are self-hosted in src/fonts.css, so there is no runtime request to
+// a font CDN. Nothing has to be injected when the pair changes.
 
 // Profile avatar frames, the shape a user picks for their avatar.
 // ids are persisted on User.frame. Cat/dog ear frames were removed: they were
@@ -8914,7 +8888,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     }
   };
 
-  const SELFIE_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747";
+  const SELFIE_CDN = "/mediapipe";
 
   const ensureSelfieSegmentation = () => {
     if (typeof window === "undefined") return Promise.reject(new Error("No browser"));
@@ -22256,7 +22230,7 @@ export default function GlintPrototype() {
   // primary path; this catches anything missed during a reconnect. The owner
   // sets the global default, each user can override it in Settings.
   const pollSeconds = Math.max(5, Math.min(120, currentUser?.pollIntervalSeconds ?? appConfig.pollIntervalSeconds ?? 20));
-  const latestVersion = appConfig?.latestVersion ?? null;
+  const latestVersion = STORE_BUILD ? null : (appConfig?.latestVersion ?? null);
   const updateAvailable = Boolean(
     latestVersion
     && compareVersions(latestVersion, APP_VERSION) > 0
@@ -22915,7 +22889,6 @@ export default function GlintPrototype() {
 
   // Fetch only the chosen font pair (initial saved pair + every later switch).
   useEffect(() => {
-    ensureFontPair(currentUser?.fontDisplay, currentUser?.fontBody);
   }, [currentUser?.fontDisplay, currentUser?.fontBody]);
 
   const applyFontPair = (display, body) => {
@@ -23764,7 +23737,7 @@ export default function GlintPrototype() {
           </button>
         </div>
       )}
-      {updateAvailable && (
+      {!STORE_BUILD && updateAvailable && (
         <UpdateNotice
           currentVersion={APP_VERSION}
           latestVersion={latestVersion}
