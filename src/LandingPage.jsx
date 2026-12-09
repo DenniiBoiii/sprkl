@@ -65,6 +65,36 @@ function HeroCollage() {
   )
 }
 
+function HeroWindow() {
+  return (
+    <div className="lp-window">
+      <div className="lp-window__aura" aria-hidden="true" />
+      <div className="lp-window__frame">
+        <div className="lp-window__bar">
+          <span className="lp-window__lights" aria-hidden="true"><i /><i /><i /></span>
+          <span className="lp-window__title">sprkl / desktop</span>
+          <span className="lp-window__status"><b aria-hidden="true" /> Live in the browser</span>
+        </div>
+        <div className="lp-window__screen">
+          <img
+            src={desktopShot}
+            alt="The sprkl desktop workspace: navigation rail, media feed, and the circle column, in a glass window"
+            width="1440"
+            height="960"
+          />
+        </div>
+      </div>
+      <div className="lp-window__glass">
+        <span className="lp-window__glass-mark" aria-hidden="true" />
+        <div>
+          <strong>Three columns, one room</strong>
+          <span>Rail, feed, and your circle. No install.</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function AppleLogo({ size = 19, className = "" }) {
   return (
     <svg
@@ -334,7 +364,8 @@ export default function LandingPage() {
               </p>
             </div>
             <div className="lp-hero__visual">
-              <HeroCollage />
+              <div className="lp-hero__desktop"><HeroWindow /></div>
+              <div className="lp-hero__mobile"><HeroCollage /></div>
             </div>
           </div>
         </section>

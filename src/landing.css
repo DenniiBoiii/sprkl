@@ -1258,3 +1258,135 @@
     -webkit-backdrop-filter: none;
   }
 }
+
+/* Desktop hero: the website should look like the app on a desktop, not like
+   a phone blown up. A glass window frame around the real workspace, with the
+   app's own palette used sparingly for the status light and the glass card. */
+.lp-window {
+  position: relative;
+  padding: 18px 18px 26px;
+  isolation: isolate;
+}
+.lp-window__aura {
+  position: absolute;
+  inset: -8% -12% 12%;
+  z-index: -1;
+  background:
+    radial-gradient(46% 54% at 18% 16%, rgba(194, 242, 119, 0.16), transparent 68%),
+    radial-gradient(38% 46% at 86% 22%, rgba(63, 174, 136, 0.14), transparent 70%),
+    radial-gradient(44% 40% at 62% 96%, rgba(79, 209, 255, 0.08), transparent 72%);
+  filter: blur(26px);
+  pointer-events: none;
+}
+.lp-window__frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 30px;
+  background: rgba(17, 23, 18, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 44px 120px rgba(0, 0, 0, 0.66),
+    0 10px 30px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  -webkit-backdrop-filter: blur(24px) saturate(1.35);
+  backdrop-filter: blur(24px) saturate(1.35);
+}
+.lp-window__frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(128deg, rgba(255, 255, 255, 0.12), transparent 34%, transparent 72%, rgba(194, 242, 119, 0.05));
+  mix-blend-mode: screen;
+}
+.lp-window__bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lp-window__lights { display: inline-flex; gap: 6px; }
+.lp-window__lights i { width: 9px; height: 9px; border-radius: 999px; display: block; }
+.lp-window__lights i:nth-child(1) { background: rgba(194, 242, 119, 0.9); }
+.lp-window__lights i:nth-child(2) { background: rgba(255, 194, 75, 0.72); }
+.lp-window__lights i:nth-child(3) { background: rgba(255, 90, 95, 0.6); }
+.lp-window__title {
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(246, 248, 244, 0.86);
+}
+.lp-window__status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(246, 248, 244, 0.58);
+}
+.lp-window__status b {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #c2f277;
+  box-shadow: 0 0 0 3px rgba(194, 242, 119, 0.14);
+}
+.lp-window__screen { position: relative; }
+.lp-window__screen img { display: block; width: 100%; height: auto; }
+.lp-window__glass {
+  position: absolute;
+  left: 2%;
+  bottom: -4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  max-width: 330px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: rgba(24, 31, 25, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+.lp-window__glass-mark {
+  width: 11px;
+  height: 11px;
+  margin-top: 3px;
+  flex: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #c2f277, #3fae88);
+  box-shadow: 0 0 0 4px rgba(194, 242, 119, 0.12);
+}
+.lp-window__glass strong {
+  display: block;
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f6f8f4;
+}
+.lp-window__glass span {
+  display: block;
+  margin-top: 2px;
+  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgba(246, 248, 244, 0.62);
+}
+.lp-hero__mobile { display: none; position: relative; height: 560px; }
+@media (max-width: 900px) {
+  .lp-hero__desktop { display: none; }
+  .lp-hero__mobile { display: block; }
+  .lp-window { padding: 10px 10px 20px; }
+  .lp-window__glass { left: 3%; max-width: 280px; padding: 12px 14px; }
+}

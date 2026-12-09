@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.71",
+    date: "2026-12-10",
+    title: "The site looks like the app",
+    items: [
+      "The landing hero now shows the real desktop workspace inside a glass window: navigation rail, feed and circle column, with the app’s own status colours. Phones still get the mobile shots.",
+      "Glass is used as a material, not a theme: a translucent window, a floating card, a specular edge, while the editorial type and paper tone stay in charge.",
+      "Version policy: 2.0 is reserved for the full public release. The 1.x line continues until the launch checklist in the roadmap is complete.",
+    ],
+  },
+  {
     version: "1.2.70",
     date: "2026-12-10",
     title: "Folders that follow you",

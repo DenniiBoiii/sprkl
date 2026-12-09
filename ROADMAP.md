@@ -3,6 +3,28 @@
 *Last updated 2026-12-10. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
+## Release policy
+
+**2.0 is reserved for the full public release.** The 1.x line stays the public
+development line until the launch checklist below is done. No 2.0 tag, build,
+changelog entry or download link exists before then.
+
+2.0 is cut only when:
+
+- Calls and messaging parity is finished: reconnect, in-call safety,
+  beauty/retouch, group controls, and captions for replays.
+- Live at scale has a decision: an SFU/edge plan, or a documented small-room
+  limit that the product actually keeps.
+- Every known release-blocking bug is closed. No "fix it in the next release".
+- Security review: key rotation, HSTS on every subdomain, a backup restore
+  drill, and a dependency audit.
+- The website and desktop workspace read as the same product.
+- Store builds are signed or the sideload path is documented as the supported
+  one, with install instructions that match.
+- Docs cover self-hosting, moderation, data export/delete, and an incident
+  contact.
+- A public launch checklist exists with named owners.
+
 ## Now / next
 
 ### Latest (v1.2.63 to v1.2.70)
