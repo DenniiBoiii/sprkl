@@ -419,6 +419,16 @@ const ARTICLES = [
           <li>Suspend an account for a set number of days with a required reason, or lift the suspension.</li>
           <li>Analytics show user and content trends over a selectable window.</li>
         </ul>
+        <h3>Spam and manipulation</h3>
+        <p>Limits run on actions, not on opinions: how fast someone posts, whether the same text is pasted across threads, how many links and mentions a comment carries, and how new the account is. Every limit returns a sentence telling the person what happened and when they can try again — no silent shadowbans.</p>
+        <ul>
+          <li><strong>New accounts</strong> get friction for the first day: fewer comments, no links in comments, three posts an hour.</li>
+          <li><strong>Duplicates</strong> collapse links and punctuation, so re-pasting the same line with a fresh URL is still caught.</li>
+          <li><strong>Links</strong> cap at one per comment and three per post. Messages cap at two, and message sends are throttled per account.</li>
+          <li><strong>Reports</strong> are rate-limited, and the discovery throttle still needs several distinct reporters. A report moves content to review; it never deletes it on its own.</li>
+        </ul>
+        <h3>Profile links</h3>
+        <p>A profile can show one link. It opens an interstitial with the exact hostname (punycode stays visible), warns that sprkl does not verify it, and leaves without a referrer. Shorteners are rejected, because hiding the destination is the main trick behind link spam. Owners can change the link five times a day; the API enforces the same rule.</p>
         <h3>Defaults</h3>
         <p>Owners can set the default polling interval for the whole server. Each person can override it in their own notification settings.</p>
       </>

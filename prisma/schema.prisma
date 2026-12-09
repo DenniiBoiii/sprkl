@@ -66,6 +66,10 @@ model User {
   dailyScreenTimeMinutes Int?
   hiddenWords String[] @default([])
   bio          String?
+  // One optional outbound link, shown with an interstitial and never followed.
+  // Validated server-side (http/https only, no shorteners) and rate-limited.
+  website      String?
+  websiteUpdatedAt DateTime?
   avatarUrl    String?
   dateOfBirth  DateTime
   // Optional and only used in aggregate creator-analytics buckets. Never shown

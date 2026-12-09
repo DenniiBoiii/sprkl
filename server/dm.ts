@@ -7,6 +7,7 @@ import { resolveSession } from "./auth"
 import { sendPushToUser } from "./push"
 import { sendDirectMessageEmail } from "./emailNotify"
 import { existsKey } from "./media"
+import { take, repeatedRecently, countLinks, WINDOWS } from "./limits"
 
 const MAX_MESSAGE_LENGTH = 2000
 
@@ -1016,6 +1017,25 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         const fileName = mediaType === "FILE" && typeof msg.fileName === "string" ? msg.fileName.slice(0, 140) : null
         const fileSize = mediaType === "FILE" && Number.isFinite(Number(msg.fileSize)) ? Math.max(0, Math.round(Number(msg.fileSize))) : null
         const fileMime = mediaType === "FILE" && typeof msg.fileMime === "string" ? msg.fileMime.slice(0, 120) : null
+
+        // DM spam is almost always velocity plus copy-paste. Throttle both,
+        // with a message the sender can actually read.
+        if (content) {
+          const burst = take(`dm:${userId}`, 30, WINDOWS.MINUTE)
+          if (!burst.ok) {
+            return ws.send(JSON.stringify({ kind: "error", tempId, message: `You’re sending fast — wait ${burst.retryAfter}s before the next message.` }))
+          }
+          const sameText = take(`dm-copy:${userId}`, 5, WINDOWS.FIVE_MIN)
+          if (!sameText.ok) {
+            return ws.send(JSON.stringify({ kind: "error", tempId, message: "That message was just sent to someone. Personalise it or wait a moment." }))
+          }
+          if (countLinks(content) > 2) {
+            return ws.send(JSON.stringify({ kind: "error", tempId, message: "Messages can include up to two links." }))
+          }
+          if (repeatedRecently(`dm-text:${userId}`, content, WINDOWS.FIVE_MIN, 4)) {
+            return ws.send(JSON.stringify({ kind: "error", tempId, message: "You’ve sent that exact message a few times — try something new." }))
+          }
+        }
 
         if (typeof to !== "string" || to === userId) {
           return ws.send(JSON.stringify({ kind: "error", tempId, message: "You can't message that person" }))

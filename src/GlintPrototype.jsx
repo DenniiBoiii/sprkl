@@ -20,6 +20,7 @@ import { playCallEndSound, startConnectingSound, startRingtoneSound, stopAllCall
 import { hapticTap, hapticSelect, hapticSend, hapticSuccess, hapticWarning, hapticTick, isHapticsEnabled, setHapticsEnabled } from "./haptics";
 import glintLogo from "./assets/glint-logo.png";
 import "./liquid-glass"; // attaches window.liquidGlass (Chromium refraction + frosted fallback)
+import PhotoEditor from "./PhotoEditor";
 
 // ---------------------------------------------------------------------------
 // Pulse (feed) and Circles (stories) content, profiles, create, share,
@@ -236,8 +237,10 @@ function PhotoCarousel({ photos = [], alt = "", className, style, onIndexChange,
 
   useEffect(() => {
     setIndex((i) => (i >= count ? 0 : i));
-    setShowSwipeHint(count > 1);
-  }, [count]);
+    // Only the first Pulse card asks for a swipe. Resetting this to `count > 1`
+    // used to re-show the hint in circles, profiles and the photo viewer.
+    setShowSwipeHint(Boolean(hint) && count > 1);
+  }, [count, hint]);
   useEffect(() => { onIndexChange?.(index); }, [index, onIndexChange]);
 
   const go = (dir) => {
@@ -2736,14 +2739,23 @@ function EventsScreen({ events, currentUser, onRsvpChange, setPanelOpen, setCrea
       {/* Event list */}
       <div className="px-4 pb-6">
         {filteredEvents.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12">
-            <Calendar size={48} style={{ color: "var(--text-muted)", opacity: 0.5 }} />
-            <p className="font-body text-sm mt-3 text-center px-8" style={{ color: "var(--text-muted)" }}>
+          <div className="sparkle-field sparkle-field--panel rounded-3xl px-5 py-8">
+            <div className="flex items-center justify-center gap-3 mb-3" aria-hidden="true">
+              {[[PartyPopper, "#FF3D68"], [Music2, "#C2F277"], [Palette, "#A88CFF"], [Utensils, "#FFC24B"], [Dumbbell, "#3FAE88"]].map(([Icon, tint], i) => (
+                <span key={i} className="event-badge event-badge--ghost" style={{ "--badge-tint": tint }}>
+                  <Icon size={15} />
+                </span>
+              ))}
+            </div>
+            <p className="font-display text-[15px] font-bold text-center" style={{ color: "var(--text-primary)" }}>
+              {filter === "upcoming" ? "Nothing on the calendar yet" : filter === "my" ? "No RSVPs yet" : "No past events"}
+            </p>
+            <p className="font-body text-[12px] mt-1.5 text-center px-2" style={{ color: "var(--text-muted)" }}>
               {filter === "upcoming"
-                ? "No upcoming events yet. Be the first to create one!"
+                ? "Start something small — a listening party, a run, a zine swap. It only needs a time and a place."
                 : filter === "my"
-                ? "You haven’t RSVP’d to any events yet."
-                : "No past events to show."}
+                ? "Tap Interested or Going on an event and it lands here."
+                : "Past events stay here after they end."}
             </p>
           </div>
         ) : (
@@ -17854,12 +17866,23 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
   const [showMentionList, setShowMentionList] = useState(false);
   const MENTION_SUGGESTIONS = ["sam", "ada", "leo", "mia", "zoe", "kai", "una", "neo"];
   const [editedPhotos, setEditedPhotos] = useState(draft.photos || []);
+  // A GIF edit becomes a four-second loop. Video and photos can't be mixed in
+  // one post, so choosing a loop clears the photo set.
+  const [editedVideo, setEditedVideo] = useState(null);
+  const [editQueue, setEditQueue] = useState([]);
+  const [editFile, setEditFile] = useState(null);
+  const [photoPct, setPhotoPct] = useState(null);
   const [audienceId, setAudienceId] = useState("");
   const [audiences, setAudiences] = useState([]);
   const coverVideoRef = useRef(null);
   const photoEditRef = useRef(null);
   const isPhoto = draft.mediaType === "PHOTO";
-  const coverSrc = isPhoto ? api.mediaUrl(editedPhotos[0]?.key) : api.mediaUrl(coverKey || draft.thumbnailKey);
+  const coverSrc = editedVideo
+    ? api.mediaUrl(editedVideo.thumbnailKey)
+    : isPhoto
+    ? api.mediaUrl(editedPhotos[0]?.key)
+    : api.mediaUrl(coverKey || draft.thumbnailKey);
+  const loopSrc = editedVideo ? api.mediaUrl(editedVideo.videoKey) : null;
   const videoSrc = isPhoto ? null : api.mediaUrl(draft.videoKey);
 
   useEffect(() => {
@@ -17876,23 +17899,67 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
     setTagInput("");
   };
 
-  const handlePhotoEdit = async (e) => {
+  // Every picked photo opens the editor first; the upload happens from the
+  // flattened result, so nothing reaches the server before it is finished.
+  const handlePhotoEdit = (e) => {
     const picked = [...(e.target.files || [])].filter((f) => f.type.startsWith("image/")).slice(0, 10 - editedPhotos.length);
     e.target.value = "";
     if (picked.length === 0) return;
+    if (editedVideo) {
+      setError("Remove the 5s loop before adding photos.");
+      return;
+    }
+    setError(null);
+    setEditQueue(picked.map((file) => ({ file })));
+    setEditFile(picked[0]);
+  };
+
+  const cancelEdit = () => {
+    setEditQueue([]);
+    setEditFile(null);
+  };
+
+  const finishEdit = async (result) => {
+    if (!editFile || !result) return;
+    const target = editQueue[0] ?? { file: editFile };
+    const rest = editQueue.slice(1);
+    setEditQueue([]);
+    setEditFile(null);
     setBusy(true);
     setError(null);
     try {
-      const uploaded = [];
-      for (const file of picked) {
-        const res = await api.uploadPhoto(file);
-        uploaded.push({ key: res.photoKey, thumbnailKey: res.thumbnailKey });
+      if (result.kind === "video") {
+        // A loop is the whole post. Editing the only photo into a loop is
+        // fine (it replaces that photo); mixing a loop with other photos is
+        // not, because there is no carousel of videos.
+        const replacingOnlyPhoto = target.replaceIndex != null && editedPhotos.length === 1;
+        if (!replacingOnlyPhoto && editedPhotos.length > 0) {
+          throw new Error("Loops replace the whole post — remove the other photos first.");
+        }
+        const file = new File([result.blob], `edit-${Date.now()}.webm`, { type: result.blob.type || "video/webm" });
+        const res = await api.uploadVideo(file, { onProgress: (pct) => setPhotoPct(pct) });
+        setEditedPhotos([]);
+        setEditedVideo({ videoKey: res.videoKey, thumbnailKey: res.thumbnailKey });
+      } else {
+        const file = new File([result.blob], `edit-${Date.now()}.jpg`, { type: "image/jpeg" });
+        const res = await api.uploadPhoto(file, (pct) => setPhotoPct(pct));
+        const next = { key: res.photoKey, thumbnailKey: res.thumbnailKey };
+        setEditedPhotos((prev) => {
+          if (target.replaceIndex != null) {
+            return prev.map((p, i) => (i === target.replaceIndex ? next : p));
+          }
+          return [...prev, next].slice(0, 10);
+        });
       }
-      setEditedPhotos((prev) => [...prev, ...uploaded].slice(0, 10));
     } catch (err) {
-      setError(err.message || "Couldn’t upload those photos");
+      setError(err.message || "Couldn’t upload that edit");
     } finally {
       setBusy(false);
+      setPhotoPct(null);
+      if (rest.length > 0) {
+        setEditQueue(rest);
+        setEditFile(rest[0]);
+      }
     }
   };
 
@@ -17902,7 +17969,34 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
 
   // Capture a handful of real frames from the finished video. No data URL is
   // shown that didn't come out of the media itself.
+  const editExisting = async (index) => {
+    const photo = editedPhotos[index];
+    if (!photo?.key) { photoEditRef.current?.click(); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(api.mediaUrl(photo.key));
+      if (!res.ok) throw new Error("Couldn’t open that photo");
+      const blob = await res.blob();
+      const file = new File([blob], `photo-${index}.jpg`, { type: blob.type || "image/jpeg" });
+      setEditQueue([{ file, replaceIndex: index }]);
+      setEditFile(file);
+    } catch (err) {
+      setError(err.message || "Couldn’t open that photo for editing");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openCoverPicker = () => {
+    if (editedVideo) {
+      photoEditRef.current?.click();
+      return;
+    }
+    if (isPhoto && editedPhotos.length > 0) {
+      editExisting(0);
+      return;
+    }
     if (isPhoto) {
       photoEditRef.current?.click();
       return;
@@ -17956,7 +18050,7 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
   };
 
   const post = async () => {
-    if (isPhoto && editedPhotos.length === 0) {
+    if (!editedVideo && isPhoto && editedPhotos.length === 0) {
       setError("Add at least one photo.");
       return;
     }
@@ -17964,10 +18058,10 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
     onPostingStart?.();
     try {
       const created = await api.createPulse({
-        videoKey: isPhoto ? editedPhotos[0]?.key : draft.videoKey,
-        thumbnailKey: isPhoto ? editedPhotos[0]?.thumbnailKey : (coverKey || draft.thumbnailKey),
-        mediaType: isPhoto ? "PHOTO" : "VIDEO",
-        photos: isPhoto ? editedPhotos : undefined,
+        videoKey: editedVideo ? editedVideo.videoKey : (isPhoto ? editedPhotos[0]?.key : draft.videoKey),
+        thumbnailKey: editedVideo ? editedVideo.thumbnailKey : (isPhoto ? editedPhotos[0]?.thumbnailKey : (coverKey || draft.thumbnailKey)),
+        mediaType: editedVideo ? "VIDEO" : (isPhoto ? "PHOTO" : "VIDEO"),
+        photos: !editedVideo && isPhoto ? editedPhotos : undefined,
         caption: caption.trim() || null,
         audioLabel: draft.audioLabel || null,
         topics: draft.mode === "circle" ? [] : topics,
@@ -18000,12 +18094,29 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
             className="flex-1 min-h-[160px] rounded-2xl px-3.5 py-3 font-body text-[14px] outline-none resize-none"
             style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
           />
-          <button onClick={openCoverPicker} disabled={busy} aria-label={isPhoto ? "Photo preview" : "Edit cover"} className="relative flex-shrink-0 rounded-2xl overflow-hidden" style={{ width: 92, height: 160 }}>
-            {coverSrc && <img src={coverSrc} alt="" className="w-full h-full object-cover" />}
+          <div className="relative flex-shrink-0" style={{ width: 92, height: 160 }}>
+          <button onClick={openCoverPicker} disabled={busy} aria-label={editedVideo ? "Replace the loop" : isPhoto ? "Edit photo" : "Edit cover"} className="relative w-full h-full rounded-2xl overflow-hidden">
+            {editedVideo ? (
+              <video src={loopSrc} poster={coverSrc} muted loop autoPlay playsInline className="w-full h-full object-cover" />
+            ) : (
+              coverSrc && <img src={coverSrc} alt="" className="w-full h-full object-cover" />
+            )}
             <span className="absolute inset-x-0 bottom-0 py-1.5 text-center font-body text-[12px] font-semibold" style={{ background: "rgba(8,11,10,0.68)", color: "#fff" }}>
-              {isPhoto ? `${editedPhotos.length} photo${editedPhotos.length === 1 ? "" : "s"}` : "Edit cover"}
+              {editedVideo ? "5s loop" : isPhoto ? `${editedPhotos.length} photo${editedPhotos.length === 1 ? "" : "s"}` : "Edit cover"}
             </span>
           </button>
+          {!editedVideo && isPhoto && (
+            <button
+              onClick={() => photoEditRef.current?.click()}
+              disabled={busy}
+              aria-label="Add photos"
+              className="absolute top-1 right-1 w-7 h-7 rounded-full flex items-center justify-center press"
+              style={{ background: "rgba(8,11,10,0.74)", border: "1px solid rgba(255,255,255,0.2)" }}
+            >
+              <Plus size={14} color="#fff" />
+            </button>
+          )}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2 mb-4">
@@ -18078,10 +18189,21 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
 
         <div className="py-3 border-t" style={{ borderColor: "var(--hairline)" }}>
           <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>
-            {isPhoto
-              ? `${editedPhotos.length} photo${editedPhotos.length === 1 ? "" : "s"} · Pulse`
+            {editedVideo
+              ? `5s loop · ${draft.mode === "circle" ? "Circle" : "Pulse"}`
+              : isPhoto
+              ? `${editedPhotos.length} photo${editedPhotos.length === 1 ? "" : "s"} · ${draft.mode === "circle" ? "Circle" : "Pulse"}`
               : `Cover: ${coverKey ? "custom frame" : "auto from video"} · ${draft.duration?.toFixed(1)}s · ${draft.mode === "circle" ? "Circle" : "Pulse"}`}
           </p>
+          {editedVideo && (
+            <div className="flex items-center gap-2 mt-2">
+              <button onClick={() => photoEditRef.current?.click()} className="chip !text-[11px]"><Plus size={11} /> Add photos</button>
+              <button onClick={() => setEditedVideo(null)} className="chip !text-[11px]" style={{ color: "var(--danger)" }}><X size={11} /> Remove loop</button>
+            </div>
+          )}
+          {busy && photoPct !== null && (
+            <p className="font-body text-[11px] mt-1" style={{ color: "var(--glint-2)" }}>Uploading · {Math.round(photoPct)}%</p>
+          )}
         </div>
         {error && <p className="font-body text-[12px] mt-2" style={{ color: "var(--danger)" }}>{error}</p>}
       </div>
@@ -18092,6 +18214,14 @@ function PostDetails({ draft, onClose, onPosted, onPostingStart, onPostingEnd })
       </div>
 
       <input ref={photoEditRef} type="file" accept="image/*" multiple onChange={handlePhotoEdit} className="hidden" />
+
+      {editFile && (
+        <PhotoEditor
+          file={editFile}
+          onCancel={cancelEdit}
+          onSave={finishEdit}
+        />
+      )}
 
       {coverPicker && (
         <div className="absolute inset-0 z-50 flex flex-col justify-end" style={{ background: "rgba(8,11,10,0.72)" }} onClick={() => setCoverPicker(false)}>
@@ -18133,6 +18263,11 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
   const cancelledRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // Editing happens on the local file, before the photo is locked in.
+  const [editItem, setEditItem] = useState(null);
+  const [loop, setLoop] = useState(null);
+  const [editError, setEditError] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => () => {
     cancelledRef.current = true;
@@ -18172,7 +18307,50 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
 
+  const finishEdit = async ({ blob, kind }) => {
+    const item = editItem;
+    setEditItem(null);
+    if (!item) return;
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      if (kind === "video") {
+        const res = await api.uploadVideo(new File([blob], `loop-${Date.now()}.webm`, { type: blob.type || "video/webm" }));
+        setLoop({ videoKey: res.videoKey, thumbnailKey: res.thumbnailKey });
+      } else {
+        const res = await api.uploadPhoto(new File([blob], `edit-${Date.now()}.jpg`, { type: "image/jpeg" }));
+        const editedUrl = URL.createObjectURL(blob);
+        setItems((list) => list.map((it) => (it.previewUrl === item.previewUrl
+          ? { ...it, key: res.photoKey, thumbnailKey: res.thumbnailKey, editedUrl }
+          : it)));
+      }
+    } catch (err) {
+      setEditError(err.message || "Couldn’t save that edit");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const done = items.length > 0 && items.every((it) => it.key);
+
+  if (loop) {
+    return (
+      <PostDetails
+        draft={{
+          mediaType: "VIDEO",
+          videoKey: loop.videoKey,
+          thumbnailKey: loop.thumbnailKey,
+          duration: 5,
+          caption: "",
+          mode,
+        }}
+        onClose={onClose}
+        onPosted={(m, id) => onPosted?.(m, id)}
+        onPostingStart={onPostingStart}
+        onPostingEnd={onPostingEnd}
+      />
+    );
+  }
 
   if (done) {
     const photos = items.map((it) => ({ key: it.key, thumbnailKey: it.thumbnailKey }));
@@ -18212,7 +18390,7 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
         <div className="grid grid-cols-3 gap-2">
           {items.map((it, i) => (
             <div key={it.previewUrl} className="relative rounded-xl overflow-hidden aspect-[9/16]" style={{ border: "1px solid var(--hairline-strong)", background: "var(--surface)" }}>
-              <img src={it.previewUrl} alt={`Photo ${i + 1}`} className="w-full h-full object-cover" style={{ opacity: it.error ? 0.35 : 1 }} />
+              <img src={it.editedUrl || it.previewUrl} alt={`Photo ${i + 1}`} className="w-full h-full object-cover" style={{ opacity: it.error ? 0.35 : 1 }} />
               {!it.key && !it.error && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2" style={{ background: "rgba(6,10,8,0.55)" }}>
                   <Loader2 size={18} className="animate-spin" style={{ color: "var(--glint-1)" }} />
@@ -18233,6 +18411,17 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
               >
                 <X size={13} color="#fff" />
               </button>
+              {it.key && !it.error && (
+                <button
+                  onClick={() => { setEditError(null); setEditItem(it); }}
+                  aria-label={`Edit photo ${i + 1}`}
+                  className="press absolute bottom-1 left-1 h-7 px-2 rounded-full flex items-center gap-1"
+                  style={{ background: "rgba(0,0,0,0.66)", color: "#fff" }}
+                >
+                  <Pencil size={11} />
+                  <span className="font-body text-[10px] font-semibold">Edit</span>
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -18242,7 +18431,19 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
             ? "Some photos didn't upload. Retry them, or remove them and post the rest."
             : `Uploading ${Math.min(uploadedCount + 1, items.length)} of ${items.length}… Photos are re-encoded and stripped of location data.`}
         </p>
+        {editError && <p className="font-body text-[12px] mt-2" style={{ color: "var(--danger)" }}>{editError}</p>}
+        <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>
+          Tap Edit on a photo to add text, stickers or a GIF before you post.
+        </p>
       </div>
+
+      {editItem && (
+        <PhotoEditor
+          file={editItem.file}
+          onCancel={() => setEditItem(null)}
+          onSave={finishEdit}
+        />
+      )}
 
       <div className="flex gap-3 px-4 py-3 border-t" style={{ borderColor: "var(--hairline)" }}>
         <button onClick={onClose} className="chip flex-1 h-12">Cancel</button>
@@ -18268,12 +18469,70 @@ function PhotoComposer({ files, mode = "pulse", onClose, onPosted, onPostingStar
   );
 }
 
+// A profile link is shown, never trusted. The chip opens an interstitial with
+// the host in plain text (punycode stays visible, so lookalike domains can't
+// hide behind pretty Unicode), and only an explicit Continue leaves the app.
+function ProfileLink({ url }) {
+  const [open, setOpen] = useState(false);
+  let parsed = null;
+  try { parsed = new URL(url); } catch { return null; }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const host = parsed.hostname;
+  const puny = host.includes("xn--");
+  return (
+    <>
+      <button
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full mt-2 press"
+        style={{ background: "var(--surface)", border: "1px solid var(--hairline-strong)", color: "var(--text-primary)" }}
+        aria-label={`Open link to ${host}`}
+      >
+        <Globe size={12} style={{ color: "var(--glint-1)" }} />
+        <span className="font-body text-[12px] font-semibold max-w-[220px] truncate">{host}</span>
+        <Lock size={10} style={{ color: "var(--text-muted)" }} />
+      </button>
+
+      {open && (
+        <div className="absolute inset-0 z-[80] flex flex-col justify-end" style={{ background: "rgba(0,0,0,0.72)" }} onClick={() => setOpen(false)}>
+          <div className="rounded-t-3xl px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+18px)]" style={{ background: "var(--surface)", borderTop: "1px solid var(--hairline-strong)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="w-9 h-1 rounded-full mx-auto mb-3" style={{ background: "var(--hairline-strong)" }} />
+            <p className="font-body text-[10px] font-bold uppercase tracking-[0.1em]" style={{ color: "var(--text-muted)" }}>Leaving sprkl</p>
+            <p className="font-display text-[22px] font-bold mt-1 break-all" style={{ color: "var(--text-primary)", letterSpacing: "-0.01em" }}>{host}</p>
+            <p className="font-body text-[12px] mt-2 break-all" style={{ color: "var(--text-muted)" }}>{parsed.toString()}</p>
+
+            <div className="rounded-2xl p-3 mt-3" style={{ background: "var(--void)", border: "1px solid var(--hairline)" }}>
+              <p className="font-body text-[12px]" style={{ color: "var(--text-primary)" }}>
+                This link belongs to the person who posted it. sprkl doesn’t check where it goes, and it can change without notice.
+              </p>
+              {puny && (
+                <p className="font-body text-[12px] mt-2" style={{ color: "var(--danger)" }}>
+                  This address uses non-Latin characters (“{host}”). Lookalike domains are a common phishing trick — check the spelling before continuing.
+                </p>
+              )}
+            </div>
+
+            <div className="flex gap-2 mt-3">
+              <button onClick={() => setOpen(false)} className="chip flex-1 h-11 justify-center">Stay here</button>
+              <button
+                onClick={() => { setOpen(false); window.open(parsed.toString(), "_blank", "noopener,noreferrer"); }}
+                className="chip chip--solid flex-1 h-11 justify-center"
+              >
+                <ExternalLink size={13} /> Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, onOpenModerationQueue, onMeUpdated, onOpenDraft, onOpenUser, currentUser, applyTheme, applyFontPair, applyProfileStyle, uploadBanner, clearBanner, uploadAvatar, clearAvatar, passport, stampDesigns, onCollectStamp, uploadingPost, processingId, profileRefresh, onOpenVideo }) {
   const [sub, setSub] = useState("uploads");
   const [stats, setStats] = useState(null);
   const [listSheet, setListSheet] = useState(null); // { type: 'followers' | 'following' } | null
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ displayName: "", bio: "" });
+  const [form, setForm] = useState({ displayName: "", bio: "", website: "" });
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState(null);
   const [drafts, setDrafts] = useState([]);
@@ -18431,7 +18690,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
   }, [uploadingPost, currentUser.id]);
 
   const startEdit = () => {
-    setForm({ displayName: currentUser.displayName ?? "", bio: currentUser.bio ?? "" });
+    setForm({ displayName: currentUser.displayName ?? "", bio: currentUser.bio ?? "", website: currentUser.website ?? "" });
     setEditError(null);
     setEditing(true);
   };
@@ -18486,7 +18745,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
     setSaving(true);
     setEditError(null);
     try {
-      const updated = await api.updateMe({ displayName: form.displayName, bio: form.bio });
+      const updated = await api.updateMe({ displayName: form.displayName, bio: form.bio, website: form.website.trim() || null });
       onMeUpdated?.(updated);
       setEditing(false);
     } catch (err) {
@@ -18578,6 +18837,7 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
           <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-primary)" }}>{currentUser.displayName}</p>
         )}
         <p className="font-body text-[12px] mt-1 text-center max-w-[260px] text-pretty" style={{ color: "var(--text-muted)" }}>{currentUser.bio || "tap edit to add a bio"}</p>
+        {currentUser.website && <ProfileLink url={currentUser.website} />}
 
         <div className="flex items-center gap-6 mt-4">
           <button className="flex flex-col items-center" onClick={() => { setSub("uploads"); document.querySelector('[aria-label="Profile section"]')?.scrollIntoView({ behavior: "smooth", block: "center" }); }} aria-label="View uploads">
@@ -18794,6 +19054,21 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
               className="w-full rounded-2xl px-4 py-3 font-body text-sm outline-none resize-none"
               style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
             />
+            <div className="mt-3">
+              <input
+                value={form.website}
+                onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
+                placeholder="Link (optional) — yourname.com"
+                inputMode="url"
+                maxLength={200}
+                aria-label="Profile link"
+                className="w-full rounded-2xl px-4 py-3 font-body text-sm outline-none"
+                style={{ background: "var(--void)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
+              />
+              <p className="font-body text-[11px] mt-1.5 px-1" style={{ color: "var(--text-muted)" }}>
+                One link, shown with a warning before anyone leaves sprkl. Shortened links aren’t allowed.
+              </p>
+            </div>
             <div className="mt-3 rounded-2xl px-3.5 py-3" style={{ background: "var(--void)", border: "1px solid var(--hairline-strong)" }}>
               <p className="font-body text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>Profile anthem</p>
               {currentUser.anthemTrackId ? (
@@ -19683,6 +19958,7 @@ function UserProfileScreen({ userId, onClose, onOpenPulse, onFollowChange, onOpe
                 <p className="font-body text-[12px] mt-0.5" style={{ color: "var(--text-primary)" }}>{profile.displayName}</p>
               )}
               {profile.bio && <p className="font-body text-[12px] mt-1 text-center text-pretty" style={{ color: "var(--text-muted)" }}>{profile.bio}</p>}
+              {profile.website && <ProfileLink url={profile.website} />}
               {!profile.isMe && (profile.online || profile.lastSeenAt) && (
                 <p className="font-body text-[11px] mt-1 flex items-center justify-center gap-1.5" style={{ color: "var(--text-muted)" }}>
                   <PresenceDot online={profile.online} size={8} />

@@ -1848,3 +1848,36 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
 @media (prefers-reduced-motion: reduce) {
   .sparkle-field::after { animation: none; }
 }
+
+/* Compact ghost badges for the Events empty state. */
+.event-badge--ghost {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--badge-tint) 18%, transparent);
+  color: var(--badge-tint);
+  box-shadow: none;
+}
+
+/* Photo editor chrome. */
+.editor-tool {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--void);
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
+  flex: none;
+}
+.editor-tool:active { transform: scale(0.95); }
+.editor-tool--danger { color: var(--danger); }
+.editor-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  flex: none;
+}
+.spin { animation: spin 900ms linear infinite; }

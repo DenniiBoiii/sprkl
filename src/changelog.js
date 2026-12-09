@@ -4,6 +4,19 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.65",
+    date: "2026-12-09",
+    title: "Edit before you post",
+    items: [
+      "Photos can be edited before they go out: add text in two typefaces, stickers from the sprkl set, a GIF, a second photo as a sticker, or draw with a finger. The editor works for pulses and circles, on new photos and on a photo you already uploaded.",
+      "A GIF turns the edit into a five-second looping clip, because a still image can’t carry animation. Everything else exports as a 9:16 photo.",
+      "Photos open with the editor’s bounce and swipe hint only on the first Pulse card — circles and profiles no longer show it.",
+      "Events got the same sparkle field as the empty circles panel, plus category icons and a proper empty state.",
+      "Profiles can show one link, with a ‘leaving sprkl’ interstitial, visible hostname, no referrer and no shortened links. Five changes a day.",
+      "Spam limits: velocity caps for comments, posts and DMs, duplicate-text detection, link and mention caps, and a first-day friction window for new accounts. Each rejection explains itself.",
+    ],
+  },
+  {
     version: "1.2.64",
     date: "2026-12-09",
     title: "Call effects polish",

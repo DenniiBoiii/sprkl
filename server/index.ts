@@ -10,6 +10,7 @@ import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
 import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
+import { take, repeatedRecently, countLinks, countMentions, normalizeWebsite, WINDOWS } from "./limits"
 import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts, getLiveInfo } from "./dm"
 import { sendPushToUser } from "./push"
 import { startCircleExpiryJob } from "./expiry"
@@ -106,7 +107,7 @@ const PORT = process.env.PORT ? Number(process.env.PORT) : 3001
 // Shape returned to the client for the authenticated user. Shared so signup,
 // login, /auth/me, and profile edits all stay in sync.
 const PUBLIC_USER_SELECT = {
-  id: true, username: true, displayName: true, avatarUrl: true, bio: true,
+  id: true, username: true, displayName: true, avatarUrl: true, bio: true, website: true,
   mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true,
   feedMode: true, hideEngagementCounts: true, isPrivate: true,
   genderIdentity: true,
@@ -1017,7 +1018,7 @@ app.get("/users/:id", optionalAuth, async (req: Request, res: Response) => {
     // Theme/style fields are included so a visiting user sees the owner's
     // "vibe" — their colours, fonts, frame and banner render for everyone.
     select: {
-      id: true, username: true, displayName: true, bio: true, avatarUrl: true, createdAt: true, isPrivate: true,
+      id: true, username: true, displayName: true, bio: true, website: true, avatarUrl: true, createdAt: true, isPrivate: true,
       themeGlint1: true, themeGlint2: true, fontDisplay: true, fontBody: true,
       frame: true, banner: true, bannerUrl: true,
       bannerFocus: true, bannerFocusX: true, bannerZoom: true,
@@ -1151,6 +1152,10 @@ app.get("/users/:id/following", optionalAuth, async (req: Request, res: Response
 // POST /follows — follow a user, or request to follow when their account is
 // private. Idempotent: re-following / re-requesting no-ops.
 app.post("/follows", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+  const followLimit = take(`follow:${req.user!.id}`, 60, WINDOWS.HOUR)
+  if (!followLimit.ok) {
+    return res.status(429).json({ error: `that’s a lot of follows at once — try again in ${Math.ceil(followLimit.retryAfter / 60)} minutes` })
+  }
   const { followedId } = req.body ?? {}
   if (!followedId) return res.status(400).json({ error: "followedId is required" })
   if (followedId === req.user!.id) return res.status(400).json({ error: "you can't follow yourself" })
@@ -2306,10 +2311,24 @@ app.patch("/me", requireAuth, async (req: Request, res: Response) => {
     data.avatarUrl = avatarUrl
   }
 
+  // One profile link. Rate-limited because link swaps are the cheapest way to
+  // turn a dormant account into a scam redirect; the client still warns before
+  // anyone leaves sprkl, and the link is never treated as verified.
+  if (req.body?.website !== undefined) {
+    const normalized = normalizeWebsite(req.body.website)
+    if ("error" in normalized) return res.status(400).json({ error: normalized.error })
+    const limit = take(`website:${req.user!.id}`, 5, WINDOWS.DAY)
+    if (!limit.ok) {
+      return res.status(429).json({ error: `that link changed too often — try again in ${Math.ceil(limit.retryAfter / 60)} minutes` })
+    }
+    data.website = normalized.url
+    data.websiteUpdatedAt = new Date()
+  }
+
   const updated = await prisma.user.update({
     where: { id: req.user!.id },
     data,
-    select: { id: true, username: true, displayName: true, avatarUrl: true, bio: true, mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true, feedMode: true, hideEngagementCounts: true },
+    select: { id: true, username: true, displayName: true, avatarUrl: true, bio: true, website: true, mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true, feedMode: true, hideEngagementCounts: true },
   })
 
   res.json(updated)
@@ -2982,6 +3001,20 @@ app.get("/media/*", (req: Request, res: Response) => {
 app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
   const { videoKey, thumbnailKey, caption, audioLabel, topics, hashtags, circle, aiScan, mediaType, photos, audienceId } = req.body ?? {}
 
+  const posterAgeHours = (Date.now() - new Date(req.user!.createdAt ?? 0).getTime()) / 3600000
+  const newPoster = posterAgeHours < 24
+  if (typeof caption === "string" && countLinks(caption) > (newPoster ? 1 : 3)) {
+    return res.status(400).json({ error: newPoster ? "new accounts can include one link in a post" : "posts can include up to three links" })
+  }
+  const postBurst = take(`post:${req.user!.id}:m`, 3, WINDOWS.FIVE_MIN)
+  if (!postBurst.ok) return res.status(429).json({ error: `that’s a fast posting run — try again in ${postBurst.retryAfter}s` })
+  const postHour = take(`post:${req.user!.id}:h`, newPoster ? 3 : 12, WINDOWS.HOUR)
+  if (!postHour.ok) {
+    return res.status(429).json({ error: newPoster
+      ? "new accounts can post three times an hour. Your next post unlocks shortly."
+      : "you’ve posted a lot this hour — take a pause." })
+  }
+
   // Photo carousels arrive as [{ key, thumbnailKey }, …] from /media/photo.
   // The first slide doubles as the pulse's poster (videoKey/thumbnailKey), so
   // every existing consumer keeps working without knowing about carousels.
@@ -3347,6 +3380,43 @@ app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: R
     } else if (!/^[a-z0-9-]{1,40}$/.test(content)) {
       return res.status(400).json({ error: "sticker content must be a sticker URL or id" })
     }
+  }
+
+  const commenter = req.user!
+  const ageHours = (Date.now() - new Date(commenter.createdAt ?? 0).getTime()) / 3600000
+  const fresh = ageHours < 24
+
+  if (commentType === CommentType.TEXT) {
+    // Links in comments are capped; accounts younger than a day can't post one
+    // at all. This is the single most effective anti-spam gate we can ship
+    // without reading people's messages.
+    const linkCap = fresh ? 0 : 1
+    if (countLinks(content) > linkCap) {
+      return res.status(400).json({ error: fresh
+        ? "new accounts can’t post links in comments yet — link after your first day"
+        : "comments can include one link" })
+    }
+    if (countMentions(content) > 5) {
+      return res.status(400).json({ error: "comments can mention up to five people" })
+    }
+    if (repeatedRecently(commenter.id, content)) {
+      return res.status(429).json({ error: "you just posted that — say something new" })
+    }
+  }
+
+  const burst = take(`comment:${commenter.id}`, fresh ? 8 : 20, WINDOWS.FIVE_MIN)
+  if (!burst.ok) {
+    return res.status(429).json({ error: `you’re commenting quickly — try again in ${burst.retryAfter}s` })
+  }
+  const hourly = take(`comment-hour:${commenter.id}`, fresh ? 30 : 120, WINDOWS.HOUR)
+  if (!hourly.ok) {
+    return res.status(429).json({ error: "that’s a lot of comments for one hour. Take a breath and come back." })
+  }
+  // Per-thread slow mode, so one person can't fill a comment section in a
+  // minute. Replies count against the same thread.
+  const slow = take(`comment-thread:${commenter.id}:${pulseId}`, 1, 4000)
+  if (!slow.ok) {
+    return res.status(429).json({ error: `one comment every few seconds in a thread — wait ${slow.retryAfter}s` })
   }
 
   const pulse = await prisma.pulse.findUnique({ where: { id: pulseId } })
@@ -3864,6 +3934,13 @@ async function getResourcePreview(resource: string, resourceId: string) {
 // via the schema's unique constraint.
 app.post("/reports", requireAuth, async (req: Request, res: Response) => {
   const { resource, resourceId, reason, details } = req.body ?? {}
+
+  // Reports are useful; report flooding is a weapon. Cap the volume, and the
+  // suppression threshold below still needs a handful of *distinct* reporters.
+  const reportLimit = take(`report:${req.user!.id}`, 20, WINDOWS.HOUR)
+  if (!reportLimit.ok) {
+    return res.status(429).json({ error: "you’ve sent a lot of reports this hour — the queue has them." })
+  }
 
   if (resource !== "Pulse" && resource !== "Comment") {
     return res.status(400).json({ error: "resource must be Pulse or Comment" })
