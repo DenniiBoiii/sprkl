@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.74",
+    date: "2026-12-10",
+    title: "Requests you can read",
+    items: [
+      "Message requests can be marked read without accepting or declining. The row leaves the queue, the sender is not notified, and their messages stay gated until you accept.",
+      "The inbox badge drops immediately when a request is read or deleted.",
+      "Group calls keep a participant’s tile for up to eight seconds after a disconnect, so a brief ICE blip no longer drops the person on the first event.",
+    ],
+  },
+  {
     version: "1.2.73",
     date: "2026-12-10",
     title: "Call looks",

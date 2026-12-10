@@ -259,6 +259,7 @@ const ARTICLES = [
     body: (
       <>
         <p>Open <strong>Messages</strong> from the dock or the desktop rail. The inbox has four views: <strong>Chats</strong> for private threads, <strong>Groups</strong> for group chats, <strong>Requests</strong> for people you do not follow yet, and <strong>Calls</strong> for call history. Swipe left or right across the list to move between them, or tap the switch.</p>
+        <p>A request can be accepted, deleted, or marked read. Mark read dismisses the row without notifying the sender; the messages stay gated until you accept. Delete blocks that first message thread.</p>
         <h3>One-to-one</h3>
         <p>Tap a person to open the thread. Messages send over a WebSocket, so they arrive live when the app is open. Press the phone or video control in the thread header to start a call.</p>
         <h3>Threads and folders</h3>
@@ -267,7 +268,7 @@ const ARTICLES = [
         <h3>Groups</h3>
         <p>Press <strong>New message</strong>, then <strong>New group</strong>, give the group a name, and select people. Group messages live in the <strong>Groups</strong> tab so they do not push private chats down. The owner can remove the group; members can leave it.</p>
         <h3>Group calls</h3>
-        <p>Open a group and press the phone or video control. Every member gets an incoming group call. People who join are added to a small peer-to-peer mesh, with video tiles or avatars depending on the call type. The host ending the call ends it for everyone.</p>
+        <p>Open a group and press the phone or video control. Every member gets an incoming group call. People who join are added to a small peer-to-peer mesh, with video tiles or avatars depending on the call type. The host ending the call ends it for everyone. A brief connection blip keeps a tile for a few seconds before it is removed, so small network drops do not drop the person.</p>
         <h3>Online status</h3>
         <p>A green dot means the person has the app connected. The thread header and profile show <strong>Online</strong>, or <strong>Active 5m ago</strong> from their last connection. Status appears only inside Messages and on profiles, not in public posts.</p>
         <h3>Call history</h3>

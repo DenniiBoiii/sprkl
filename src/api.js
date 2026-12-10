@@ -696,6 +696,10 @@ export function declineMessageRequest(id) {
   return request(`/dm/requests/${id}/decline`, { method: "POST" });
 }
 
+export function markMessageRequestRead(id) {
+  return request(`/dm/requests/${id}/read`, { method: "POST" });
+}
+
 export function getThread(userId) {
   return request(`/dm/thread/${userId}`);
 }

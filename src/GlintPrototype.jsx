@@ -4261,8 +4261,24 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
     try {
       await api.declineMessageRequest(request.id);
       setRequests((list) => list.filter((r) => r.id !== request.id));
+      onUnreadRefresh?.();
     } catch (err) {
       setRequestsError(err.message || "Couldn’t decline that request");
+    } finally {
+      setRequestBusy(null);
+    }
+  };
+
+  const readRequest = async (request) => {
+    setRequestBusy(request.id);
+    setRequestsError(null);
+    try {
+      await api.markMessageRequestRead(request.id);
+      setRequests((list) => list.filter((r) => r.id !== request.id));
+      onUnreadRefresh?.();
+      toast("Request marked read. Messages stay gated until you accept.");
+    } catch (err) {
+      setRequestsError(err.message || "Couldn’t mark that request as read");
     } finally {
       setRequestBusy(null);
     }
@@ -5328,6 +5344,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
                     </div>
                     <div className="request-row__actions">
                       <button onClick={() => setRequestConfirm(r)} disabled={requestBusy === r.id} className="chip chip--solid !py-1 !px-2.5 !text-[11px]">Accept</button>
+                      <button onClick={() => readRequest(r)} disabled={requestBusy === r.id} aria-label={`Mark ${name}’s request as read`} className="chip !py-1 !px-2 !text-[11px]"><Eye size={13} /></button>
                       <button onClick={() => declineRequest(r)} disabled={requestBusy === r.id} className="chip !py-1 !px-2.5 !text-[11px]">Delete</button>
                     </div>
                   </div>
@@ -5645,6 +5662,7 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const localStreamRef = useRef(null);
   const pcsRef = useRef(new Map());
   const pendingIceRef = useRef(new Map());
+  const disconnectTimersRef = useRef(new Map());
   const endedRef = useRef(false);
   const endSoundPlayedRef = useRef(false);
 
@@ -5778,6 +5796,8 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     audioCtxRef.current = null;
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
+    for (const timer of disconnectTimersRef.current.values()) clearTimeout(timer);
+    disconnectTimersRef.current.clear();
     for (const pc of pcsRef.current.values()) { try { pc.close(); } catch { /* noop */ } }
     pcsRef.current.clear();
     onCloseRef.current?.();
@@ -5800,14 +5820,26 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       setStatus("active");
     };
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        const timer = disconnectTimersRef.current.get(peerId);
+        if (timer) { clearTimeout(timer); disconnectTimersRef.current.delete(peerId); }
+      }
       if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
-        try { pc.close(); } catch { /* noop */ }
-        pcsRef.current.delete(peerId);
-        setPeers((prev) => {
-          const next = { ...prev };
-          delete next[peerId];
-          return next;
-        });
+        if (disconnectTimersRef.current.has(peerId)) return;
+        // A brief ICE blip can heal itself. Give the mesh a few seconds before
+        // dropping the tile, instead of closing the peer on the first event.
+        const timer = setTimeout(() => {
+          disconnectTimersRef.current.delete(peerId);
+          if (pc.connectionState === "connected") return;
+          try { pc.close(); } catch { /* noop */ }
+          pcsRef.current.delete(peerId);
+          setPeers((prev) => {
+            const next = { ...prev };
+            delete next[peerId];
+            return next;
+          });
+        }, pc.connectionState === "failed" ? 2500 : 8000);
+        disconnectTimersRef.current.set(peerId, timer);
       }
     };
     return pc;

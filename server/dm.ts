@@ -1495,6 +1495,18 @@ export function registerDmRoutes(
     res.json({ ok: true, partner: { ...request.sender, ...presenceView(request.sender) } })
   })
 
+  // POST /dm/requests/:id/read, dismiss a request without accepting or
+  // declining it. The sender is not told, and future messages stay gated.
+  app.post("/dm/requests/:id/read", requireAuth, async (req: Request, res: Response) => {
+    const me = req.user!.id
+    const request = await prisma.messageRequest.findUnique({ where: { id: req.params.id }, select: { id: true, recipientId: true, status: true } })
+    if (!request || request.recipientId !== me) return res.status(404).json({ error: "request not found" })
+    if (request.status === "PENDING") {
+      await prisma.messageRequest.update({ where: { id: request.id }, data: { status: "READ", respondedAt: new Date() } })
+    }
+    res.json({ ok: true })
+  })
+
   // POST /dm/requests/:id/decline, recipient says no. The sender is told, and
   // further messages are blocked by the send handler.
   app.post("/dm/requests/:id/decline", requireAuth, async (req: Request, res: Response) => {
