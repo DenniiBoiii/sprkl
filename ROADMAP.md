@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-10. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-11. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Release policy
@@ -24,6 +24,23 @@ changelog entry or download link exists before then.
 - Docs cover self-hosting, moderation, data export/delete, and an incident
   contact.
 - A public launch checklist exists with named owners.
+
+## Distribution
+
+**Status: Android builds are signed with our own key and ship from our own
+repository. Store accounts are pending.**
+
+- v1.2.76 replaced the Android debug key with a release key
+  (`CN=sprkl`, SHA-256 `0F:95:9C:D0:...:F5:B1`). Builds before it cannot update
+  over it and need one uninstall.
+- The self-hosted F-Droid compatible repository is live at
+  `https://sprkl.site/fdroid/repo`, refreshed every six hours by
+  `sprkl-fdroid-sync.sh` from the published manifest.
+- The official F-Droid MR (!61454) was closed on 2026-12-10: the template was
+  not followed and the app has not been in public for three months. Resubmit
+  after 2027-03-04 with the template completed.
+- Google Play and Apple developer accounts are waiting on funds. Play needs the
+  same release key; Apple needs a paid team for TestFlight.
 
 ## Now / next
 
