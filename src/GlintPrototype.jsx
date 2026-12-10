@@ -5161,8 +5161,8 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
 
   return (
     <div className="absolute inset-0 z-30 flex flex-col" style={{ background: "var(--void)" }}>
-      <div className="flex items-center gap-2 px-3 pt-3 pb-2 border-b" style={{ borderColor: "var(--hairline)" }}>
-        <button onClick={onClose} aria-label="Close" className="icon-button flex-shrink-0"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+      <div className="flex items-center gap-1.5 px-2.5 pt-3 pb-2 border-b" style={{ borderColor: "var(--hairline)" }}>
+        <button onClick={onClose} aria-label="Close" className="icon-button flex-shrink-0" style={{ width: 36, height: 36 }}><ArrowLeft size={19} style={{ color: "var(--text-primary)" }} /></button>
         <div className="feed-switch feed-switch--header" role="group" aria-label="Inbox view">
           {[["chats", "Chats"], ["groups", "Groups"], ["requests", "Requests"], ["calls", "Calls"]].map(([id, label]) => (
             <button
@@ -5181,7 +5181,7 @@ function MessagesPanel({ onClose, currentUser, initialPartnerId, onUnreadRefresh
           onClick={() => { setComposeQuery(""); setComposeResults(null); setComposeOpen(true); }}
           aria-label="New message"
           className="icon-button flex-shrink-0"
-          style={{ width: 38, height: 38, background: "var(--accent-faint)" }}
+          style={{ width: 34, height: 34, background: "var(--accent-faint)" }}
         >
           <Plus size={18} style={{ color: "var(--glint-1)" }} />
         </button>

@@ -4,6 +4,15 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.75",
+    date: "2026-12-10",
+    title: "A header that fits",
+    items: [
+      "The Messages top bar now sizes Chats, Groups, Requests and Calls to the available width, so the switch no longer hangs off the sides on narrow phones or with a wide theme font.",
+      "The back and compose buttons are slightly smaller to make room, and the request count badge is more compact.",
+    ],
+  },
+  {
     version: "1.2.74",
     date: "2026-12-10",
     title: "Requests you can read",
