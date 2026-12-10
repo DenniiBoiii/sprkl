@@ -32,3 +32,8 @@ android/app/src/main/assets/public/
 ios/App/App/public/
 test_scan.mjs
 glint-prototype.jsx
+
+# Release keystore credentials (never commit)
+android/keystore.properties
+*.jks
+*.keystore

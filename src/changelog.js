@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.76",
+    date: "2026-12-11",
+    title: "Signed in our own name",
+    items: [
+      "Android builds are now signed with a dedicated sprkl release key instead of the Android debug key, so updates can be verified as ours.",
+      "sprkl has its own app repository at sprkl.site/fdroid. Add it once and new builds arrive as normal updates, with no store account.",
+      "Because the signing key changed, this build cannot install over 1.2.75. Uninstall the old app first, then install 1.2.76. Your account and messages stay on the server.",
+    ],
+  },
+  {
     version: "1.2.75",
     date: "2026-12-10",
     title: "A header that fits",

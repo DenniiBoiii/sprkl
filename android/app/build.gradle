@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// Release signing. The keystore lives outside the repo (see FDROID.md); when
+// it is absent the release APK stays unsigned, so CI and other machines still
+// build without secrets.
+def signingProps = new Properties()
+def signingPropsFile = file(System.getenv("SPRKL_KEYSTORE_PROPERTIES") ?: "${rootDir}/keystore.properties")
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+def releaseStore = System.getenv("SPRKL_KEYSTORE") ?: signingProps.getProperty("storeFile")
+def releaseStorePass = System.getenv("SPRKL_KEYSTORE_PASSWORD") ?: signingProps.getProperty("storePassword")
+def releaseKeyAlias = System.getenv("SPRKL_KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
+def releaseKeyPass = System.getenv("SPRKL_KEY_PASSWORD") ?: signingProps.getProperty("keyPassword")
+
 android {
     namespace = "com.sprkl.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +20,8 @@ android {
         applicationId "com.sprkl.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 95
-        versionName "1.2.75"
+        versionCode 96
+        versionName "1.2.76"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,10 +29,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (releaseStore) {
+                storeFile file(releaseStore)
+                storePassword releaseStorePass
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPass
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (releaseStore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

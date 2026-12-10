@@ -72,6 +72,9 @@ services:
       # certs, and Let's Encrypt rate-limits that.
       - caddy_data:/data
       - caddy_config:/config
+      # Self-hosted F-Droid compatible repo. The host copies new APKs in and
+      # re-signs the index; Caddy serves it read-only at /fdroid/repo.
+      - /srv/sprkl-fdroid/repo:/srv/fdroid/repo:ro
 
 volumes:
   pgdata:

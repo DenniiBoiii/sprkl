@@ -88,3 +88,41 @@ cd android && ./gradlew assembleRelease
 - **Reproducibility:** the web bundle is generated in `prebuild`. F-Droid may
   ask for a second build to compare; the source is deterministic apart from
   dependency downloads.
+
+## Our own repository
+
+Android builds are also published from an F-Droid compatible repository that
+we sign and host ourselves. Users add it once in F-Droid or Droid-ify:
+
+- URL: <https://sprkl.site/fdroid/repo>
+- Fingerprint: `E9:01:A4:0B:1E:41:16:35:42:79:C9:0A:99:7D:1A:46:99:E5:F6:81:1A:6E:3D:11:EF:F8:7B:AF:6E:20:6E:72`
+
+The index is signed by a repository key that is separate from the APK signing
+key, so rotating one does not invalidate the other.
+
+How it is maintained:
+
+- `/srv/sprkl-fdroid` holds `config.yml`, `repo/`, `metadata/` and the index key.
+- `/usr/local/sbin/sprkl-fdroid-sync.sh` reads `/downloads/manifest.json`, refuses
+  anything that is not `com.sprkl.app`, keeps the four newest APKs and reruns
+  `fdroid update -q -c`.
+- `/etc/cron.d/sprkl-fdroid` runs that script every six hours.
+- The web container mounts `repo/` read-only at `/srv/fdroid/repo`, so Caddy
+  serves it at the URL above with the same certificate as the site.
+
+## Signing keys
+
+Two keys matter:
+
+- **APK key** at `~/.sprkl/sprkl-release.jks`, alias `sprkl`, described by
+  `~/.sprkl/keystore.properties`. Gradle reads it through
+  `SPRKL_KEYSTORE_PROPERTIES`; without that variable the release APK builds
+  unsigned, which is what CI does.
+- **Index key** at `/srv/sprkl-fdroid/repo-keystore.jks` on the server.
+
+Back up the APK key offline, in two places. If it is lost, existing installs
+can never update again and the package has to ship under a new identity. Losing
+the index key only means users re-add the repository.
+
+The APK key replaced the Android debug key in 1.2.76. Installs from 1.2.75 and
+earlier cannot update over it; they need one uninstall and reinstall.

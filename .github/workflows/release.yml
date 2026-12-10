@@ -14,11 +14,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # public/downloads keeps a few older builds so the site can still serve
+      # them, so stage only the files that match this tag. Otherwise every
+      # release would republish the whole archive.
+      - name: Stage release assets
+        run: |
+          mkdir -p release
+          cp public/downloads/*"${GITHUB_REF_NAME}"*.apk release/ 2>/dev/null || true
+          cp public/downloads/*"${GITHUB_REF_NAME}"*.ipa release/ 2>/dev/null || true
+          ls -la release
+
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           fail_on_unmatched_files: false
-          files: |
-            public/downloads/sprkl-android-v*.apk
-            public/downloads/sprkl-ios-v*.ipa
+          files: release/*

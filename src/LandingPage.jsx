@@ -502,6 +502,11 @@ export default function LandingPage() {
               </ol>
               <p>TestFlight needs a paid Apple Developer account. Sideloadly is the free local-testing route.</p>
             </details>
+            <details>
+              <summary>How do Android updates work without a store?</summary>
+              <p>sprkl runs its own app repository. Add it once in F-Droid or Droid-ify under Settings, Repositories, and new builds arrive as normal updates.</p>
+              <p><a href="https://sprkl.site/fdroid/repo?fingerprint=E901A40B1E4116354279C90A997D1A4699E5F6811A6E3D11EFF87BAF6E206E72" target="_blank" rel="noreferrer">sprkl.site/fdroid/repo</a></p>
+            </details>
           </div>
         </section>
 
