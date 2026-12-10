@@ -81,3 +81,31 @@ recipe installs Node 22 through NodeSource before `npm ci`.
 F-Droid signs the APK with its own key. It cannot upgrade over the sideload
 APK from GitHub; users switching must uninstall the sideload build once.
 Future F-Droid updates are automatic through the store.
+
+## Status
+
+MR [!61454](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61454) was
+closed on 2026-12-10 by `linsui` with two reasons:
+
+- The merge request template was not followed.
+- The app has not been developed in public for three months.
+
+The inclusion policy allows an exception when an app is proven to have users
+or when the author maintains other apps in F-Droid. Neither applies yet: at the
+close, the public repo was six days old, with 154 release asset downloads and
+12 accounts, all of them ours. Do not appeal on that basis.
+
+Plan:
+
+1. Keep the 1.x line shipping in public. The clock starts at 2026-12-04, so the
+   earliest honest resubmission is **2027-03-04**.
+2. Before resubmitting, fill in `.gitlab/merge_request_templates/Default.md`
+   completely: the abstract, screenshots, every checklist item, and the title
+   format `New app: sprkl`.
+3. Point the recipe at a current tag at that time. It currently pins `v1.2.72`,
+   which will be several releases behind by March.
+4. Run `fdroid lint com.sprkl.app` and keep the fork public and the branch
+   unprotected before opening the new MR.
+
+In the meantime the APK ships from GitHub Releases and from the site, and the
+app self-updates on sideload builds.
