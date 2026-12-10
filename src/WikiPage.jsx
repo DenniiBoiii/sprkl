@@ -263,7 +263,7 @@ const ARTICLES = [
         <p>Tap a person to open the thread. Messages send over a WebSocket, so they arrive live when the app is open. Press the phone or video control in the thread header to start a call.</p>
         <h3>Threads and folders</h3>
         <p>Tap a quoted reply to open the thread sheet. It follows replies to replies, indents them, and labels who each one answers. Press <strong>Reply</strong> inside the sheet to jump back to the composer with the quote attached.</p>
-        <p>Open <strong>Chat options, Organise in folder</strong> to put a private chat into one of up to eight folders. The folder row sits under All / Unread / Archived. Folders and their assignments stay on this device, like drafts.</p>
+        <p>Open <strong>Chat options, Organise in folder</strong> to put a private chat into one of up to eight folders. The folder row sits under All / Unread / Archived. Folders and their assignments are stored on the server, so they appear on every device you sign in on. Up to eight; groups can use the same folders, and the Groups tab has its own folder filter.</p>
         <h3>Groups</h3>
         <p>Press <strong>New message</strong>, then <strong>New group</strong>, give the group a name, and select people. Group messages live in the <strong>Groups</strong> tab so they do not push private chats down. The owner can remove the group; members can leave it.</p>
         <h3>Group calls</h3>
@@ -274,6 +274,7 @@ const ARTICLES = [
         <p>Switch to <strong>Calls</strong>. The log shows incoming, outgoing, missed, declined, and completed calls with the call type, duration, and time. Tap a row to open the thread, or press the trailing phone or video control to call again.</p>
         <h3>1:1 calls</h3>
         <p>Calls are peer-to-peer WebRTC with STUN and TURN relays for difficult networks. Both people need the app open. If a call sticks on Connecting, try again on Wi-Fi, or ask the node owner to add a regional TURN relay.</p>
+        <p><strong>Call effects</strong> has Blur, Aurora and Night backgrounds, plus Soft, Warm, Film and Mono looks. Looks stack with a background and low light, and everything bakes into the outgoing video at 24fps.</p>
         <h3>Transfer and video messages</h3>
         <ul>
           <li><strong>Transfer this call</strong> is in <strong>Call effects</strong>. Pick someone; they join with the other person, and you leave once they connect. The host passes automatically so the other two stay in the call.</li>

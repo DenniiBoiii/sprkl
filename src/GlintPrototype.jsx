@@ -8379,6 +8379,14 @@ function LiveHub({ onClose, currentUser, initialRoom, initialTitle, initialVoice
   );
 }
 
+const CALL_LOOKS = [
+  { id: "none", label: "Off", bg: "linear-gradient(135deg,#1b221c,#0a0d0a)" },
+  { id: "soft", label: "Soft", bg: "radial-gradient(circle at 35% 28%,#f0e4d6,#c2ab93 48%,#6b5a4c)" },
+  { id: "warm", label: "Warm", bg: "linear-gradient(135deg,#ffbf76,#ff7a6b 54%,#7a2e2e)" },
+  { id: "film", label: "Film", bg: "linear-gradient(135deg,#334d42,#d9c48a 54%,#3a2e2a)" },
+  { id: "mono", label: "Mono", bg: "linear-gradient(135deg,#f4f4f4,#8f8f8f 50%,#242424)" },
+];
+
 function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   const { callId, partner, type, incoming, offer } = session;
   const [status, setStatus] = useState(incoming ? "ringing" : "calling");
@@ -8396,6 +8404,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
   const [recordSheetOpen, setRecordSheetOpen] = useState(false);
   const [partnerRecording, setPartnerRecording] = useState(false);
   const [effectMode, setEffectMode] = useState("none");
+  const [look, setLook] = useState("none");
   const [lowLight, setLowLight] = useState(false);
   const [effectSheetOpen, setEffectSheetOpen] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
@@ -8934,17 +8943,20 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
     if (reset) {
       setEffectMode("none");
       setLowLight(false);
+      setLook("none");
     }
   };
 
-  const applyVideoEffect = async (mode, low) => {
+  const applyVideoEffect = async (mode, low, nextLook = look) => {
     if (type !== "video" || !localStreamRef.current) return;
-    if (mode === "none" && !low) { stopVideoEffect(true); return; }
+    const lookId = nextLook ?? "none";
+    if (mode === "none" && !low && lookId === "none") { stopVideoEffect(true); return; }
     stopVideoEffect(false);
     const needsMask = mode === "blur" || mode === "aurora" || mode === "night";
     const token = ++effectTokenRef.current;
     setEffectMode(mode);
     setLowLight(low);
+    setLook(lookId);
     setEffectLoading(needsMask);
     // The model is a few megabytes on first use. Keep "Preparing…" up until
     // the first mask lands, but never leave it stuck if the CDN is slow.
@@ -8994,6 +9006,11 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       trib.width = 48;
       trib.height = 86;
       const tribCtx = trib.getContext("2d");
+      // A tiny copy of the finished frame, upscaled, is the soft-focus pass.
+      const soft = document.createElement("canvas");
+      soft.width = 72;
+      soft.height = 128;
+      const softCtx = soft.getContext("2d");
       const canFilter = "filter" in ctx;
       const grade = low ? "brightness(1.28) contrast(1.05) saturate(1.04)" : "";
 
@@ -9039,10 +9056,6 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
         }
         if (mode === "blur") {
           drawBlurred(ctx);
-          if (low) {
-            ctx.fillStyle = "rgba(255,244,214,0.07)";
-            ctx.fillRect(0, 0, W, H);
-          }
           return;
         }
         const t = now / 1000;
@@ -9085,6 +9098,48 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
           ctx.beginPath();
           ctx.arc(x, y, i % 4 === 0 ? 2.2 : 1.2, 0, Math.PI * 2);
           ctx.fill();
+        }
+      };
+
+      // Looks sit on top of whatever the background pipeline produced. Soft
+      // and Warm blend a downscaled copy back over the frame; Mono uses the
+      // saturation blend mode; Film adds a vignette and a slight teal lift.
+      const applyLook = () => {
+        if (lookId === "none" && !low) return;
+        if (lookId === "soft" || lookId === "warm") {
+          softCtx.clearRect(0, 0, soft.width, soft.height);
+          softCtx.drawImage(canvas, 0, 0, soft.width, soft.height);
+          ctx.save();
+          ctx.globalAlpha = lookId === "soft" ? 0.42 : 0.22;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(soft, 0, 0, W, H);
+          ctx.restore();
+        }
+        if (lookId === "warm") {
+          ctx.fillStyle = "rgba(255, 176, 102, 0.09)";
+          ctx.fillRect(0, 0, W, H);
+        } else if (lookId === "cool") {
+          ctx.fillStyle = "rgba(96, 164, 255, 0.08)";
+          ctx.fillRect(0, 0, W, H);
+        } else if (lookId === "film") {
+          ctx.fillStyle = "rgba(22, 40, 33, 0.07)";
+          ctx.fillRect(0, 0, W, H);
+          const vignette = ctx.createRadialGradient(W / 2, H / 2, W * 0.34, W / 2, H / 2, W * 0.8);
+          vignette.addColorStop(0, "rgba(0,0,0,0)");
+          vignette.addColorStop(1, "rgba(0,0,0,0.28)");
+          ctx.fillStyle = vignette;
+          ctx.fillRect(0, 0, W, H);
+        } else if (lookId === "mono") {
+          ctx.save();
+          ctx.globalCompositeOperation = "saturation";
+          ctx.fillStyle = "#808080";
+          ctx.fillRect(0, 0, W, H);
+          ctx.restore();
+        }
+        if (low) {
+          ctx.fillStyle = "rgba(255, 244, 214, 0.05)";
+          ctx.fillRect(0, 0, W, H);
         }
       };
 
@@ -9140,6 +9195,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
             ctx.drawImage(person, 0, 0);
           }
         }
+        applyLook();
         if (localVideoRef.current && localVideoRef.current.srcObject !== stream) {
           localVideoRef.current.srcObject = stream;
           localVideoRef.current.play?.().catch(() => {});
@@ -9170,7 +9226,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
         }, 150);
       }
 
-      effectRef.current = { raf: 0, pumpTimer, loadingTimer, stream, video, canvas, person, glow, segmenter };
+      effectRef.current = { raf: 0, pumpTimer, loadingTimer, stream, video, canvas, person, glow, soft, segmenter };
       render();
       if (!needsMask) setEffectLoading(false);
     } catch (err) {
@@ -9178,9 +9234,20 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
       stopVideoEffect(false);
       setEffectMode("none");
       setLowLight(false);
+      setLook("none");
       setEffectLoading(false);
       toast(err?.message || "Couldn’t start that background", { tone: "error" });
     }
+  };
+
+  const applyLook = (next) => {
+    if (next === look) return;
+    if (effectMode === "none" && !lowLight && next === "none") {
+      stopVideoEffect(true);
+      return;
+    }
+    setLook(next);
+    void applyVideoEffect(effectMode, lowLight, next);
   };
 
   const toggleVoiceIsolation = async () => {
@@ -9562,7 +9629,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
             style={{ background: effectMode !== "none" || lowLight ? "var(--glint-1)" : "rgba(5,8,7,0.72)", border: "1px solid var(--hairline)", color: effectMode !== "none" || lowLight ? "var(--void)" : "#fff" }}
           >
             <Sparkles size={12} />
-            <span className="font-body text-[10px] font-bold">{effectMode !== "none" || lowLight ? "Effects on" : "Effects"}</span>
+            <span className="font-body text-[10px] font-bold">{effectMode !== "none" || lowLight || look !== "none" ? "Effects on" : "Effects"}</span>
           </button>
         )}
 
@@ -9717,12 +9784,32 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
                 <div className="flex items-baseline gap-2">
                   <p className="font-display text-[16px] font-bold" style={{ color: "var(--text-primary)" }}>Call effects</p>
                   <span className="font-body text-[10px] font-bold uppercase tracking-wider" style={{ color: effectLoading ? "var(--glint-1)" : "var(--text-muted)" }}>
-                    {effectLoading ? "Preparing…" : effectMode !== "none" ? "On" : "Off"}
+                    {effectLoading ? "Preparing…" : effectMode !== "none" || look !== "none" || lowLight ? "On" : "Off"}
                   </span>
                 </div>
                 <button onClick={() => setEffectSheetOpen(false)} aria-label="Close call effects" className="icon-button"><X size={16} style={{ color: "var(--text-primary)" }} /></button>
               </div>
 
+              <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Look</p>
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 mb-3">
+                {CALL_LOOKS.map((fx) => (
+                  <button
+                    key={fx.id}
+                    onClick={() => applyLook(fx.id)}
+                    aria-pressed={look === fx.id}
+                    aria-label={`${fx.label} look`}
+                    className="fx-swatch press"
+                  >
+                    <span className="fx-swatch__tile" style={{ background: fx.bg, boxShadow: look === fx.id ? "0 0 0 2px var(--glint-1)" : "0 0 0 1px var(--hairline-strong)" }}>
+                      {fx.id === "none" && <span className="fx-swatch__off">Off</span>}
+                      {look === fx.id && fx.id !== "none" && <span className="fx-swatch__on"><Check size={12} /></span>}
+                    </span>
+                    <span className="font-body text-[11px] font-semibold" style={{ color: look === fx.id ? "var(--text-primary)" : "var(--text-muted)" }}>{fx.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <p className="font-body text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>Background</p>
               <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                 {[
                   { id: "none", label: "Off", bg: "linear-gradient(135deg,#1b221c,#0a0d0a)" },
@@ -9732,7 +9819,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
                 ].map((fx) => (
                   <button
                     key={fx.id}
-                    onClick={() => applyVideoEffect(fx.id, lowLight)}
+                    onClick={() => applyVideoEffect(fx.id, lowLight, look)}
                     aria-pressed={effectMode === fx.id}
                     aria-label={`${fx.label} background`}
                     className="fx-swatch press"
@@ -9747,7 +9834,7 @@ function CallSheet({ session, onClose, onAddParticipant, onTransfer }) {
               </div>
 
               <div className={`grid gap-2 mt-3 ${facing === "environment" ? "grid-cols-3" : "grid-cols-2"}`}>
-                <button onClick={() => applyVideoEffect(effectMode, !lowLight)} aria-pressed={lowLight} className={`fx-toggle ${lowLight ? "is-on" : ""}`}>
+                <button onClick={() => applyVideoEffect(effectMode, !lowLight, look)} aria-pressed={lowLight} className={`fx-toggle ${lowLight ? "is-on" : ""}`}>
                   <Sparkles size={15} style={{ color: lowLight ? "var(--void)" : "var(--glint-1)" }} />
                   <span>Low light</span>
                   <em>{lowLight ? "On" : "Off"}</em>

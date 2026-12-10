@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.73",
+    date: "2026-12-10",
+    title: "Call looks",
+    items: [
+      "Five looks for calls: Soft, Warm, Film, Mono and Off. Soft blends a light soft-focus pass; the others grade colour, contrast and vignette.",
+      "Looks stack with Blur, Aurora and Night backgrounds and with low light. They bake into the outgoing video on the same 24fps canvas pipeline, so the other person sees them too.",
+      "The call effects sheet now separates Look and Background, and the Effects pill lights when either is on.",
+      "The wiki notes that folders sync to the account and that groups use the same folders.",
+    ],
+  },
+  {
     version: "1.2.72",
     date: "2026-12-10",
     title: "Ready for F-Droid",
