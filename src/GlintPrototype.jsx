@@ -21293,6 +21293,11 @@ function AuthScreen({ onAuthenticated, onBack }) {
   const [qrStatus, setQrStatus] = useState("idle");
   const [qrError, setQrError] = useState(null);
   const [qrSeconds, setQrSeconds] = useState(0);
+  // Region age assurance. The server only asks when it has a method to offer;
+  // in that state the form hands off to the sheet below instead of the feed.
+  const [ageGate, setAgeGate] = useState(null);
+  const [ageBusy, setAgeBusy] = useState(false);
+  const [ageError, setAgeError] = useState(null);
 
   // Signup usernames are strict: lowercase letters, numbers, underscore and
   // period only. Login also accepts a recovery email, so the login field must
@@ -21352,6 +21357,38 @@ function AuthScreen({ onAuthenticated, onBack }) {
     return () => clearInterval(timer);
   }, [qrMode, qr]);
 
+  // Checks whether the account still needs an age check, then either opens the
+  // sheet or completes sign-in.
+  const finishAuth = async (user) => {
+    try {
+      const status = await api.getAgeStatus();
+      if (status?.required) {
+        setAgeGate(status);
+        return;
+      }
+    } catch {
+      // A status failure must not block a normal sign-in.
+    }
+    onAuthenticated(user);
+  };
+
+  const runAgeCheck = async (method) => {
+    setAgeBusy(true);
+    setAgeError(null);
+    try {
+      const result = await api.verifyAge(method);
+      onAuthenticated(result.user);
+    } catch (err) {
+      if (err.status === 501) {
+        setAgeError("That check is not connected yet. Try another option or come back later.");
+      } else {
+        setAgeError(err.message || "We could not confirm that");
+      }
+    } finally {
+      setAgeBusy(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -21381,7 +21418,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
           setAwaiting2fa(true);
           return;
         }
-        onAuthenticated(result.user);
+        await finishAuth(result.user);
       } else {
         setNotice("Checking your browser…");
         const challenge = await api.getSignupChallenge();
@@ -21396,7 +21433,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
           website,
         });
         setNotice(null);
-        onAuthenticated(user);
+        await finishAuth(user);
       }
     } catch (err) {
       setError(err.message || "Something went wrong");
@@ -21439,6 +21476,73 @@ function AuthScreen({ onAuthenticated, onBack }) {
 
   if (businessOpen) {
     return <BusinessApplyScreen onBack={() => setBusinessOpen(false)} />;
+  }
+
+  if (ageGate) {
+    const ordered = [...(ageGate.methods ?? [])].sort((a, b) => Number(a.lastResort) - Number(b.lastResort));
+    return (
+      <div className="relative h-full w-full flex flex-col justify-center px-6" style={{ background: "var(--void)" }}>
+        <div className="flex flex-col items-center gap-3 mb-5">
+          <GlintMark size={58} />
+          <p className="font-display text-[26px] font-bold text-center" style={{ color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
+            Confirm you are 18 or older
+          </p>
+          <p className="font-body text-[12px] text-center self-center max-w-[320px]" style={{ color: "var(--text-muted)" }}>
+            Australia asks platforms to check this. Pick whichever is easiest for you. A government ID is only offered as a last resort.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {ordered.map((method) => (
+            <button
+              key={method.id}
+              type="button"
+              disabled={!method.available || ageBusy}
+              onClick={() => runAgeCheck(method.id)}
+              className="press text-left rounded-2xl px-4 py-3"
+              style={{
+                background: "var(--surface)",
+                border: method.lastResort ? "1px dashed var(--hairline-strong)" : "1px solid var(--hairline-strong)",
+                opacity: method.available ? 1 : 0.55,
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <span className="font-display text-[13px] font-bold" style={{ color: "var(--text-primary)" }}>{method.label}</span>
+                {method.lastResort && (
+                  <span className="font-display text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded-full" style={{ background: "var(--surface-2)", color: "var(--text-muted)" }}>
+                    Last resort
+                  </span>
+                )}
+              </span>
+              <span className="block font-body text-[11.5px] mt-1" style={{ color: "var(--text-muted)" }}>{method.description}</span>
+              {!method.available && (
+                <span className="block font-body text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>Not connected yet</span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {ageError && <p className="font-body text-xs px-1 mt-3 text-center" style={{ color: "var(--danger)" }}>{ageError}</p>}
+
+        {!ageGate.providerConfigured && (
+          <p className="font-body text-[11.5px] text-center mt-3" style={{ color: "var(--text-muted)" }}>
+            Verification partners are not connected yet. Your account stays read-only until one is.
+          </p>
+        )}
+
+        <a href="/privacy" target="_blank" rel="noreferrer" className="font-body text-[11px] text-center mt-3" style={{ color: "var(--glint-1)" }}>
+          Why we ask, and what is stored
+        </a>
+        <button
+          type="button"
+          onClick={() => { api.logout?.().catch(() => {}); setAgeGate(null); }}
+          className="press mt-4 font-body text-xs text-center"
+          style={{ color: "var(--text-muted)" }}
+        >
+          Sign out
+        </button>
+      </div>
+    );
   }
 
   if (awaiting2fa) {

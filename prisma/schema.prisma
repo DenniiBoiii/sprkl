@@ -72,6 +72,14 @@ model User {
   websiteUpdatedAt DateTime?
   avatarUrl    String?
   dateOfBirth  DateTime
+  // Age assurance. Declared date of birth is the baseline; when a region
+  // requires more, the server records how the adult was confirmed. The
+  // evidence itself is never stored. See server/age.ts.
+  ageVerifiedAt DateTime?
+  ageMethod    String?
+  ageRegion    String?
+  ageDueAt     DateTime?
+  ageVerifications AgeVerification[]
   // Optional and only used in aggregate creator-analytics buckets. Never shown
   // on the profile or to other users. Free text so people can describe their
   // own identity; the analytics layer normalises it into broad buckets.
@@ -941,6 +949,22 @@ model Session {
 // Algorithm: User reputation score — drives distribution eligibility and
 // purgatory state. Score ranges 0-1000. Below 100 = purgatory (shadowbanned
 // from algorithmic feeds, content only visible to direct followers).
+// One row per age check attempt, so a moderation review can see what happened
+// without keeping the document, selfie or provider payload.
+model AgeVerification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  method    String
+  status    String
+  region    String?
+  provider  String?
+  reference String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
 model UserScore {
   id          String   @id @default(uuid())
   userId      String   @unique

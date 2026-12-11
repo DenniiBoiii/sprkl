@@ -94,6 +94,15 @@ export default function PrivacyPage() {
                 the public server at sprkl.site keeps 18. Self-hosted operators are
                 responsible for the age rules that apply where they and their members live.
               </p>
+              <p>
+                <strong>In Australia,</strong> a signed-in 18 to 24 year old account can be
+                asked to confirm adulthood. A date of birth far enough in the past is
+                accepted silently, and anything else goes through the least invasive
+                method available: a device age signal, a selfie estimate, a mobile account
+                check, and only then a government ID. A provider returns a yes or no and a
+                reference; sprkl never stores the document, the selfie or the provider
+                payload. Until a check passes, the account stays read-only.
+              </p>
             </div>
           </section>
 

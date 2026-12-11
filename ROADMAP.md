@@ -42,6 +42,24 @@ repository. Store accounts are pending.**
 - Google Play and Apple developer accounts are waiting on funds. Play needs the
   same release key; Apple needs a paid team for TestFlight.
 
+## Age assurance
+
+**Status: 18+ enforced everywhere. Regional checks are built and waiting on a
+provider.**
+
+- Every signup is checked against `MIN_AGE_YEARS`, which is 18 on the public
+  server and configurable for a self-hosted node.
+- A declared date of birth of 25 or older is recorded as silent inference.
+- With `AGE_ASSURANCE=au` and a real `AGE_PROVIDER`, Australian accounts aged 18
+  to 24 get a confirmation sheet. The order is device signal, selfie estimate,
+  mobile account, and government ID last. Accounts stay read-only until a check
+  passes.
+- Nothing from a provider is stored except method, result, region and reference.
+  See `server/age.ts` and the `AgeVerification` table.
+- Left to do: connect a provider that covers Australia (Yoti, Persona, Veriff,
+  IDVerse, AusPost Digital iD or ConnectID), then add the Play and App Store age
+  signals once those accounts exist.
+
 ## Now / next
 
 ### Latest (v1.2.63 to v1.2.70)

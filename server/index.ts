@@ -12,6 +12,7 @@ import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requir
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
 import { take, repeatedRecently, countLinks, countMentions, normalizeWebsite, WINDOWS } from "./limits"
 import { createChallenge, verifyProof } from "./proof"
+import { AGE_METHOD_IDS, ageMode, assuranceRequired, availableMethods, checkAge, methods as ageMethods, providerConfigured, requestRegion } from "./age"
 import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts, getLiveInfo } from "./dm"
 import { sendPushToUser } from "./push"
 import { startCircleExpiryJob } from "./expiry"
@@ -140,6 +141,15 @@ const requireAuth = makeAuthMiddleware(prisma)
 const optionalAuth = makeAuthMiddleware(prisma, { optional: true })
 // Only /auth/2fa/verify should accept a session that's still mid-2FA-challenge.
 const requireAuthAllowPending = makeAuthMiddleware(prisma, { allowPending: true })
+
+// Accounts created under a region that requires age assurance stay read-only
+// until the check passes. The modal is the polite path; this is the real one.
+function requireAgeAssurance(req: Request, res: Response, next: express.NextFunction) {
+  if (req.user?.ageDueAt && !req.user.ageVerifiedAt) {
+    return res.status(403).json({ error: "confirm your age to continue", code: "AGE_ASSURANCE_REQUIRED" })
+  }
+  next()
+}
 
 // Once a pulse accumulates this many unresolved reports, it stops being
 // suggested to new people (excluded from GET /pulses for everyone except
@@ -400,19 +410,37 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
   if (dob > new Date()) {
     return res.status(400).json({ error: "dateOfBirth cannot be in the future" })
   }
-  if (calculateAge(dob) > 120) {
+  const age = calculateAge(dob)
+  if (age > 120) {
     return res.status(400).json({ error: "dateOfBirth is not a valid date" })
   }
-  if (calculateAge(dob) < MIN_AGE_YEARS) {
+  if (age < MIN_AGE_YEARS) {
     return res.status(403).json({ error: `you must be at least ${MIN_AGE_YEARS} to create an account` })
   }
+
+  // A declared date of birth decades in the past is silent evidence of an
+  // adult, so those accounts are recorded as inferred and never challenged.
+  // The 18 to 24 band is where a region may ask for more.
+  const region = requestRegion(req)
+  const inferredAdult = age >= 25
+  const needsAssurance = assuranceRequired(region, age)
 
   const existing = await prisma.user.findUnique({ where: { username: normalizedUsername } })
   if (existing) return res.status(409).json({ error: "username is already taken" })
 
   const passwordHash = await hashPassword(password)
   const user = await prisma.user.create({
-    data: { username: normalizedUsername, passwordHash, displayName, dateOfBirth: dob, email: normalizedEmail || null },
+    data: {
+      username: normalizedUsername,
+      passwordHash,
+      displayName,
+      dateOfBirth: dob,
+      email: normalizedEmail || null,
+      ageRegion: region || null,
+      ageVerifiedAt: inferredAdult ? new Date() : null,
+      ageMethod: inferredAdult ? "INFERENCE" : null,
+      ageDueAt: needsAssurance ? new Date() : null,
+    },
     select: SESSION_USER_SELECT,
   })
 
@@ -541,6 +569,64 @@ function newQrCode() {
 function hashQrVerifier(verifier: string) {
   return crypto.createHash("sha256").update(verifier).digest("hex")
 }
+
+// GET /auth/age, what this account needs. The client opens the sheet when
+// required is true and shows the methods the server can actually answer.
+app.get("/auth/age", requireAuth, async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store")
+  res.json({
+    required: Boolean(req.user!.ageDueAt && !req.user!.ageVerifiedAt),
+    verifiedAt: req.user!.ageVerifiedAt,
+    method: req.user!.ageMethod,
+    region: req.user!.ageRegion,
+    mode: ageMode(),
+    providerConfigured: providerConfigured(),
+    methods: ageMethods(),
+  })
+})
+
+// POST /auth/age/verify. One method per call, rate limited. A provider returns
+// a yes or no and a reference; the evidence is not stored.
+app.post("/auth/age/verify", requireAuth, async (req: Request, res: Response) => {
+  const raw = typeof req.body?.method === "string" ? req.body.method.toUpperCase() : ""
+  if (!AGE_METHOD_IDS.includes(raw as (typeof AGE_METHOD_IDS)[number])) {
+    return res.status(400).json({ error: "unknown verification method" })
+  }
+  const method = raw as (typeof AGE_METHOD_IDS)[number]
+
+  const limit = take(`age:${req.user!.id}`, 10, WINDOWS.HOUR)
+  if (!limit.ok) {
+    return res.status(429).json({ error: "too many attempts, try again later", retryAfter: limit.retryAfter })
+  }
+
+  const result = await checkAge(method, req.body?.payload)
+  if (!result.available) {
+    return res.status(501).json({ error: result.message || "this check is not connected yet" })
+  }
+
+  const region = requestRegion(req) || req.user!.ageRegion || null
+  await prisma.ageVerification.create({
+    data: {
+      userId: req.user!.id,
+      method,
+      status: result.verified ? "VERIFIED" : "FAILED",
+      region,
+      provider: result.provider || null,
+      reference: result.reference || null,
+    },
+  })
+
+  if (!result.verified) {
+    return res.status(403).json({ error: "we could not confirm you are 18 or older" })
+  }
+
+  await prisma.user.update({
+    where: { id: req.user!.id },
+    data: { ageVerifiedAt: new Date(), ageMethod: method, ageRegion: region, ageDueAt: null },
+  })
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: SESSION_USER_SELECT })
+  res.json({ user, method })
+})
 
 app.post("/auth/qr/start", async (req: Request, res: Response) => {
   // Housekeeping: drop codes that expired more than ten minutes ago.
@@ -3234,7 +3320,7 @@ app.get("/media/*", (req: Request, res: Response) => {
 // expiresAt: null.
 // If the upload was AI-flagged (aiScan.flagged), the pulse is created with
 // status PENDING_REVIEW and held from the feed until a moderator clears it.
-app.post("/pulses", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+app.post("/pulses", requireAuth, requireNotSuspended, requireAgeAssurance, async (req: Request, res: Response) => {
   const { videoKey, thumbnailKey, caption, audioLabel, topics, hashtags, circle, aiScan, mediaType, photos, audienceId } = req.body ?? {}
 
   const posterAgeHours = (Date.now() - new Date(req.user!.createdAt ?? 0).getTime()) / 3600000
@@ -3585,7 +3671,7 @@ function extractMentionedUsernames(content: string) {
   return [...found]
 }
 
-app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, async (req: Request, res: Response) => {
+app.post("/pulses/:id/comments", requireAuth, requireNotSuspended, requireAgeAssurance, async (req: Request, res: Response) => {
   const { id: pulseId } = req.params
   const { content, type, parentId } = req.body ?? {}
 

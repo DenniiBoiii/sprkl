@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.79",
+    date: "2026-12-11",
+    title: "Age checks, only where they are asked for",
+    items: [
+      "Accounts in regions that require an age check now get a confirmation sheet instead of a dead end. In Australia that means 18 to 24 year old signups, while a clearly adult date of birth passes without friction.",
+      "The order is deliberate: device age signal, selfie estimate, mobile account, and government ID last. Nothing is stored except the method, the result and a provider reference.",
+      "Until a check passes, the account is read-only. Posting and commenting are refused by the server, not just hidden in the app.",
+      "Self-hosted servers keep the simple declaration by default and can turn regional checks on with AGE_ASSURANCE and AGE_PROVIDER.",
+    ],
+  },
+  {
     version: "1.2.78",
     date: "2026-12-11",
     title: "Adults only, and harder to fake",

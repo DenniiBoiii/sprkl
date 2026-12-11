@@ -45,6 +45,17 @@ export async function signup({ username, password, displayName, dateOfBirth, ema
   return result.user;
 }
 
+export async function getAgeStatus() {
+  return request("/auth/age");
+}
+
+export async function verifyAge(method, payload) {
+  return request("/auth/age/verify", {
+    method: "POST",
+    body: JSON.stringify({ method, payload }),
+  });
+}
+
 // Proof-of-work puzzle for the signup form. Solved in the browser; see
 // src/proofOfWork.js.
 export async function getSignupChallenge() {

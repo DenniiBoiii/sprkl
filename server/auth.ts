@@ -45,6 +45,7 @@ export const SESSION_USER_SELECT = {
   id: true, username: true, displayName: true, avatarUrl: true, bio: true,
   website: true, createdAt: true,
   email: true, emailVerifiedAt: true, emailNotifications: true,
+  ageVerifiedAt: true, ageMethod: true, ageRegion: true, ageDueAt: true,
   genderIdentity: true,
   quietModeUntil: true, dailyScreenTimeMinutes: true, hiddenWords: true,
   mutedTopics: true, role: true, themeGlint1: true, themeGlint2: true,
@@ -71,6 +72,10 @@ type SessionUser = {
   email: string | null
   emailVerifiedAt: Date | null
   emailNotifications: boolean
+  ageVerifiedAt: Date | null
+  ageMethod: string | null
+  ageRegion: string | null
+  ageDueAt: Date | null
   genderIdentity: string | null
   quietModeUntil: Date | null
   dailyScreenTimeMinutes: number | null
