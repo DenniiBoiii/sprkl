@@ -23,6 +23,38 @@ const ARTICLES = [
       </>
     ),
   },
+
+  {
+    id: "install",
+    category: "Start here",
+    title: "Install the app and get updates",
+    keywords: "install update apk ipa sideload f-droid droid-ify repository store testflight uninstall version",
+    body: (
+      <>
+        <p>sprkl works in a browser at <a href="/app">/app</a> with nothing to install. The apps add camera capture, calls that survive a locked screen, and notifications.</p>
+        <h3>Android</h3>
+        <ol>
+          <li>Open the <a href="/#download">download section</a> and tap <strong>Download APK</strong>.</li>
+          <li>Allow installs from your browser when Android asks.</li>
+          <li>If a build will not install over an older one, uninstall the old app first. Your account, messages and posts live on the server, so signing back in restores everything.</li>
+        </ol>
+        <h3>Updates without a store</h3>
+        <p>sprkl publishes its own app repository. Add it once and Android installs new builds like any other app:</p>
+        <ol>
+          <li>Install <a href="https://f-droid.org" target="_blank" rel="noreferrer">F-Droid</a> or Droid-ify.</li>
+          <li>Open Settings, then Repositories, then Add repository.</li>
+          <li>Paste <code>https://sprkl.site/fdroid/repo</code>. The name can be anything.</li>
+          <li>Refresh the repository list. sprkl appears with the current build.</li>
+        </ol>
+        <p>The index is signed and the client checks it on every refresh. If you want to verify it by hand, the fingerprint is <code>E9:01:A4:0B:1E:41:16:35:42:79:C9:0A:99:7D:1A:46:99:E5:F6:81:1A:6E:3D:11:EF:F8:7B:AF:6E:20:6E:72</code>.</p>
+        <p>The repository carries the public sprkl build only. A self-hosted node serves its own app files and does not change where the app comes from.</p>
+        <h3>iPhone</h3>
+        <p>The iOS build is an unsigned IPA, not an App Store build. Download it on a Mac or PC and install it with <a href="https://sideloadly.io" target="_blank" rel="noreferrer">Sideloadly</a> using your Apple ID. A free Apple ID has to re-sign the app every seven days. TestFlight needs a paid Apple Developer account.</p>
+        <h3>When a new version is out</h3>
+        <p>Sideloaded builds show an in-app notice with the new version number and a link to the download. Builds installed from the Android repository can update from that notice or from the client.</p>
+      </>
+    ),
+  },
   {
     id: "post",
     category: "Create",

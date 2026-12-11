@@ -753,6 +753,26 @@
 }
 .lp-build__action { justify-self: end; }
 .lp-install { margin-top: 18px; }
+.lp-repo {
+  margin: 0 0 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--lp-line);
+  border-left: 2px solid var(--lp-lime);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--lp-muted);
+}
+.lp-repo strong { color: var(--lp-ink); }
+.lp-repo a { color: var(--lp-lime); text-decoration: underline; text-underline-offset: 3px; }
+.lp-install code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--lp-ink);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 5px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
 .lp-install details {
   border: 1px solid var(--lp-line);
   padding: 15px 18px;
@@ -769,7 +789,9 @@
   text-transform: uppercase;
   cursor: pointer;
 }
-.lp-install ol { margin: 14px 0 8px; padding-left: 19px; line-height: 1.7; }
+/* Tailwind preflight strips list markers, so put them back for instructions. */
+.lp-install ol { margin: 14px 0 8px; padding-left: 19px; line-height: 1.7; list-style: decimal; }
+.lp-install details + details { margin-top: 8px; }
 .lp-install a { color: var(--lp-lime); text-decoration: underline; text-underline-offset: 3px; }
 .lp-install p { margin: 8px 0 0; font-size: 12px; }
 
@@ -1390,3 +1412,129 @@
   .lp-window { padding: 10px 10px 20px; }
   .lp-window__glass { left: 3%; max-width: 280px; padding: 12px 14px; }
 }
+
+/* App repository page ----------------------------------------------------- */
+/* Served at /fdroid/repo. F-Droid clients read the index files directly; this
+   layout is only for people who open the same link in a browser. */
+.repo { padding: 0 20px 60px; }
+.repo__bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--lp-line);
+}
+.repo__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lp-muted);
+}
+.repo__back:hover { color: var(--lp-ink); }
+.repo__mark { width: 24px; height: 24px; margin-left: auto; }
+.repo__badge {
+  padding: 5px 10px;
+  border: 1px solid var(--lp-line-strong);
+  border-radius: 999px;
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lp-mint);
+}
+.repo__main { max-width: 760px; margin: 0 auto; padding: 54px 0 0; }
+.repo__main h1 {
+  margin: 16px 0 18px;
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(36px, 7vw, 62px);
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+}
+.repo__lede {
+  max-width: 58ch;
+  margin: 0 0 26px;
+  color: var(--lp-muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+.repo__steps {
+  margin: 0 0 30px;
+  padding-left: 22px;
+  color: var(--lp-muted);
+  font-size: 14px;
+  line-height: 1.8;
+  list-style: decimal;
+}
+.repo__steps li::marker { color: var(--lp-mint); font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif; font-weight: 700; }
+.repo__field { margin-bottom: 18px; }
+.repo__label {
+  display: block;
+  margin-bottom: 7px;
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--lp-mint);
+}
+.repo__value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--lp-line);
+  background: var(--lp-bg-2);
+}
+.repo__code {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  color: var(--lp-ink);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.repo__code--mono { font-size: 10.5px; letter-spacing: 0; }
+.repo__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid var(--lp-line-strong);
+  background: transparent;
+  color: var(--lp-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.repo__copy:hover { border-color: var(--lp-lime); color: var(--lp-lime); }
+.repo__hint { margin: 0 0 26px; color: var(--lp-muted); font-size: 12.5px; line-height: 1.65; }
+.repo__note {
+  margin: 0 0 26px;
+  padding: 15px 17px;
+  border: 1px solid var(--lp-line);
+  border-left: 2px solid var(--lp-lime);
+  color: var(--lp-muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.repo__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.repo__footer {
+  max-width: 760px;
+  margin: 46px auto 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--lp-line);
+  color: var(--lp-muted);
+  font-size: 12px;
+}
+.repo__footer a { color: var(--lp-lime); text-decoration: underline; text-underline-offset: 3px; }

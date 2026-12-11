@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client"
 import App from "./App.jsx"
 import LandingPage from "./LandingPage.jsx"
 import WikiPage from "./WikiPage.jsx"
+import RepoPage from "./RepoPage.jsx"
 import DmcaPage from "./DmcaPage.jsx"
 import PrivacyPage from "./PrivacyPage.jsx"
 import { applyPlatformAttributes, appDeepLink, isNativeApp } from "./device.js"
@@ -24,6 +25,7 @@ const showApp = native || /^\/app(\/|$)/.test(pathname)
 const showWiki = !showApp && /^\/(help|wiki)(\/|$)/.test(pathname)
 const showDmca = !showApp && !showWiki && /^\/dmca(\/|$)/.test(pathname)
 const showPrivacy = !showApp && !showWiki && !showDmca && /^\/privacy(\/|$)/.test(pathname)
+const showRepo = !showApp && !showWiki && !showDmca && !showPrivacy && /^\/fdroid\/repo(\/|$)/.test(pathname)
 
 if (deepLink) {
   window.location.replace(deepLink)
@@ -41,6 +43,6 @@ document.title = showApp
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    {showApp ? <App /> : showWiki ? <WikiPage /> : showDmca ? <DmcaPage /> : showPrivacy ? <PrivacyPage /> : <LandingPage />}
+    {showApp ? <App /> : showWiki ? <WikiPage /> : showDmca ? <DmcaPage /> : showPrivacy ? <PrivacyPage /> : showRepo ? <RepoPage /> : <LandingPage />}
   </React.StrictMode>
 )

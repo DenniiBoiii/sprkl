@@ -30,6 +30,10 @@ Current builds are attached to [Releases](../../releases) and served from the si
 - Android: `sprkl-android-v<version>.apk`
 - iOS: `sprkl-ios-v<version>.ipa` (unsigned; Sideloadly or a paid Apple Developer account required for device install)
 
+Android updates can also arrive through the project's own F-Droid compatible
+repository, `https://sprkl.site/fdroid/repo`. Add it once in F-Droid or
+Droid-ify and new builds install like any other app.
+
 The iOS build is not an App Store build. TestFlight needs a paid Apple Developer Program account.
 
 ## What is in it

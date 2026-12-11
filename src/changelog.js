@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.77",
+    date: "2026-12-11",
+    title: "The repository, in plain sight",
+    items: [
+      "sprkl.site/fdroid/repo now opens a page that explains how to add the Android repository, with the address and the index fingerprint ready to copy.",
+      "The download section says how Android updates arrive without a store, instead of hiding it behind a disclosure.",
+      "The wiki has an install and update article covering the APK, the repository, the unsigned IPA and the 1.2.76 signing change.",
+    ],
+  },
+  {
     version: "1.2.76",
     date: "2026-12-11",
     title: "Signed in our own name",

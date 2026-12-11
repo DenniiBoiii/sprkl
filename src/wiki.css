@@ -159,6 +159,9 @@
 .wiki-article__body code {
   padding: 1px 5px;
   border-radius: 5px;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.07);
   color: rgba(222, 233, 225, 0.92);

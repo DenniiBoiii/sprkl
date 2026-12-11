@@ -492,6 +492,22 @@ export default function LandingPage() {
             </article>
           </div>
           <div className="lp-install">
+            <p className="lp-repo">
+              <strong>Android updates without a store.</strong> sprkl publishes its own app
+              repository at <a href="https://sprkl.site/fdroid/repo" target="_blank" rel="noreferrer">sprkl.site/fdroid/repo</a>.
+              Add it once in F-Droid or Droid-ify and new builds arrive as normal updates.
+            </p>
+            <details>
+              <summary>How do I add the Android app repository?</summary>
+              <ol>
+                <li>Install <a href="https://f-droid.org" target="_blank" rel="noreferrer">F-Droid</a> or Droid-ify on Android.</li>
+                <li>Open Settings, then Repositories, then Add repository.</li>
+                <li>Paste the address below. The name can be anything.</li>
+                <li>Refresh the repository list. sprkl appears with the current build.</li>
+              </ol>
+              <p><code>https://sprkl.site/fdroid/repo</code></p>
+              <p>Index fingerprint: <code>E9:01:A4:0B:1E:41:16:35:42:79:C9:0A:99:7D:1A:46:99:E5:F6:81:1A:6E:3D:11:EF:F8:7B:AF:6E:20:6E:72</code></p>
+            </details>
             <details>
               <summary>How do I install the unsigned IPA on iPhone?</summary>
               <ol>
@@ -501,11 +517,6 @@ export default function LandingPage() {
                 <li>On the phone, trust the developer in Settings → General → VPN &amp; Device Management.</li>
               </ol>
               <p>TestFlight needs a paid Apple Developer account. Sideloadly is the free local-testing route.</p>
-            </details>
-            <details>
-              <summary>How do Android updates work without a store?</summary>
-              <p>sprkl runs its own app repository. Add it once in F-Droid or Droid-ify under Settings, Repositories, and new builds arrive as normal updates.</p>
-              <p><a href="https://sprkl.site/fdroid/repo?fingerprint=E901A40B1E4116354279C90A997D1A4699E5F6811A6E3D11EFF87BAF6E206E72" target="_blank" rel="noreferrer">sprkl.site/fdroid/repo</a></p>
             </details>
           </div>
         </section>
