@@ -11,6 +11,7 @@ import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, Fl
 import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
 import { take, repeatedRecently, countLinks, countMentions, normalizeWebsite, WINDOWS } from "./limits"
+import { createChallenge, verifyProof } from "./proof"
 import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts, getLiveInfo } from "./dm"
 import { sendPushToUser } from "./push"
 import { startCircleExpiryJob } from "./expiry"
@@ -89,7 +90,49 @@ const APP_VERSION = (() => {
     return process.env.APP_VERSION || "0.0.0"
   }
 })()
-app.use(cors())
+// Caddy terminates TLS in front of this process, so the forwarded address is
+// the client's. Rate limiting depends on that being right.
+app.set("trust proxy", 1)
+
+// The API is bearer-token based, not cookie based, but a browser on some other
+// origin still has no business calling it. Allow the public site and the
+// WebView origins the native shells use.
+const ALLOWED_ORIGINS = new Set([
+  PUBLIC_BASE_URL,
+  "capacitor://localhost",
+  "ionic://localhost",
+  "http://localhost",
+  "https://localhost",
+  "http://localhost:5173",
+  "http://localhost:4173",
+])
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || ALLOWED_ORIGINS.has(origin)) return callback(null, true)
+    return callback(null, false)
+  },
+}))
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff")
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin")
+  res.setHeader("X-Frame-Options", "DENY")
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=()")
+  next()
+})
+
+// Model training crawlers. A user agent is trivially spoofable, so this is a
+// stated policy rather than a wall: robots.txt and the terms say the same
+// thing, and media access still needs a live session.
+const AI_TRAINING_AGENT = /(gptbot|chatgpt-user|oai-searchbot|claudebot|anthropic-ai|claude-web|ccbot|google-extended|perplexitybot|bytespider|amazonbot|applebot-extended|meta-externalagent|facebookbot|diffbot|cohere-ai|ai2bot|imagesiftbot|omgilibot|timpibot|youbot)/i
+app.use((req, res, next) => {
+  if (AI_TRAINING_AGENT.test(req.get("user-agent") || "")) {
+    res.setHeader("X-Robots-Tag", "noai, noimageai")
+    return res.status(403).json({ error: "automated collection for model training is not permitted" })
+  }
+  next()
+})
+
 app.use(express.json())
 app.use(express.urlencoded({ extended: false }))
 
@@ -267,10 +310,19 @@ function privateVisibilityClause(viewerId: string | undefined, followingIds: str
 const USERNAME_PATTERN = /^[a-z0-9_.]{3,20}$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// Default minimum age, matching the common COPPA-style baseline used by
-// most consumer social apps. Adjust here if a different regional/policy
-// requirement applies.
-const MIN_AGE_YEARS = 13
+// sprkl is an 18+ platform. The floor is configurable for a self-hosted node
+// that has its own legal advice, but the default and the public server are 18.
+const MIN_AGE_YEARS = (() => {
+  const raw = Number(process.env.MIN_AGE_YEARS ?? 18)
+  return Number.isFinite(raw) && raw >= 13 && raw <= 21 ? raw : 18
+})()
+
+// Behind Caddy this is the forwarded address; on a direct connection it is the
+// socket address. IPv4-mapped IPv6 is unwrapped so limit keys stay stable.
+function clientIp(req: Request): string {
+  const raw = req.ip || req.socket.remoteAddress || "unknown"
+  return raw.replace(/^::ffff:/, "")
+}
 
 function calculateAge(dateOfBirth: Date): number {
   const dob = new Date(dateOfBirth)
@@ -283,8 +335,40 @@ function calculateAge(dateOfBirth: Date): number {
   return age
 }
 
+// GET /auth/challenge, a proof-of-work puzzle for the signup form. Stateless
+// clients (the web app, the native shells) fetch one, solve it locally and post
+// the answer with the form. No third-party captcha is involved.
+app.get("/auth/challenge", (req: Request, res: Response) => {
+  const limit = take(`challenge:${clientIp(req)}`, 60, WINDOWS.HOUR)
+  if (!limit.ok) {
+    return res.status(429).json({ error: "too many sign-up attempts, try again later", retryAfter: limit.retryAfter })
+  }
+  res.setHeader("Cache-Control", "no-store")
+  res.json(createChallenge())
+})
+
 app.post("/auth/signup", async (req: Request, res: Response) => {
-  const { username, password, displayName, dateOfBirth, email } = req.body ?? {}
+  const { username, password, displayName, dateOfBirth, email, captcha, website } = req.body ?? {}
+  const ip = clientIp(req)
+
+  // Two windows: a short burst and an hourly ceiling, so a script cannot
+  // create accounts faster than a person can read the form.
+  const burst = take(`signup:${ip}:burst`, 2, 10 * 60 * 1000)
+  if (!burst.ok) {
+    return res.status(429).json({ error: "too many sign-up attempts, try again later", retryAfter: burst.retryAfter })
+  }
+  const hourly = take(`signup:${ip}:hour`, 5, WINDOWS.HOUR)
+  if (!hourly.ok) {
+    return res.status(429).json({ error: "too many sign-ups from this connection today", retryAfter: hourly.retryAfter })
+  }
+
+  // Honeypot: a field hidden from people, so a filled one means a form filler.
+  if (typeof website === "string" && website.trim() !== "") {
+    return res.status(400).json({ error: "sign-up failed" })
+  }
+
+  const proofError = verifyProof(captcha?.challenge, captcha?.nonce)
+  if (proofError) return res.status(400).json({ error: proofError })
 
   if (!username || !password || !displayName || !dateOfBirth) {
     return res.status(400).json({ error: "username, password, displayName, and dateOfBirth are required" })
@@ -315,6 +399,9 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
   }
   if (dob > new Date()) {
     return res.status(400).json({ error: "dateOfBirth cannot be in the future" })
+  }
+  if (calculateAge(dob) > 120) {
+    return res.status(400).json({ error: "dateOfBirth is not a valid date" })
   }
   if (calculateAge(dob) < MIN_AGE_YEARS) {
     return res.status(403).json({ error: `you must be at least ${MIN_AGE_YEARS} to create an account` })
@@ -347,6 +434,16 @@ app.post("/auth/login", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "username and password are required" })
   }
 
+  const ip = clientIp(req)
+  const byIp = take(`login:${ip}`, 20, 15 * 60 * 1000)
+  if (!byIp.ok) {
+    return res.status(429).json({ error: "too many sign-in attempts, wait a few minutes", retryAfter: byIp.retryAfter })
+  }
+  const byName = take(`login:${ip}:${String(username).trim().toLowerCase().slice(0, 80)}`, 8, 15 * 60 * 1000)
+  if (!byName.ok) {
+    return res.status(429).json({ error: "too many sign-in attempts for this account, wait a few minutes", retryAfter: byName.retryAfter })
+  }
+
   const user = await prisma.user.findFirst({
     where: String(username).includes("@")
       ? { email: String(username).trim().toLowerCase() }
@@ -374,6 +471,10 @@ app.post("/auth/2fa/verify", requireAuthAllowPending, async (req: Request, res: 
   const { code } = req.body ?? {}
   if (!code || typeof code !== "string") {
     return res.status(400).json({ error: "code is required" })
+  }
+  const limit = take(`2fa:${clientIp(req)}`, 10, 15 * 60 * 1000)
+  if (!limit.ok) {
+    return res.status(429).json({ error: "too many attempts, wait a few minutes", retryAfter: limit.retryAfter })
   }
 
   const user = await prisma.user.findUnique({ where: { id: req.user!.id } })
@@ -761,6 +862,11 @@ app.post("/auth/forgot-password", async (req: Request, res: Response) => {
     : typeof req.body?.username === "string" ? req.body.username.trim()
     : ""
   if (!identifier) return res.status(400).json({ error: "email or username is required" })
+
+  const limit = take(`forgot:${clientIp(req)}`, 10, WINDOWS.HOUR)
+  if (!limit.ok) {
+    return res.status(429).json({ error: "too many reset requests, try again later", retryAfter: limit.retryAfter })
+  }
 
   const key = identifier.toLowerCase()
   const now = Date.now()
@@ -3113,6 +3219,7 @@ app.get("/media/*", (req: Request, res: Response) => {
   }
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable")
   res.setHeader("X-Content-Type-Options", "nosniff")
+  res.setHeader("X-Robots-Tag", "noai, noimageai")
   res.sendFile(keyPath(key), { dotfiles: "deny" }, (err) => {
     if (err && !res.headersSent) res.status(404).end()
   })

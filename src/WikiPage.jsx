@@ -509,6 +509,9 @@ const ARTICLES = [
       <>
         <h3>Account security</h3>
         <ul>
+          <li>sprkl is 18 and over. Signup checks the date of birth on the server, and an account found to belong to someone younger is removed.</li>
+          <li>Signup also solves a small proof-of-work puzzle and is rate limited per connection, which is what keeps bulk account creation expensive without a third-party captcha.</li>
+          <li>Posts are not training data. Training crawlers are refused at the API, media carries <code>noai, noimageai</code>, and <code>robots.txt</code> names the agents that are not welcome.</li>
           <li>Two-factor authentication and a list of active sessions are in <strong>Settings, Security</strong>.</li>
           <li>You can log out all other sessions at once.</li>
           <li>Export a full JSON copy of your data, or delete your account, from <strong>Settings, Your data</strong>.</li>

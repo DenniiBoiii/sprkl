@@ -18,6 +18,10 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "SAMEORIGIN"
+		# Content here is not for model training. robots.txt and the API say
+		# the same thing; self-hosters inherit this.
+		X-Robots-Tag "noai, noimageai"
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=()"
 	}
 
 	# API and WebSocket share one prefix. The frontend is built with

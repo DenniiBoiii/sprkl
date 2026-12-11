@@ -50,7 +50,7 @@ export default function PrivacyPage() {
               server at sprkl.site and the app itself. A self-hosted server is run by
               whoever operates it, and their policy applies to that server.
             </p>
-            <p className="wiki-article__category">Last updated 10 December 2026</p>
+            <p className="wiki-article__category">Last updated 11 December 2026</p>
           </div>
 
           <section className="wiki-article dmca-section">
@@ -75,6 +75,37 @@ export default function PrivacyPage() {
                 <li><strong>Preferences:</strong> theme, fonts, feed order, hidden words, quiet mode, notification and privacy settings, and your chat folders.</li>
                 <li><strong>Safety records:</strong> reports, blocks, mutes and moderation decisions, so the queue can be reviewed and appealed.</li>
                 <li><strong>Technical:</strong> session records and server logs needed to keep the service running and to handle abuse. Call and live media is peer-to-peer and is not recorded by the server.</li>
+              </ul>
+            </div>
+          </section>
+
+          <section className="wiki-article dmca-section">
+            <p className="wiki-article__category">Who can use it</p>
+            <h2>Adults only.</h2>
+            <div className="wiki-article__body">
+              <p>
+                sprkl is an 18 and over platform. Signup asks for a date of birth once and
+                the server refuses anyone younger, so the check cannot be skipped by
+                changing the client. An account that turns out to be under 18 is removed
+                and its owner can ask for the data to be exported first.
+              </p>
+              <p>
+                A self-hosted server sets its own floor with <code>MIN_AGE_YEARS</code>;
+                the public server at sprkl.site keeps 18. Self-hosted operators are
+                responsible for the age rules that apply where they and their members live.
+              </p>
+            </div>
+          </section>
+
+          <section className="wiki-article dmca-section">
+            <p className="wiki-article__category">AI and automated use</p>
+            <h2>Your posts are not training data.</h2>
+            <div className="wiki-article__body">
+              <ul>
+                <li><strong>No training:</strong> content posted here may not be used to train or evaluate machine learning models. The terms, <code>robots.txt</code> and the response headers say the same thing.</li>
+                <li><strong>Crawler blocks:</strong> known model training agents are refused at the API, and media responses carry <code>noai, noimageai</code>.</li>
+                <li><strong>No generative features:</strong> the composer does not generate images, video or captions from your posts, and nothing you write is sent to a model provider.</li>
+                <li><strong>Existing checks:</strong> uploads are scanned for nudity and violence by a local model that runs on the server. That is detection of prohibited content, not analysis of your account for advertising.</li>
               </ul>
             </div>
           </section>

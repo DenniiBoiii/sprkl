@@ -4,6 +4,7 @@ import { App as NativeApp } from "@capacitor/app";
 import { Keyboard } from "@capacitor/keyboard";
 import { AtSign, Heart, MessageCircle, Share2, Music2, PartyPopper, Palette, Utensils, Dumbbell, Trophy, Mic2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon, ArrowRightLeft } from "lucide-react";
 import * as api from "./api";
+import { solveChallenge } from "./proofOfWork";
 import QRCode from "qrcode";
 import { MultiFormatReader, RGBLuminanceSource, BinaryBitmap, HybridBinarizer, DecodeHintType, BarcodeFormat } from "@zxing/library";
 import { searchGifs, trendingGifs, isGifSearchConfigured } from "./gifSearch";
@@ -21247,6 +21248,28 @@ function QrScanner({ onClose, onScan, title = "Scan a code", hint }) {
   );
 }
 
+// Age helpers for signup. The server is authoritative; these keep the form
+// honest before a round trip and give the date input a sensible ceiling.
+function ageFromDate(value) {
+  if (!value) return null;
+  const dob = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(dob.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) age -= 1;
+  return age;
+}
+
+function dateYearsAgo(years) {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - years);
+  return d.toISOString().slice(0, 10);
+}
+
+const MIN_SIGNUP_AGE = 18;
+const ADULT_CUTOFF = dateYearsAgo(MIN_SIGNUP_AGE);
+
 function AuthScreen({ onAuthenticated, onBack }) {
   const [mode, setMode] = useState("login"); // 'login' | 'signup'
   const [businessOpen, setBusinessOpen] = useState(false);
@@ -21255,6 +21278,8 @@ function AuthScreen({ onAuthenticated, onBack }) {
   const [displayName, setDisplayName] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [email, setEmail] = useState("");
+  // Hidden field for bots. People never see it, so a value means a form filler.
+  const [website, setWebsite] = useState("");
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -21332,9 +21357,20 @@ function AuthScreen({ onAuthenticated, onBack }) {
     setError(null);
     setNotice(null);
 
-    if (mode === "signup" && !dateOfBirth) {
-      setError("Date of birth is required");
-      return;
+    if (mode === "signup") {
+      if (!dateOfBirth) {
+        setError("Date of birth is required");
+        return;
+      }
+      const age = ageFromDate(dateOfBirth);
+      if (age === null) {
+        setError("Enter a valid date of birth");
+        return;
+      }
+      if (age < MIN_SIGNUP_AGE) {
+        setError(`You must be ${MIN_SIGNUP_AGE} or older to create an account`);
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -21347,7 +21383,19 @@ function AuthScreen({ onAuthenticated, onBack }) {
         }
         onAuthenticated(result.user);
       } else {
-        const user = await api.signup({ username, password, displayName: displayName || username, dateOfBirth, email });
+        setNotice("Checking your browser…");
+        const challenge = await api.getSignupChallenge();
+        const nonce = await solveChallenge(challenge);
+        const user = await api.signup({
+          username,
+          password,
+          displayName: displayName || username,
+          dateOfBirth,
+          email,
+          captcha: { challenge: challenge.challenge, nonce },
+          website,
+        });
+        setNotice(null);
         onAuthenticated(user);
       }
     } catch (err) {
@@ -21522,6 +21570,16 @@ function AuthScreen({ onAuthenticated, onBack }) {
         {mode === "signup" && (
           <>
             <input
+              type="text"
+              name="website"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              className="auth-honeypot"
+            />
+            <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="display name"
@@ -21536,10 +21594,13 @@ function AuthScreen({ onAuthenticated, onBack }) {
                 onChange={(e) => setDateOfBirth(e.target.value)}
                 type="date"
                 required
+                max={ADULT_CUTOFF}
                 className="w-full mt-1 rounded-full px-4 py-3 font-body text-sm outline-none"
                 style={{ background: "var(--surface)", color: "var(--text-primary)", border: "1px solid var(--hairline-strong)" }}
               />
-              <p className="font-body text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>You must be 13 or older to create an account.</p>
+              <p className="font-body text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
+                You must be {MIN_SIGNUP_AGE} or older to create an account. We ask for a date of birth once, to keep the platform adults only.
+              </p>
             </div>
             <input
               value={email}
@@ -21573,7 +21634,7 @@ function AuthScreen({ onAuthenticated, onBack }) {
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || (mode === "signup" && dateOfBirth !== "" && (ageFromDate(dateOfBirth) ?? 0) < MIN_SIGNUP_AGE)}
           className="rounded-full py-3 font-display text-sm font-bold mt-2"
           style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)", opacity: submitting ? 0.7 : 1 }}
         >

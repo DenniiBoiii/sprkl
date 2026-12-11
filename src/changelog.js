@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.78",
+    date: "2026-12-11",
+    title: "Adults only, and harder to fake",
+    items: [
+      "sprkl is now 18 and over. The server checks the date of birth, not just the form, and the app explains the rule before you submit.",
+      "Signup includes a proof-of-work challenge, a hidden honeypot field and per-connection limits, so bulk account creation costs real time without a third-party captcha.",
+      "Sign in, two-factor and password reset are rate limited, the API only answers the app and the site, and responses carry stricter security headers.",
+      "Training crawlers are refused, media carries noai and noimageai, robots.txt lists the agents that are not welcome, and the privacy page explains what that does and does not cover.",
+    ],
+  },
+  {
     version: "1.2.77",
     date: "2026-12-11",
     title: "The repository, in plain sight",

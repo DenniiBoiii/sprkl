@@ -36,13 +36,19 @@ async function request(path, options = {}) {
 
 // --- Auth ---
 
-export async function signup({ username, password, displayName, dateOfBirth, email }) {
+export async function signup({ username, password, displayName, dateOfBirth, email, captcha, website }) {
   const result = await request("/auth/signup", {
     method: "POST",
-    body: JSON.stringify({ username, password, displayName, dateOfBirth, email }),
+    body: JSON.stringify({ username, password, displayName, dateOfBirth, email, captcha, website }),
   });
   setToken(result.token);
   return result.user;
+}
+
+// Proof-of-work puzzle for the signup form. Solved in the browser; see
+// src/proofOfWork.js.
+export async function getSignupChallenge() {
+  return request("/auth/challenge");
 }
 
 export async function login({ username, password }) {

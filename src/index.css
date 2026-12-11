@@ -1969,3 +1969,13 @@ button.audio-chip:hover { background: var(--glass-strong); border-color: var(--h
   text-align: left;
 }
 .safety-action:active { transform: scale(0.99); }
+
+/* Signup honeypot: invisible to people, tempting to form fillers. */
+.auth-honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}

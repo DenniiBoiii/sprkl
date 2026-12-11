@@ -1,0 +1,36 @@
+# sprkl. The app and the API are for people, not crawlers.
+# Content posted here may not be used to train or evaluate machine learning
+# models. The terms and the API's response headers say the same thing.
+
+User-agent: *
+Allow: /$
+Allow: /help
+Allow: /privacy
+Allow: /dmca
+Disallow: /app
+Disallow: /api
+Disallow: /downloads
+
+# Model training and AI answer engines.
+User-agent: GPTBot
+User-agent: ChatGPT-User
+User-agent: OAI-SearchBot
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+User-agent: Claude-Web
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: PerplexityBot
+User-agent: Bytespider
+User-agent: Amazonbot
+User-agent: Applebot-Extended
+User-agent: meta-externalagent
+User-agent: FacebookBot
+User-agent: Diffbot
+User-agent: cohere-ai
+User-agent: AI2Bot
+User-agent: ImagesiftBot
+User-agent: Omgilibot
+User-agent: Timpibot
+User-agent: YouBot
+Disallow: /
