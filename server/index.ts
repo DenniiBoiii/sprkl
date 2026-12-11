@@ -10,7 +10,7 @@ import { createServer } from "http"
 import { PrismaClient, Prisma, PulseStatus, CommentType, Topic, ReportReason, FlagResolution, AppealStatus, FeedMode, FeedOrder, NotificationType, ContentOriginality, UserRole, StampDesignStatus, MediaType } from "@prisma/client"
 import { hashPassword, verifyPassword, createSession, makeAuthMiddleware, requireModerator, requireAdmin, clientMetaFromRequest, SESSION_USER_SELECT } from "./auth"
 import { generateTotpSecret, verifyTotp, otpauthUri, generateRecoveryCode } from "./totp"
-import { take, repeatedRecently, countLinks, countMentions, normalizeWebsite, WINDOWS } from "./limits"
+import { take, clear as clearLimit, repeatedRecently, countLinks, countMentions, normalizeWebsite, WINDOWS } from "./limits"
 import { createChallenge, verifyProof } from "./proof"
 import { AGE_METHOD_IDS, ageMode, assuranceRequired, availableMethods, checkAge, methods as ageMethods, providerConfigured, requestRegion } from "./age"
 import { registerDmRoutes, attachDmWebSocket, sendToUser, presenceView, getLiveViewerCounts, getLiveInfo } from "./dm"
@@ -377,6 +377,11 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
     return res.status(400).json({ error: "sign-up failed" })
   }
 
+  // Builds before 1.2.78 never send a challenge. Say so plainly instead of
+  // "malformed", because the fix is to update the app.
+  if (!captcha?.challenge) {
+    return res.status(426).json({ error: "this build is out of date. Update sprkl to create an account." })
+  }
   const proofError = verifyProof(captcha?.challenge, captcha?.nonce)
   if (proofError) return res.status(400).json({ error: proofError })
 
@@ -463,13 +468,22 @@ app.post("/auth/login", async (req: Request, res: Response) => {
   }
 
   const ip = clientIp(req)
-  const byIp = take(`login:${ip}`, 20, 15 * 60 * 1000)
+  // Per-IP is deliberately loose: carrier NAT and households share an address.
+  // The per-username window is the one that stops password guessing.
+  const byIp = take(`login:${ip}`, 60, 15 * 60 * 1000)
   if (!byIp.ok) {
     return res.status(429).json({ error: "too many sign-in attempts, wait a few minutes", retryAfter: byIp.retryAfter })
   }
-  const byName = take(`login:${ip}:${String(username).trim().toLowerCase().slice(0, 80)}`, 8, 15 * 60 * 1000)
-  if (!byName.ok) {
-    return res.status(429).json({ error: "too many sign-in attempts for this account, wait a few minutes", retryAfter: byName.retryAfter })
+  // The per-account counter only records failures. A correct password is
+  // always allowed through, then clears the counter, so eight fumbles cannot
+  // lock someone out of the right password.
+  const nameKey = `login:${ip}:${String(username).trim().toLowerCase().slice(0, 80)}`
+  const fail = () => {
+    const attempt = take(nameKey, 8, 15 * 60 * 1000)
+    if (!attempt.ok) {
+      return res.status(429).json({ error: "too many sign-in attempts for this account, wait a few minutes", retryAfter: attempt.retryAfter })
+    }
+    return res.status(401).json({ error: "invalid username or password" })
   }
 
   const user = await prisma.user.findFirst({
@@ -477,10 +491,12 @@ app.post("/auth/login", async (req: Request, res: Response) => {
       ? { email: String(username).trim().toLowerCase() }
       : { username: String(username).trim().toLowerCase() },
   })
-  if (!user) return res.status(401).json({ error: "invalid username or password" })
+  if (!user) return fail()
 
   const valid = await verifyPassword(password, user.passwordHash)
-  if (!valid) return res.status(401).json({ error: "invalid username or password" })
+  if (!valid) return fail()
+
+  clearLimit(nameKey)
 
   if (user.totpEnabled) {
     const pending = await createSession(prisma, user.id, { ...clientMetaFromRequest(req), pending2fa: true })

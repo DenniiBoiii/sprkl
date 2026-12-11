@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.80",
+    date: "2026-12-11",
+    title: "A kinder lockout",
+    items: [
+      "Sign-in limits are looser per connection, so a household or a mobile network sharing one address cannot lock each other out. The per-account limit still stops password guessing.",
+      "A correct password now clears that account's attempt counter, so one fumbled try does not count against the next sign-in.",
+      "Creating an account from a build older than 1.2.78 now says the app is out of date, instead of a captcha error that made no sense.",
+    ],
+  },
+  {
     version: "1.2.79",
     date: "2026-12-11",
     title: "Age checks, only where they are asked for",

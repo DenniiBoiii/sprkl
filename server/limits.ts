@@ -29,6 +29,11 @@ function sweep(now: number) {
   }
 }
 
+/** Forget one bucket, e.g. after a successful sign-in. */
+export function clear(key: string) {
+  buckets.delete(key)
+}
+
 export type LimitOk = { ok: true };
 export type LimitRejected = { ok: false; retryAfter: number };
 export type LimitResult = LimitOk | LimitRejected;
