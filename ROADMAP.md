@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-11. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-12. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Release policy
@@ -21,6 +21,8 @@ changelog entry or download link exists before then.
 - The website and desktop workspace read as the same product.
 - Store builds are signed or the sideload path is documented as the supported
   one, with install instructions that match.
+- Age assurance is ready for the regions that require it, with ID as the last
+  resort and no evidence stored.
 - Docs cover self-hosting, moderation, data export/delete, and an incident
   contact.
 - A public launch checklist exists with named owners.
@@ -56,11 +58,40 @@ provider.**
   passes.
 - Nothing from a provider is stored except method, result, region and reference.
   See `server/age.ts` and the `AgeVerification` table.
-- Left to do: connect a provider that covers Australia (Yoti, Persona, Veriff,
-  IDVerse, AusPost Digital iD or ConnectID), then add the Play and App Store age
-  signals once those accounts exist.
+- Direction chosen: **Yoti** for the selfie estimate (UK, B Corp, image deleted
+  immediately) and **ConnectID** for the ID last resort (Australian banks return
+  one over-18 claim, no document leaves the bank). Persona is the alternative
+  orchestration layer.
+- Excluded on ownership or R&D grounds: AU10TIX (Tel Aviv HQ), Incode (Tel Aviv
+  office, Identiq acquisition), Sumsub (Tel Aviv office).
+- Left to do: connect the Yoti adapter and ConnectID, then add the Play and App
+  Store age signals once those accounts exist. The vendor register and
+  attestation checklist live with the provider decision notes.
 
 ## Now / next
+
+### Latest (v1.2.71 to v1.2.80)
+- The site gained a glass desktop-window hero, a repository page at
+  `/fdroid/repo`, and a wiki install article. The download section states the
+  Android update path instead of hiding it behind a disclosure.
+- Android builds moved from the debug key to a real release key in v1.2.76.
+  Builds before it need one uninstall, then a fresh install.
+- The self-hosted F-Droid compatible repository went live, with a sync script
+  on a six-hour cron and a size check so a rebuilt APK still replaces the old
+  one.
+- Call looks (Soft, Warm, Film, Mono), mark a message request read without
+  accepting, an eight second group call grace period, and a Messages header
+  that fits at 390 and 360 pixels.
+- sprkl is now 18 and over, enforced by the server. Signup gained a 17 bit
+  proof-of-work challenge, a honeypot and per-connection limits, with no
+  third-party captcha.
+- Sign-in, 2FA and password reset are rate limited, the API has an origin
+  allowlist and stricter headers, and training crawlers are refused.
+- Regional age assurance is built: silent inference for clearly adult dates of
+  birth, a confirmation sheet for Australian 18 to 24 year olds, read-only until
+  it passes, and government ID only as the last option.
+- Sign-in limits now count failures only and clear on success, so a fumbled
+  password cannot lock out the right one.
 
 ### Latest (v1.2.63 to v1.2.70)
 - Call effects rebuilt around real subject segmentation, not a face circle.
