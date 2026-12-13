@@ -27,6 +27,9 @@ type ActiveGroupCall = {
   hostId: string
   type: CallType
   participants: Set<string>
+  // A locked room refuses new joiners until the host unlocks it. People
+  // already in the mesh are unaffected.
+  locked: boolean
   createdAt: number
 }
 const groupCalls = new Map<string, ActiveGroupCall>()
@@ -159,7 +162,15 @@ async function leaveLiveRooms(prisma: PrismaClient, userId: string) {
 }
 
 function groupCallPayload(kind: string, call: ActiveGroupCall, extra: Record<string, unknown> = {}) {
-  return { kind, callId: call.callId, groupId: call.groupId, callType: call.type === CallType.VIDEO ? "video" : "audio", ...extra }
+  return {
+    kind,
+    callId: call.callId,
+    groupId: call.groupId,
+    callType: call.type === CallType.VIDEO ? "video" : "audio",
+    hostId: call.hostId,
+    locked: call.locked,
+    ...extra,
+  }
 }
 
 function broadcastGroupCall(call: ActiveGroupCall, payload: Record<string, unknown>, except?: string) {
@@ -485,7 +496,7 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           return ws.send(JSON.stringify({ kind: "error", message: "You're not in that group" }))
         }
         const callType = msg.callType === "video" ? CallType.VIDEO : CallType.AUDIO
-        const call: ActiveGroupCall = { callId, groupId, hostId: userId, type: callType, participants: new Set([userId]), createdAt: Date.now() }
+        const call: ActiveGroupCall = { callId, groupId, hostId: userId, type: callType, participants: new Set([userId]), locked: false, createdAt: Date.now() }
         groupCalls.set(callId, call)
         await prisma.groupCall.create({
           data: {
@@ -517,6 +528,10 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
         if (typeof callId !== "string") return
         const call = groupCalls.get(callId)
         if (!call) return ws.send(JSON.stringify({ kind: "group-call-ended", callId }))
+        if (call.locked && userId !== call.hostId && !call.participants.has(userId)) {
+          ws.send(JSON.stringify(groupCallPayload("group-call-locked-out", call, { by: call.hostId })))
+          return
+        }
         const member = await prisma.groupMember.findUnique({
           where: { groupId_userId: { groupId: call.groupId, userId } },
           select: { id: true },
@@ -567,6 +582,37 @@ export function attachDmWebSocket(server: Server, prisma: PrismaClient) {
           return
         }
         broadcastGroupCall(call, { ...msg, from: userId }, userId)
+        return
+      }
+      // Host controls: lock the room, or remove one participant. Both are
+      // host-only and both leave the database row consistent.
+      if (msg.kind === "group-call-lock") {
+        const callId = msg.callId
+        if (typeof callId !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call || call.hostId !== userId) return
+        call.locked = Boolean(msg.locked)
+        broadcastGroupCall(call, groupCallPayload("group-call-locked", call, { locked: call.locked, by: userId }))
+        return
+      }
+      if (msg.kind === "group-call-remove") {
+        const callId = msg.callId
+        const target = msg.userId
+        if (typeof callId !== "string" || typeof target !== "string") return
+        const call = groupCalls.get(callId)
+        if (!call || call.hostId !== userId) return
+        if (target === call.hostId || !call.participants.has(target)) return
+        call.participants.delete(target)
+        sendToUser(target, groupCallPayload("group-call-removed", call, { userId: target, by: userId }))
+        broadcastGroupCall(call, groupCallPayload("group-call-removed", call, { userId: target, by: userId }), target)
+        await prisma.groupCall.updateMany({
+          where: { callId },
+          data: { participantCount: call.participants.size },
+        }).catch(() => {})
+        if (call.participants.size === 0) {
+          await finalizeGroupCall(prisma, callId, 0)
+          groupCalls.delete(callId)
+        }
         return
       }
       if (msg.kind === "group-call-decline") {

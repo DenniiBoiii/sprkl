@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.81",
+    date: "2026-12-13",
+    title: "The host has the room",
+    items: [
+      "Group calls have host controls now. Open the participants sheet to see everyone in the call and remove one person, or lock the room so nobody new can join. Mute all is still there.",
+      "A group call leg that drops is rebuilt twice with a fresh negotiation before its tile disappears, so a brief network blip no longer ends your view of that person.",
+      "Everyone sees a Locked badge while a room is locked, and someone who tries to join a locked call is told why.",
+    ],
+  },
+  {
     version: "1.2.80",
     date: "2026-12-11",
     title: "A kinder lockout",

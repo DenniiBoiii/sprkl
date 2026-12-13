@@ -388,10 +388,10 @@ Shipped in v1.2.53:
 
 Next, in rough priority order:
 
-- **Call controls:** beauty and filters.
-- **Group calls:** more host controls and a larger participant cap.
-- **Reliability:** automatic reconnect with an ice-restart and a clear
-  "reconnecting" state.
+- **Call controls:** beauty and filters (shipped as call looks).
+- **Group calls:** host controls shipped; a larger participant cap still needs
+  real-device testing and an SFU.
+- **Reliability:** 1:1 ICE restart and group leg rebuild shipped.
 - **Accessibility and safety:** live captions/transcription, sign-language
   friendly layout, and block/report inside a call.
 - **Message polish:** custom folders now sync across devices and groups use
@@ -399,9 +399,13 @@ Next, in rough priority order:
 - **Presence and inbox:** one unread badge across DMs and requests (v1.2.70).
 
 ### Group call follow-ups
-**Status: shipped as a small mesh.**
+**Status: shipped as a small mesh, with host controls and reconnect.**
 
 - Group call history in the Calls tab (shipped).
+- Host controls shipped in v1.2.81: a participants sheet, remove one person,
+  and lock the room so new people cannot join. Mute all was already there.
+- Reconnect shipped in v1.2.81: a failed leg is rebuilt with a fresh
+  negotiation twice before its tile is dropped, matching the 1:1 reconnect.
 - A region-aware TURN relay served through `GET /api/config`.
 - Raise the participant cap only after testing on real devices.
 - A larger room needs an SFU; the mesh is for small circles.

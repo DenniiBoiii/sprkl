@@ -2,7 +2,7 @@ import { Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallba
 import { Capacitor } from "@capacitor/core";
 import { App as NativeApp } from "@capacitor/app";
 import { Keyboard } from "@capacitor/keyboard";
-import { AtSign, Heart, MessageCircle, Share2, Music2, PartyPopper, Palette, Utensils, Dumbbell, Trophy, Mic2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon, ArrowRightLeft } from "lucide-react";
+import { AtSign, Heart, MessageCircle, Share2, Music2, PartyPopper, Palette, Utensils, Dumbbell, Trophy, Mic2, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Wifi, BatteryFull, Sparkles, CircleDashed, Bookmark, User, Search, Bell, Send, UserPlus, ArrowLeft, Plus, Video, Camera, Image as ImageIcon, Images, Smile, Trash2, Settings, EyeOff, Flag, ShieldAlert, ShieldCheck, AlertTriangle, Clock, Check, Link2, Pencil, Lock, KeyRound, MonitorSmartphone, Copy, MoreHorizontal, Download, Calendar, MapPin, Users, Ticket, Briefcase, Repeat2, Loader2, SwitchCamera, Flashlight, FlashlightOff, AudioLines, Scissors, FlipHorizontal, Play, Pause, BadgeCheck, Crown, BarChart3, Type, Volume2, VolumeX, Maximize2, Minimize2, LayoutGrid, Pin, Hand, BellOff, Archive, Paperclip, Undo2, Redo2, Crop, PhoneIncoming, PhoneMissed, PhoneOutgoing, Phone, PhoneOff, Mic, MicOff, VideoOff, Unlock, Mail, Zap, LifeBuoy, ExternalLink, HeartHandshake, Globe, BookOpen, Eye, TrendingUp, QrCode, ScanLine, Moon, ArrowRightLeft } from "lucide-react";
 import * as api from "./api";
 import { solveChallenge } from "./proofOfWork";
 import QRCode from "qrcode";
@@ -5655,6 +5655,10 @@ function GroupCallSheet({ session, currentUser, onClose }) {
   const [members, setMembers] = useState({});
   const [peers, setPeers] = useState({});
   const [isHost, setIsHost] = useState(Boolean(host));
+  const [locked, setLocked] = useState(Boolean(session.locked));
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const restartPeerRef = useRef(null);
+  const restartAttemptsRef = useRef(new Map());
   const transferLeaveRef = useRef(false);
   const handoffTimerRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -5804,9 +5808,19 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     onCloseRef.current?.();
   }, [callId, isHost]);
 
-  const createPeer = useCallback((peerId) => {
+  const createPeer = useCallback((peerId, { force = false } = {}) => {
     const existing = pcsRef.current.get(peerId);
-    if (existing) return existing;
+    if (existing && !force && existing.connectionState !== "closed" && existing.connectionState !== "failed") {
+      return existing;
+    }
+    if (existing) {
+      try { existing.close(); } catch { /* noop */ }
+      pcsRef.current.delete(peerId);
+    }
+    if (force) {
+      pendingIceRef.current.delete(peerId);
+      restartAttemptsRef.current.delete(peerId);
+    }
     const pc = newPeerConnection();
     pcsRef.current.set(peerId, pc);
     const stream = localStreamRef.current;
@@ -5820,26 +5834,40 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       attachAnalyser(peerId, remote);
       setStatus("active");
     };
+    const dropPeer = () => {
+      try { pc.close(); } catch { /* noop */ }
+      pcsRef.current.delete(peerId);
+      analysersRef.current.delete(peerId);
+      restartAttemptsRef.current.delete(peerId);
+      setActiveSpeaker((prev) => (prev === peerId ? null : prev));
+      setPeers((prev) => {
+        const next = { ...prev };
+        delete next[peerId];
+        return next;
+      });
+    };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
         const timer = disconnectTimersRef.current.get(peerId);
         if (timer) { clearTimeout(timer); disconnectTimersRef.current.delete(peerId); }
+        restartAttemptsRef.current.delete(peerId);
       }
       if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
         if (disconnectTimersRef.current.has(peerId)) return;
-        // A brief ICE blip can heal itself. Give the mesh a few seconds before
-        // dropping the tile, instead of closing the peer on the first event.
+        // A brief ICE blip can heal itself. If it does not, rebuild the peer
+        // with a fresh negotiation twice before giving up on the tile. That is
+        // the group-call equivalent of the 1:1 reconnect.
         const timer = setTimeout(() => {
           disconnectTimersRef.current.delete(peerId);
           if (pc.connectionState === "connected") return;
-          try { pc.close(); } catch { /* noop */ }
-          pcsRef.current.delete(peerId);
-          setPeers((prev) => {
-            const next = { ...prev };
-            delete next[peerId];
-            return next;
-          });
-        }, pc.connectionState === "failed" ? 2500 : 8000);
+          const attempts = restartAttemptsRef.current.get(peerId) ?? 0;
+          if (attempts < 2) {
+            restartAttemptsRef.current.set(peerId, attempts + 1);
+            Promise.resolve(restartPeerRef.current?.(peerId)).catch(dropPeer);
+            return;
+          }
+          dropPeer();
+        }, pc.connectionState === "failed" ? 1500 : 6000);
         disconnectTimersRef.current.set(peerId, timer);
       }
     };
@@ -5852,6 +5880,19 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     await pc.setLocalDescription(offer);
     dm.signal({ kind: "group-call-offer", callId, to: peerId, sdp: pc.localDescription });
   }, [createPeer, callId]);
+
+  // Rebuilds one leg of the mesh. The other side sees restart: true and
+  // replaces its peer for us as well, so both ends negotiate from scratch.
+  const restartPeer = useCallback(async (peerId) => {
+    const pc = createPeer(peerId, { force: true });
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    dm.signal({ kind: "group-call-offer", callId, to: peerId, sdp: pc.localDescription, restart: true });
+  }, [createPeer, callId]);
+
+  useEffect(() => {
+    restartPeerRef.current = restartPeer;
+  }, [restartPeer]);
 
   useEffect(() => {
     if (incoming) return undefined;
@@ -5926,7 +5967,9 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     };
     const onOffer = async (msg) => {
       if (msg.callId !== callId) return;
-      const pc = createPeer(msg.from);
+      // A restart offer means the sender rebuilt its end. Rebuild ours too,
+      // otherwise the new SDP lands on a peer that has already given up.
+      const pc = createPeer(msg.from, { force: Boolean(msg.restart) });
       try {
         await pc.setRemoteDescription(msg.sdp);
         for (const candidate of pendingIceRef.current.get(msg.from) ?? []) {
@@ -5989,6 +6032,36 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       setIsHost(mine);
       if (mine) toast("You’re hosting this call now");
     };
+    const onLocked = (msg) => {
+      if (msg.callId !== callId) return;
+      setLocked(Boolean(msg.locked));
+    };
+    const removePeer = (id) => {
+      const pc = pcsRef.current.get(id);
+      if (pc) { try { pc.close(); } catch { /* noop */ } }
+      pcsRef.current.delete(id);
+      analysersRef.current.delete(id);
+      setActiveSpeaker((prev) => (prev === id ? null : prev));
+      setPeers((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    };
+    const onRemoved = (msg) => {
+      if (msg.callId !== callId) return;
+      if (msg.userId === currentUser.id) {
+        toast("The host removed you from the call");
+        cleanup(false);
+        return;
+      }
+      removePeer(msg.userId);
+    };
+    const onLockedOut = (msg) => {
+      if (msg.callId && msg.callId !== callId) return;
+      toast("This call is locked by the host");
+      cleanup(false);
+    };
     dm.on("group-call-started", onStarted);
     dm.on("group-call-raise", onRaise);
     dm.on("group-call-reaction", onReaction);
@@ -6001,6 +6074,9 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     dm.on("group-call-left", onLeft);
     dm.on("group-call-ended", onEnded);
     dm.on("group-call-host", onHost);
+    dm.on("group-call-locked", onLocked);
+    dm.on("group-call-removed", onRemoved);
+    dm.on("group-call-locked-out", onLockedOut);
     return () => {
       dm.off("group-call-started", onStarted);
       dm.off("group-call-raise", onRaise);
@@ -6015,6 +6091,9 @@ function GroupCallSheet({ session, currentUser, onClose }) {
       dm.off("group-call-left", onLeft);
       dm.off("group-call-ended", onEnded);
       dm.off("group-call-host", onHost);
+      dm.off("group-call-locked", onLocked);
+      dm.off("group-call-removed", onRemoved);
+      dm.off("group-call-locked-out", onLockedOut);
       if (handoffTimerRef.current) { clearTimeout(handoffTimerRef.current); handoffTimerRef.current = null; }
     };
   }, [callId, currentUser.id, createPeer, offerTo]);
@@ -6107,6 +6186,16 @@ function GroupCallSheet({ session, currentUser, onClose }) {
     if (!isHost) return;
     dm.signal({ kind: "group-call-mute-all", callId });
     toast("Everyone else was muted");
+  };
+
+  const toggleLock = () => {
+    if (!isHost) return;
+    dm.signal({ kind: "group-call-lock", callId, locked: !locked });
+  };
+
+  const removeParticipant = (userId) => {
+    if (!isHost || !userId) return;
+    dm.signal({ kind: "group-call-remove", callId, userId });
   };
 
   const flipCamera = async () => {
@@ -6224,10 +6313,36 @@ function GroupCallSheet({ session, currentUser, onClose }) {
             {peerEntries.length + 1} in call{status === "calling" ? " · waiting for others" : ""}
           </p>
         </div>
-        {isHost && peerEntries.length > 0 && (
-          <button onClick={muteAll} aria-label="Mute everyone else" className="rounded-full px-2.5 py-1 font-body text-[10px] font-semibold press" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }}>
-            Mute all
-          </button>
+        {isHost && (
+          <>
+            <button
+              onClick={() => setParticipantsOpen(true)}
+              aria-label="Participants and host controls"
+              className="icon-button"
+              style={{ width: 30, height: 30, background: "var(--surface-3)", color: "var(--text-primary)" }}
+            >
+              <Users size={14} />
+            </button>
+            <button
+              onClick={toggleLock}
+              aria-label={locked ? "Unlock the call" : "Lock the call"}
+              aria-pressed={locked}
+              className="icon-button"
+              style={{ width: 30, height: 30, background: locked ? "var(--glint-1)" : "var(--surface-3)", color: locked ? "var(--void)" : "var(--text-primary)" }}
+            >
+              {locked ? <Lock size={14} /> : <Unlock size={14} />}
+            </button>
+            {peerEntries.length > 0 && (
+              <button onClick={muteAll} aria-label="Mute everyone else" className="rounded-full px-2.5 py-1 font-body text-[10px] font-semibold press" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }}>
+                Mute all
+              </button>
+            )}
+          </>
+        )}
+        {locked && !isHost && (
+          <span className="flex items-center gap-1 font-body text-[10px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface-3)", color: "var(--text-muted)" }}>
+            <Lock size={10} /> Locked
+          </span>
         )}
         {groupQuality && (
           <span className="flex items-center gap-1 font-body text-[10px] font-semibold px-2 py-1 rounded-full" style={{ background: "var(--surface-3)", color: "var(--text-primary)" }} aria-label={`Call quality: ${groupQuality}`}>
@@ -6268,6 +6383,52 @@ function GroupCallSheet({ session, currentUser, onClose }) {
           </div>
         )}
       </div>
+
+      {participantsOpen && (
+        <div
+          className="absolute inset-x-3 bottom-28 z-30 rounded-2xl p-3"
+          style={{ background: "var(--surface)", border: "1px solid var(--hairline)", boxShadow: "0 18px 40px rgba(0,0,0,0.45)" }}
+        >
+          <div className="flex items-center justify-between mb-2">
+            <p className="font-display text-[12px] font-bold" style={{ color: "var(--text-primary)" }}>In this call · {tiles.length}</p>
+            <button onClick={() => setParticipantsOpen(false)} aria-label="Close participants" className="icon-button" style={{ width: 28, height: 28 }}>
+              <X size={15} />
+            </button>
+          </div>
+          <div className="flex flex-col gap-1 max-h-56 overflow-y-auto">
+            {tiles.map((tile) => {
+              const isMe = tile.local;
+              const name = isMe ? "You" : (tile.info?.displayName || tile.info?.username || "Participant");
+              return (
+                <div key={tile.key} className="flex items-center gap-2 px-2 py-1.5 rounded-xl" style={{ background: "var(--surface-2)" }}>
+                  <span className="w-7 h-7 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0" style={{ background: "linear-gradient(135deg,var(--glint-1),var(--glint-2))", color: "var(--void)" }}>
+                    {avatarSrc(isMe ? currentUser?.avatarUrl : tile.info?.avatarUrl)
+                      ? <img src={avatarSrc(isMe ? currentUser?.avatarUrl : tile.info?.avatarUrl)} alt="" className="w-full h-full object-cover" />
+                      : <User size={14} />}
+                  </span>
+                  <span className="flex-1 min-w-0 font-body text-[12px] truncate" style={{ color: "var(--text-primary)" }}>
+                    {name}{isMe && isHost ? " · host" : ""}
+                  </span>
+                  {isHost && !isMe && (
+                    <button
+                      onClick={() => removeParticipant(tile.key)}
+                      className="rounded-full px-2 py-1 font-body text-[10px] font-semibold press flex-shrink-0"
+                      style={{ background: "var(--danger)", color: "#fff" }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {isHost && (
+            <p className="font-body text-[10.5px] mt-2" style={{ color: "var(--text-muted)" }}>
+              {locked ? "Locked: new people cannot join this call." : "Unlocked: anyone in the group can join."}
+            </p>
+          )}
+        </div>
+      )}
 
       {(status === "connecting" || status === "error") && (
         <div className="px-4 py-2 text-center">
