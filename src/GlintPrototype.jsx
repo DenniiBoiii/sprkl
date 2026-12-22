@@ -18,6 +18,8 @@ import { initPush } from "./push";
 import { isNativeApp, isMobileDevice } from "./device";
 import { APP_VERSION, compareVersions, ignoreUpdate, isUpdateSuppressed, readIgnoredUpdate } from "./version";
 import { playCallEndSound, startConnectingSound, startRingtoneSound, stopAllCallSounds, stopCallLoops, stopConnectingSound, stopRingtoneSound } from "./callSounds";
+import CaptionsOverlay from "./CaptionsOverlay";
+import { captionsOnPref, setCaptionsOnPref } from "./captions";
 import { hapticTap, hapticSelect, hapticSend, hapticSuccess, hapticWarning, hapticTick, isHapticsEnabled, setHapticsEnabled } from "./haptics";
 import glintLogo from "./assets/glint-logo.png";
 import "./liquid-glass"; // attaches window.liquidGlass (Chromium refraction + frosted fallback)
@@ -1234,6 +1236,39 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
   const [soundOn, setSoundOn] = useState(false);
   const [soundBlocked, setSoundBlocked] = useState(false);
   const [resumeEpoch, setResumeEpoch] = useState(0);
+  // Self-hosted captions. The server transcribes each video after upload;
+  // hasCaptions flips once the track is READY and the CC pill turns live.
+  const [captionsOn, setCaptionsOn] = useState(() => captionsOnPref());
+  const [hasCaptions, setHasCaptions] = useState(!!item.hasCaptions);
+  const [captionsStatus, setCaptionsStatus] = useState(item.captionsStatus || (item.hasCaptions ? "READY" : "NONE"));
+
+  // While the server is transcribing, check back every few seconds. Bounded
+  // to two and a half minutes so a stuck job is not polled forever.
+  useEffect(() => {
+    if (captionsStatus !== "PENDING" || hasCaptions) return undefined;
+    let cancelled = false;
+    let timer = null;
+    let tries = 0;
+    const check = async () => {
+      tries += 1;
+      try {
+        const res = await api.getPulseCaptions(item.id);
+        if (cancelled) return;
+        if (res?.status === "READY" && res.vtt) {
+          setHasCaptions(true);
+          setCaptionsStatus("READY");
+          return;
+        }
+        if (res?.status !== "PENDING") {
+          setCaptionsStatus(res?.status || "NONE");
+          return;
+        }
+      } catch { /* keep waiting on a blip */ }
+      if (!cancelled && tries < 30) timer = setTimeout(check, 5000);
+    };
+    timer = setTimeout(check, 5000);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [item.id, captionsStatus, hasCaptions]);
 
   // Play only the pulse that's actually on screen, otherwise every video in
   // the feed would autoplay at once. 60% visible is the snap point.
@@ -1471,6 +1506,37 @@ function FeedItem({ item, index, liked, onToggleLike, bookmarked, onToggleBookma
         />
       )}
       <div className="absolute inset-0 pointer-events-none" style={{ background: "linear-gradient(0deg, var(--overlay-bottom) 0%, var(--overlay-top) 38%, var(--overlay-mid) 100%)" }} />
+
+      {item.mediaType !== "PHOTO" && (
+        <CaptionsOverlay pulseId={item.id} videoRef={videoRef} enabled={captionsOn && hasCaptions} />
+      )}
+
+      {item.mediaType !== "PHOTO" && (hasCaptions || captionsStatus === "PENDING") && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!hasCaptions) return;
+            hapticTap();
+            const next = !captionsOn;
+            setCaptionsOn(next);
+            setCaptionsOnPref(next);
+          }}
+          aria-label={!hasCaptions ? "Captions are being prepared" : captionsOn ? "Turn captions off" : "Turn captions on"}
+          aria-pressed={hasCaptions ? captionsOn : undefined}
+          className="absolute left-3 z-20 rounded-lg px-2 py-1 font-display text-[11px] font-bold press flex items-center gap-1.5"
+          style={{
+            top: "calc(env(safe-area-inset-top) + 62px)",
+            background: hasCaptions && captionsOn ? "var(--glint-1)" : "rgba(8, 11, 10, 0.62)",
+            color: hasCaptions && captionsOn ? "var(--void)" : "#fff",
+            border: "1px solid rgba(255,255,255,0.2)",
+            opacity: hasCaptions ? 1 : 0.85,
+          }}
+        >
+          CC
+          {!hasCaptions && <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "var(--glint-1)" }} />}
+        </button>
+      )}
 
       {pausedByUser && item.mediaType !== "PHOTO" && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
@@ -18514,6 +18580,8 @@ function SoundPage({ audio, onClose, onOpenPulse, onUseSound }) {
           postedAgo: p.createdAt ? formatPostedAgo(p.createdAt) : "",
           createdAt: p.createdAt,
           hashtags: p.hashtags ?? [],
+          hasCaptions: !!p.hasCaptions,
+          captionsStatus: p.captionsStatus ?? "NONE",
         })));
       })
       .catch((err) => { if (!cancelled) setError(err.message || "Couldn’t load this sound"); });
@@ -19332,6 +19400,8 @@ function ProfileScreen({ pulses, bookmarked, onClose, onLogout, onOpenSettings, 
     postedAgo: p.createdAt ? formatPostedAgo(p.createdAt) : "",
     createdAt: p.createdAt,
     hashtags: p.hashtags ?? [],
+    hasCaptions: !!p.hasCaptions,
+    captionsStatus: p.captionsStatus ?? "NONE",
   }));
   const uploadMap = new Map();
   serverUploads.forEach((p) => uploadMap.set(p.id, p));
@@ -22472,6 +22542,8 @@ export default function GlintPrototype() {
           shares: p.sharesCount,
           reposts: p.repostsCount ?? 0,
           pendingReview: p.pendingReview,
+          hasCaptions: !!p.hasCaptions,
+          captionsStatus: p.captionsStatus ?? "NONE",
           postedAgo: p.createdAt ? formatPostedAgo(p.createdAt) : "",
           hashtags: p.hashtags ?? [],
         };

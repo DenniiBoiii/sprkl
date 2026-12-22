@@ -58,6 +58,12 @@ import {
   DEFAULT_EFFECTS,
 } from "./media"
 import {
+  captionsAvailable,
+  enqueueCaption,
+  requestCaptions,
+  resumePendingCaptions,
+} from "./captions"
+import {
   applyScoreDelta,
   onPulseLiked,
   onPulseCommented,
@@ -1202,6 +1208,8 @@ const pulseFeedShape = (p: any, userId?: string) => ({
   aspectRatio: p.aspectRatio,
   caption: p.caption,
   audioLabel: p.audioLabel,
+  captionsStatus: p.captionsStatus ?? "NONE",
+  hasCaptions: p.captionsStatus === "READY" && Boolean(p.captionsVtt),
   pendingReview: false,
   topics: p.topics,
   hashtags: p.hashtags ?? [],
@@ -1863,6 +1871,8 @@ app.get("/sounds/pulses", optionalAuth, async (req: Request, res: Response) => {
       aspectRatio: p.aspectRatio,
       caption: p.caption,
       audioLabel: p.audioLabel,
+      captionsStatus: p.captionsStatus ?? "NONE",
+      hasCaptions: p.captionsStatus === "READY" && Boolean(p.captionsVtt),
       topics: p.topics,
       hashtags: p.hashtags ?? [],
       createdAt: p.createdAt,
@@ -2064,6 +2074,8 @@ app.get("/pulses", optionalAuth, async (req: Request, res: Response) => {
       aspectRatio: p.aspectRatio,
       caption: p.caption,
       audioLabel: p.audioLabel,
+      captionsStatus: p.captionsStatus ?? "NONE",
+      hasCaptions: p.captionsStatus === "READY" && Boolean(p.captionsVtt),
       pendingReview: suppressedIds.includes(p.id) || p.status === PulseStatus.PENDING_REVIEW,
       topics: p.topics,
       hashtags: p.hashtags ?? [],
@@ -3457,6 +3469,10 @@ app.post("/pulses", requireAuth, requireNotSuspended, requireAgeAssurance, async
   // Purgatory users get algorithmEligible = false
   const inPurgatory = await isUserInPurgatory(req.user!.id)
   const algorithmEligible = !inPurgatory && !isFlagged
+  // Videos with speech get a self-hosted caption track as soon as they land.
+  // Photos have nothing to transcribe, and a server without whisper simply
+  // leaves NONE so the owner can request captions later.
+  const captionsStatus: string = !isPhoto && captionsAvailable() ? "PENDING" : "NONE"
 
   const pulse = await prisma.pulse.create({
     data: {
@@ -3469,6 +3485,7 @@ app.post("/pulses", requireAuth, requireNotSuspended, requireAgeAssurance, async
       aspectRatio: isPhoto ? "9:16" : SPEC.aspectRatio,
       caption: caption ?? null,
       audioLabel: audioLabel ?? null,
+      captionsStatus,
       topics: validatedTopics,
       hashtags: validatedHashtags,
       expiresAt: circle ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null,
@@ -3483,8 +3500,62 @@ app.post("/pulses", requireAuth, requireNotSuspended, requireAgeAssurance, async
   })
 
   await onPulseCreated(pulse.id, req.user!.id, originality)
+  if (captionsStatus === "PENDING") enqueueCaption(pulse.id)
 
-  res.status(201).json(pulse)
+  res.status(201).json({ ...pulse, hasCaptions: false })
+})
+
+// GET /pulses/:id/captions, the WebVTT track for a video pulse. Same privacy
+// rules as the feed: private authors, blocks, mutes and held review posts stay
+// unreadable to everyone else.
+app.get("/pulses/:id/captions", optionalAuth, async (req: Request, res: Response) => {
+  const { id: pulseId } = req.params
+  const viewerId = req.user?.id
+  const isModerator = req.user?.role === "MODERATOR" || req.user?.role === "ADMIN"
+  const pulse = await prisma.pulse.findUnique({
+    where: { id: pulseId },
+    select: {
+      id: true, userId: true, mediaType: true, status: true, expiresAt: true,
+      captionsStatus: true, captionsVtt: true, captionsLang: true,
+      user: { select: { isPrivate: true } },
+    },
+  })
+  if (!pulse || pulse.mediaType !== "VIDEO") return res.status(404).json({ error: "pulse not found" })
+  const isOwner = Boolean(viewerId && pulse.userId === viewerId)
+  if (!isOwner && !isModerator) {
+    if (pulse.status !== PulseStatus.ACTIVE) return res.status(404).json({ error: "pulse not found" })
+    if (pulse.user?.isPrivate) {
+      const following = viewerId ? await fetchFollowingIds(viewerId) : []
+      if (!viewerId || !following.includes(pulse.userId)) return res.status(404).json({ error: "pulse not found" })
+    }
+    const hidden = await viewerHiddenAuthorIds(viewerId)
+    if (hidden.includes(pulse.userId)) return res.status(404).json({ error: "pulse not found" })
+  }
+  const ready = pulse.captionsStatus === "READY" && Boolean(pulse.captionsVtt)
+  res.setHeader("Cache-Control", "private, max-age=30")
+  res.json({
+    status: pulse.captionsStatus ?? "NONE",
+    lang: pulse.captionsLang ?? null,
+    vtt: ready ? pulse.captionsVtt : null,
+  })
+})
+
+// POST /pulses/:id/captions, the author (or an admin) asks for captions on an
+// existing video, for example a replay posted before the server had whisper.
+app.post("/pulses/:id/captions", requireAuth, async (req: Request, res: Response) => {
+  const { id: pulseId } = req.params
+  const pulse = await prisma.pulse.findUnique({
+    where: { id: pulseId },
+    select: { id: true, userId: true, mediaType: true },
+  })
+  if (!pulse || pulse.mediaType !== "VIDEO") return res.status(404).json({ error: "pulse not found" })
+  const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "MODERATOR"
+  if (pulse.userId !== req.user!.id && !isAdmin) return res.status(403).json({ error: "only the author can add captions to this post" })
+  if (!captionsAvailable()) return res.status(503).json({ error: "captions are not available on this server" })
+  const limit = take(`captions-req:${req.user!.id}`, 20, WINDOWS.HOUR)
+  if (!limit.ok) return res.status(429).json({ error: `caption requests are limited, try again in ${limit.retryAfter}s` })
+  const status = await requestCaptions(pulse.id)
+  res.status(202).json({ status })
 })
 
 // POST /pulses/:id/share, counts a share. The actual link copying / native
@@ -5207,4 +5278,8 @@ ensureMediaDirs()
 
 server.listen(PORT, () => {
   console.log(`Glint API listening on http://localhost:${PORT}`)
+  // Captions queued before a restart keep going; nothing is lost to a deploy.
+  resumePendingCaptions()
+    .then((n) => { if (n > 0) console.log(`[captions] resumed ${n} pending job(s)`) })
+    .catch((err) => console.error("[captions] resume failed:", err?.message || err))
 })

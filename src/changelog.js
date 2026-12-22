@@ -4,6 +4,16 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.82",
+    date: "2026-12-22",
+    title: "Words on the replay",
+    items: [
+      "Video posts, live replays included, get captions now. sprkl transcribes the audio on its own server with a self-hosted Whisper model, so the sound never leaves the box.",
+      "Captions start on. Tap the CC pill on a video to turn them off, and sprkl remembers your choice on that device. While a track is still being written you see a small pending dot instead.",
+      "Captions are added to new videos automatically. Existing videos can be transcribed from the server with the caption backfill command.",
+    ],
+  },
+  {
     version: "1.2.81",
     date: "2026-12-13",
     title: "The host has the room",

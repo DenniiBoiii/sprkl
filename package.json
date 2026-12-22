@@ -1,7 +1,7 @@
 {
   "name": "sprkl",
   "private": true,
-  "version": "1.2.81",
+  "version": "1.2.82",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,8 @@
     "native:sync": "vite build && rm -rf dist/downloads && capacitor sync",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "captions:backfill": "tsx scripts/backfill-captions.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

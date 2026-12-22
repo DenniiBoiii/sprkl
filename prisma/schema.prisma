@@ -304,6 +304,13 @@ model Pulse {
   aspectRatio  String
   caption      String?
   audioLabel   String?
+  // Self-hosted captions (whisper.cpp). NONE = not tried, PENDING = queued,
+  // READY = captionsVtt is served, EMPTY = ran but heard no speech,
+  // FAILED = the run errored and can be retried by the owner.
+  captionsStatus String  @default("NONE")
+  captionsVtt    String? @db.Text
+  captionsLang   String?
+  captionsAt     DateTime?
   topics       Topic[]
   hashtags     String[] @default([]) // free-form # tags, normalized lowercase without "#" (max 5)
   status       PulseStatus @default(ACTIVE)

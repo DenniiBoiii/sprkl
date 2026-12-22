@@ -139,7 +139,7 @@ const ARTICLES = [
         <h3>Dissolve transitions</h3>
         <p>Open <strong>Transition</strong> and choose <strong>Dissolve</strong>. Each cut overlaps by 0.4s, shortened automatically for very short clips. The editor shows the final length; overlays and music after a cut are re-timed to the shorter bake. <strong>Hard cut</strong> is the default.</p>
         <h3>What still bakes</h3>
-        <p>Split, trim, speed, looks, colour adjustments, flip, text and sticker layers, music, voiceover, ducking, templates and dissolve are all baked into the uploaded file. Keyframes and auto captions are not shipped yet.</p>
+        <p>Split, trim, speed, looks, colour adjustments, flip, text and sticker layers, music, voiceover, ducking, templates and dissolve are all baked into the uploaded file. Keyframes are not shipped yet. Auto captions are added after posting: the server transcribes each video with a self-hosted Whisper model and a CC pill turns them on or off.</p>
       </>
     ),
   },
@@ -164,8 +164,8 @@ const ARTICLES = [
         <h3>Next</h3>
         <ul>
           <li>A public replay library and a slow-mode countdown in live chat.</li>
-          <li>Editor keyframes, and auto captions once a speech-to-text service is in place.</li>
-          <li>Beauty and retouch filters for calls; live captions are blocked on the same transcription service.</li>
+          <li>Editor keyframes, caption translation and styled caption editing.</li>
+          <li>Live captions while a live or call is running. Replay and video captions shipped in v1.2.82 through self-hosted Whisper.</li>
           <li>A US media edge and a read-only repeater API.</li>
           <li>A key-rotation review for backups and node identity.</li>
         </ul>
@@ -341,6 +341,8 @@ const ARTICLES = [
         <p>While you are live, press <strong>Clip</strong> in the host controls. It records the next 10 seconds of the outgoing stream and saves it to <strong>Drafts</strong>, ready to edit or post. The clip is local to your device.</p>
         <h3>Replays</h3>
         <p>When the live ends, sprkl saves the full local recording to Drafts. The recap also has <strong>Post replay</strong>: it opens the normal composer with the recording already attached, so the replay goes through the same upload, transcode, captions and moderation as any post. The draft stays in Drafts too.</p>
+        <h3>Captions</h3>
+        <p>Once a replay is posted, the server transcribes its audio with a self-hosted Whisper model and attaches a caption track. When it is ready, a CC pill appears on the video. Captions start on, and the pill turns them off for this device. Audio is extracted to a temporary file and deleted after the run; nothing is sent to a third party.</p>
         <h3>What a replay is not</h3>
         <p>There is no public replay library yet, and a large room still needs an SFU and edge recording. The current live path is a small host-star mesh for a few guests, not a broadcast-scale service.</p>
       </>

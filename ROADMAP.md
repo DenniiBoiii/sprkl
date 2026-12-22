@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-12. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-22. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Release policy
@@ -69,6 +69,17 @@ provider.**
   attestation checklist live with the provider decision notes.
 
 ## Now / next
+
+### Latest (v1.2.81 to v1.2.82)
+- Group calls gained host controls in v1.2.81: a participants sheet, remove one
+  person, and lock the room to new joiners. A dropped leg is rebuilt twice with
+  a fresh negotiation before its tile is removed.
+- Captions for replays and every other video post shipped in v1.2.82. A
+  self-hosted whisper.cpp worker transcribes the stored video on the server,
+  one job at a time, and the feed renders the WebVTT track with sprkl type.
+  Captions start on, a CC pill turns them off per device, and the pending dot
+  clears when the track is ready. Audio stays on the box; the temp WAV is
+  deleted after the run.
 
 ### Latest (v1.2.71 to v1.2.80)
 - The site gained a glass desktop-window hero, a repository page at
@@ -216,8 +227,9 @@ capacity plan before it ships.
 
 ### Messaging and calls parity
 **Status: nested threads, custom device folders, warm call transfer, video
-voicemail and an encrypted-media badge shipped through v1.2.53. Remaining:
-live captions and beauty filters.**
+voicemail, an encrypted-media badge, call looks, group host controls and
+replay captions shipped through v1.2.82. Remaining: live captions while a
+call or live is running.**
 
 The DM side already has text, GIFs/stickers, voice notes, message requests,
 receipts, group messages, 1:1 audio/video calls, small group calls, call
@@ -392,8 +404,9 @@ Next, in rough priority order:
 - **Group calls:** host controls shipped; a larger participant cap still needs
   real-device testing and an SFU.
 - **Reliability:** 1:1 ICE restart and group leg rebuild shipped.
-- **Accessibility and safety:** live captions/transcription, sign-language
-  friendly layout, and block/report inside a call.
+- **Accessibility and safety:** replay captions shipped in v1.2.82; live
+  captions during a call need realtime transcription on the same host.
+  Sign-language friendly layout and block/report inside a call are still open.
 - **Message polish:** custom folders now sync across devices and groups use
   the same folders (v1.2.70).
 - **Presence and inbox:** one unread badge across DMs and requests (v1.2.70).
@@ -451,7 +464,9 @@ Instagram's JumpCut/IGLU editor:
 - Templates: Clean, Bold, Film, Neon and Soft shipped in v1.2.52. Still open:
   CapCut-style shareable templates, JumpCut-style smart edit, and long-clip
   highlight detection.
-- Captions: auto captions, translation, styled captions, text-to-speech.
+- Captions: auto captions for video posts and replays shipped in v1.2.82
+  (self-hosted whisper.cpp). Still open: translation, styled caption editing,
+  text-to-speech, and realtime captions while a live or call is running.
 - Publish: edit posted video, publish preview, cloud drafts.
 - Collaboration: stitch/duet/remix and co-authored posts.
 

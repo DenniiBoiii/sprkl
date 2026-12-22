@@ -132,6 +132,16 @@ export function getPulses(feedprintCode) {
   return request(`/pulses${qs}`);
 }
 
+// Captions for a video pulse. GET returns { status, lang, vtt }; POST asks
+// the server to transcribe an existing video (owner only).
+export function getPulseCaptions(pulseId) {
+  return request(`/pulses/${pulseId}/captions`);
+}
+
+export function requestPulseCaptions(pulseId) {
+  return request(`/pulses/${pulseId}/captions`, { method: "POST" });
+}
+
 export function getCircles() {
   return request("/circles");
 }

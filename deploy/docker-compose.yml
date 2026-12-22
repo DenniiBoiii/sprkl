@@ -44,6 +44,14 @@ services:
       # Mailcow still presents its own self-signed certificate on 587. Set
       # this to true once the SMTP listener has a trusted certificate.
       SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-false}
+      # Self-hosted captions. whisper.cpp and the base.en model are baked into
+      # the image (deploy/Dockerfile); these tune it. CAPTIONS_ENABLED=off
+      # skips transcription entirely, and the app simply shows no CC pill.
+      WHISPER_BIN: ${WHISPER_BIN:-/usr/local/bin/whisper-cli}
+      WHISPER_MODEL: ${WHISPER_MODEL:-/opt/whisper/ggml-base.en-q5_1.bin}
+      WHISPER_LANG: ${WHISPER_LANG:-en}
+      WHISPER_THREADS: ${WHISPER_THREADS:-2}
+      CAPTIONS_ENABLED: ${CAPTIONS_ENABLED:-on}
     volumes:
       # Bind-mounted rather than a named volume so media can be rsynced in and
       # backed up with plain files (see DEPLOY.md).
