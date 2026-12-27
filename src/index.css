@@ -148,6 +148,11 @@ body {
   }
 }
 
+/* The public website is a light surface; the app stays dark. main.jsx sets
+   data-surface on <html> before the first render. */
+html[data-surface="site"] { color-scheme: light; }
+html[data-surface="site"] body { background: #fbfbf8; color: #15180f; }
+
 /* Underlines from the font's own metrics so they sit at a consistent distance
    across the font pairs users can pick. */
 a { text-underline-position: from-font; text-decoration-thickness: from-font; }

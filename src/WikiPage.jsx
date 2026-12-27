@@ -1,8 +1,82 @@
-import React, { useMemo, useState } from "react"
-import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, Github, Search, Sparkles } from "lucide-react"
+import React, { useEffect, useMemo, useState } from "react"
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Github, Loader2, Search, Sparkles } from "lucide-react"
 import glintLogo from "./assets/glint-logo.png"
+import { detectPlatform } from "./device.js"
 import "./landing.css"
 import "./wiki.css"
+
+const API_BASE =
+  import.meta.env.VITE_API_BASE
+  || (typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? "http://localhost:3001"
+    : "/api")
+
+// The host-network signup moved here from the homepage. It writes to the same
+// endpoint (POST /hosting-interest) and stays inside the host article so the
+// instructions and the form live in one place.
+function HostInterestForm() {
+  const [email, setEmail] = useState("")
+  const [interestState, setInterestState] = useState("idle") // idle | sending | done | error
+  const [interestError, setInterestError] = useState(null)
+
+  const submitInterest = async (event) => {
+    event.preventDefault()
+    if (!email.trim() || interestState === "sending") return
+    setInterestState("sending")
+    setInterestError(null)
+    try {
+      const res = await fetch(`${API_BASE}/hosting-interest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), platform: detectPlatform(), source: "wiki" }),
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.error || "Could not save that right now")
+      }
+      setInterestState("done")
+    } catch (err) {
+      setInterestState("error")
+      setInterestError(err.message || "Could not save that right now")
+    }
+  }
+
+  return (
+    <div className="lp-host__form wiki-host-form" id="host-interest">
+      <h3>Join the host network</h3>
+      <p>Leave an email if you want a hand with the first node, or want to hear when the repeater registry opens.</p>
+      {interestState === "done" ? (
+        <div className="lp-host__success">
+          <span><Check size={16} /></span>
+          <div>
+            <strong>You’re on the list.</strong>
+            <p>We’ll only email you about the host network.</p>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={submitInterest}>
+          <label className="lp-sr" htmlFor="wiki-host-email">Email address</label>
+          <div className="lp-field">
+            <input
+              id="wiki-host-email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+            />
+            <button type="submit" disabled={interestState === "sending"} aria-label="Join the host network">
+              {interestState === "sending" ? <Loader2 size={17} className="lp-spin" /> : <ArrowRight size={17} />}
+            </button>
+          </div>
+          {interestError && <p className="lp-field__error">{interestError}</p>}
+          <p className="lp-form__fine">No spam. One host-network email, then you can leave the list.</p>
+        </form>
+      )}
+    </div>
+  )
+}
 
 const ARTICLES = [
   {
@@ -562,7 +636,8 @@ cd sprkl
 ./deploy/selfhost.sh sprkl.example.com</code></pre>
         <p>The script generates <code>deploy/.env</code> with a Postgres password and a backup passphrase, writes your domain into the API and socket URLs, then builds and starts the stack. Add <code>--dry-run</code> before the domain to preview what it will write. It refuses to overwrite an existing <code>deploy/.env</code>.</p>
         <p>Point the domain's A/AAAA record at the box before the first request so Caddy can issue the certificate. Backups run from <code>deploy/backup.sh</code> and are encrypted with the generated <code>BACKUP_PASSPHRASE</code>; store that passphrase off the server.</p>
-        <p>The <a href="/#host">host list</a> is for help with the first node and the repeater registry, not a gate on the installer. Read replicas, a media edge, and regional TURN are still on the network roadmap.</p>
+        <p>The host list below is for help with the first node and the repeater registry, not a gate on the installer. Read replicas, a media edge, and regional TURN are still on the network roadmap.</p>
+        <HostInterestForm />
       </>
     ),
   },
@@ -592,6 +667,25 @@ const CATEGORIES = ["Start here", "The feed", "Create", "Connect", "Make it your
 
 export default function WikiPage() {
   const [query, setQuery] = useState("")
+
+  // The site is a single bundle, so the browser cannot scroll to /help#host on
+  // its own when the element only exists after React renders. Do it here, and
+  // again when a hash link lands from another page.
+  useEffect(() => {
+    const jump = () => {
+      const id = decodeURIComponent(window.location.hash.replace(/^#/, ""))
+      if (!id) return
+      const target = document.getElementById(id)
+      if (target) target.scrollIntoView()
+    }
+    jump()
+    const timer = window.setTimeout(jump, 120)
+    window.addEventListener("hashchange", jump)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("hashchange", jump)
+    }
+  }, [])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -691,7 +785,7 @@ export default function WikiPage() {
 
           <div className="wiki-foot">
             <span>Still stuck?</span>
-            <a className="lp-btn lp-btn--soft" href="/#host">Ask about hosting <ArrowRight size={14} /></a>
+            <a className="lp-btn lp-btn--soft" href="#host">Ask about hosting <ArrowRight size={14} /></a>
           </div>
         </div>
       </main>
@@ -709,6 +803,8 @@ export default function WikiPage() {
           <a href="/app">Web app</a>
           <a href="/#download">Download</a>
           <a href="/#host">Host your own</a>
+          <a href="/changelog">Changelog</a>
+          <a href="/privacy">Privacy</a>
         </div>
         <p className="lp-footer__fine">© {new Date().getFullYear()} sprkl. Built for people, not metrics.</p>
       </footer>

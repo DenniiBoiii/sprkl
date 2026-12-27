@@ -70,7 +70,12 @@ provider.**
 
 ## Now / next
 
-### Latest (v1.2.83)
+### Latest (v1.2.83 to v1.2.84)
+- The public website was redesigned in v1.2.84 around a quiet white canvas, a
+  giant greeting that cycles through fourteen languages, and floating pill
+  navigation. Every landing section, the wiki, privacy, copyright and the
+  F-Droid repository page share the new light style. The changelog moved to
+  `/changelog`, and the host-network signup moved into the wiki host article.
 - The Security centre is live in the owner console. It scans the app's npm
   lockfile and the API image's Debian packages against OSV and the CVE Program
   on a schedule, explains each open advisory's impact on the app, the server

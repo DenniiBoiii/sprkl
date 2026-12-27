@@ -5,28 +5,36 @@ import {
   Check,
   Download,
   Github,
-  Loader2,
   Monitor,
   Server,
   ShieldCheck,
 } from "lucide-react"
 import glintLogo from "./assets/glint-logo.png"
-import feedShot from "./assets/landing/feed.webp"
-import profileShot from "./assets/landing/profile.webp"
-import messagesShot from "./assets/landing/messages.webp"
 import desktopShot from "./assets/landing/desktop.webp"
-import { detectPlatform, platformLabel, isMobileDevice } from "./device.js"
-import { CHANGELOG } from "./changelog.js"
+import messagesShot from "./assets/landing/messages.webp"
+import { detectPlatform, isMobileDevice } from "./device.js"
 import "./landing.css"
-
-const API_BASE =
-  import.meta.env.VITE_API_BASE
-  || (typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname)
-    ? "http://localhost:3001"
-    : "/api")
 
 const FALLBACK_VERSION = "1.2.4"
 const DOWNLOADS = "/downloads"
+
+const GREETINGS = [
+  { text: "Hello", lang: "en", stop: "." },
+  { text: "G'day", lang: "en-AU", stop: "." },
+  { text: "Kia ora", lang: "mi", stop: "." },
+  { text: "Hola", lang: "es", stop: "." },
+  { text: "Bonjour", lang: "fr", stop: "." },
+  { text: "Hallo", lang: "de", stop: "." },
+  { text: "Ciao", lang: "it", stop: "." },
+  { text: "Olá", lang: "pt", stop: "." },
+  { text: "Привет", lang: "ru", stop: "." },
+  { text: "こんにちは", lang: "ja", stop: "。" },
+  { text: "안녕하세요", lang: "ko", stop: "." },
+  { text: "Merhaba", lang: "tr", stop: "." },
+  { text: "Jambo", lang: "sw", stop: "." },
+  { text: "Namaste", lang: "hi", stop: "." },
+]
+const GREET_INTERVAL_MS = 2600
 
 const TICKER = [
   "No invented metrics",
@@ -47,52 +55,6 @@ function downloadUrl(manifest, platform, kind) {
   const entry = manifest?.[platform]
   if (entry?.file) return `${DOWNLOADS}/${entry.file}`
   return kind === "ios" ? `${DOWNLOADS}/sprkl-ios-latest.ipa` : `${DOWNLOADS}/sprkl-android-latest.apk`
-}
-
-function HeroCollage() {
-  return (
-    <div className="lp-collage" aria-hidden="true">
-      <span className="lp-collage__meta">FIG. 01 / THE PRODUCT</span>
-      <figure className="lp-collage__card lp-collage__card--back">
-        <img src={profileShot} alt="" width="780" height="1688" />
-        <figcaption><span>02</span> Your profile</figcaption>
-      </figure>
-      <figure className="lp-collage__card lp-collage__card--front">
-        <img src={feedShot} alt="" width="780" height="1688" />
-        <figcaption><span>01</span> The feed</figcaption>
-      </figure>
-    </div>
-  )
-}
-
-function HeroWindow() {
-  return (
-    <div className="lp-window">
-      <div className="lp-window__aura" aria-hidden="true" />
-      <div className="lp-window__frame">
-        <div className="lp-window__bar">
-          <span className="lp-window__lights" aria-hidden="true"><i /><i /><i /></span>
-          <span className="lp-window__title">sprkl / desktop</span>
-          <span className="lp-window__status"><b aria-hidden="true" /> Live in the browser</span>
-        </div>
-        <div className="lp-window__screen">
-          <img
-            src={desktopShot}
-            alt="The sprkl desktop workspace: navigation rail, media feed, and the circle column, in a glass window"
-            width="1440"
-            height="960"
-          />
-        </div>
-      </div>
-      <div className="lp-window__glass">
-        <span className="lp-window__glass-mark" aria-hidden="true" />
-        <div>
-          <strong>Three columns, one room</strong>
-          <span>Rail, feed, and your circle. No install.</span>
-        </div>
-      </div>
-    </div>
-  )
 }
 
 function AppleLogo({ size = 19, className = "" }) {
@@ -239,9 +201,7 @@ export default function LandingPage() {
   const mobile = useMemo(() => isMobileDevice(), [])
   const [manifest, setManifest] = useState(null)
   const [insideTab, setInsideTab] = useState("moderation")
-  const [email, setEmail] = useState("")
-  const [interestState, setInterestState] = useState("idle") // idle | sending | done | error
-  const [interestError, setInterestError] = useState(null)
+  const [greetIndex, setGreetIndex] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -252,111 +212,96 @@ export default function LandingPage() {
     return () => { cancelled = true }
   }, [])
 
-  const submitInterest = async (event) => {
-    event.preventDefault()
-    if (!email.trim() || interestState === "sending") return
-    setInterestState("sending")
-    setInterestError(null)
-    try {
-      const res = await fetch(`${API_BASE}/hosting-interest`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), platform, source: "landing" }),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.error || "Could not save that right now")
-      }
-      setInterestState("done")
-    } catch (err) {
-      setInterestState("error")
-      setInterestError(err.message || "Could not save that right now")
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined
+    let timer = null
+    const start = () => {
+      if (timer != null) return
+      timer = window.setInterval(() => setGreetIndex((i) => (i + 1) % GREETINGS.length), GREET_INTERVAL_MS)
     }
-  }
+    const stop = () => {
+      if (timer == null) return
+      window.clearInterval(timer)
+      timer = null
+    }
+    const onVisibility = () => {
+      if (document.hidden) stop()
+      else start()
+    }
+    if (!document.hidden) start()
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [])
 
   const primaryDownload = platform === "ios"
     ? downloadUrl(manifest, "ios", "ios")
     : downloadUrl(manifest, "android", "android")
-  const primaryDownloadLabel = platform === "ios" ? "Download IPA" : platform === "android" ? "Download APK" : "Get the apps"
   const activeInside = INSIDE_TABS.find((t) => t.id === insideTab) ?? INSIDE_TABS[0]
 
   return (
     <div className="lp">
-      <header className="lp-nav">
-        <a className="lp-brand" href="/" aria-label="sprkl home">
-          <img src={glintLogo} alt="" />
-          <span>sprkl</span>
-          <em>Public beta</em>
-        </a>
-        <nav className="lp-nav__links" aria-label="Main">
-          <a href="#features">The app</a>
-          <a href="#inside">Inside</a>
-          <a href="#download">Download</a>
-          <a href="#host">Host</a>
-          <a href="#network">Network</a>
-          <a href="/help">Wiki</a>
-        </nav>
-        <div className="lp-nav__actions">
-          <span className="lp-detect">
-            <span className="lp-detect__dot" /> {platformLabel(platform)}
-          </span>
-          <a
-            className="lp-btn lp-btn--soft lp-btn--sm lp-icon-btn lp-nav__github"
-            href="https://github.com/DenniiBoiii/sprkl"
-            target="_blank"
-            rel="noreferrer"
-            aria-label="sprkl on GitHub"
-            title="sprkl on GitHub"
-          >
-            <Github size={16} />
-          </a>
-          <a className="lp-btn lp-btn--solid lp-btn--sm" href="/app">Open sprkl <ArrowUpRight size={13} /></a>
-        </div>
-      </header>
-
       <main>
-        <section className="lp-hero">
-          <div className="lp-hero__meta">
-            <span>Issue 01 / The public server</span>
-            <span>Media-first / Small circles</span>
-            <span>Open source, AGPL-3.0</span>
+        <section className="lp-hello">
+          <header className="lp-topbar">
+            <a className="lp-brand" href="/" aria-label="sprkl home">
+              <img src={glintLogo} alt="" />
+              <span>sprkl</span>
+            </a>
+            <span className="lp-topbar__meta">Public beta · 18+</span>
+          </header>
+
+          <div className="lp-hello__center">
+            <h1 className="lp-hello__greet">
+              <span className="lp-sr">Hello from sprkl.</span>
+              <span className="lp-hello__stack" aria-hidden="true">
+                {GREETINGS.map((greeting, index) => (
+                  <span
+                    key={greeting.text}
+                    lang={greeting.lang}
+                    className={`lp-hello__word${index === greetIndex ? " is-active" : ""}`}
+                  >
+                    {greeting.text}<em className="lp-hello__stop">{greeting.stop}</em>
+                  </span>
+                ))}
+              </span>
+            </h1>
+            <p className="lp-hello__sub">A small, media-first social network for the people you actually know.</p>
+
+            <nav className="lp-pills" aria-label="Main">
+              <span className="lp-pills__aura" aria-hidden="true" />
+              <a className="lp-pill lp-pill--primary" href="/app">Open sprkl <ArrowUpRight size={16} /></a>
+              <a className="lp-pill" href="#features">The app</a>
+              <a className="lp-pill" href="#inside">Inside</a>
+              <a className="lp-pill" href="#download">Download</a>
+              <a className="lp-pill" href="#host">Host</a>
+              <a className="lp-pill" href="#network">Network</a>
+              <a className="lp-pill" href="/help">Wiki</a>
+              <a className="lp-pill" href="/changelog">Changelog</a>
+              <a
+                className="lp-pill lp-pill--icon"
+                href="https://github.com/DenniiBoiii/sprkl"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="sprkl on GitHub"
+                title="sprkl on GitHub"
+              >
+                <Github size={17} />
+              </a>
+            </nav>
           </div>
-          <div className="lp-hero__grid">
-            <div className="lp-hero__copy">
-              <p className="lp-kicker"><span>01</span> A social network for the people you actually know</p>
-              <h1>
-                <span className="lp-hero__pre">The other social media companies gatekept it from you.</span>
-                <span className="lp-hero__main">We are providing it to you.</span>
-              </h1>
-              <p className="lp-hero__lede">
-                sprkl is a media-first home for the people you actually keep up with.
-                Post a pulse, drop a circle, and let the feed feel human again,
-                on your phone or in your browser.
-              </p>
-              <div className="lp-hero__cta">
-                <a className="lp-btn lp-btn--solid" href="/app">
-                  Open the web app <ArrowRight size={16} />
-                </a>
-                <a className="lp-btn lp-btn--soft" href={platform === "desktop" ? "#download" : primaryDownload} download={platform !== "desktop"}>
-                  <Download size={15} /> {primaryDownloadLabel}
-                </a>
-              </div>
-              <div className="lp-hero__trust">
-                <span>Private circles</span>
-                <span>Fast, media-first feed</span>
-                <span>Open-source energy</span>
-              </div>
-              <p className="lp-hero__detected">
-                <span>On this device</span>
-                {mobile
-                  ? `Detected ${platformLabel(platform)}. The app opens full-screen with native safe areas and a thumb-friendly dock.`
-                  : "On desktop you get a full three-column workspace: navigation, feed, and your circle at a glance."}
-              </p>
-            </div>
-            <div className="lp-hero__visual">
-              <div className="lp-hero__desktop"><HeroWindow /></div>
-              <div className="lp-hero__mobile"><HeroCollage /></div>
-            </div>
+
+          <div className="lp-hello__foot">
+            <a href="/privacy">Privacy</a>
+            <span aria-hidden="true">·</span>
+            <a href="/dmca">Copyright</a>
+            <span aria-hidden="true">·</span>
+            <a href="https://sprkl.site/api/health" target="_blank" rel="noreferrer">Status</a>
+            <span aria-hidden="true">·</span>
+            <span>Built for people, not metrics.</span>
           </div>
         </section>
 
@@ -541,39 +486,7 @@ export default function LandingPage() {
                 <li><Check size={15} /> Private by default: your data stays on your box.</li>
                 <li><Check size={15} /> Optional repeater mode when you want to join the wider network.</li>
               </ul>
-            </div>
-            <div className="lp-host__form">
-              <h3>Join the host network</h3>
-              <p>Leave an email if you want a hand with the first node, or want to hear when the repeater registry opens.</p>
-              {interestState === "done" ? (
-                <div className="lp-host__success">
-                  <span><Check size={16} /></span>
-                  <div>
-                    <strong>You’re on the list.</strong>
-                    <p>We’ll only email you about the host network.</p>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={submitInterest}>
-                  <label className="lp-sr" htmlFor="host-email">Email address</label>
-                  <div className="lp-field">
-                    <input
-                      id="host-email"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      autoComplete="email"
-                    />
-                    <button type="submit" disabled={interestState === "sending"} aria-label="Join the host network">
-                      {interestState === "sending" ? <Loader2 size={17} className="lp-spin" /> : <ArrowRight size={17} />}
-                    </button>
-                  </div>
-                  {interestError && <p className="lp-field__error">{interestError}</p>}
-                  <p className="lp-form__fine">No spam. One host-network email, then you can leave the list.</p>
-                </form>
-              )}
+              <a className="lp-btn lp-host__cta" href="/help#host">Host guide and host list <ArrowRight size={15} /></a>
             </div>
           </div>
           <div className="lp-host__principles">
@@ -627,7 +540,7 @@ export default function LandingPage() {
             </article>
           </div>
           <p className="lp-network__note">
-            Running spare hardware? <a href="#host">Join the host list</a> and tell us where you are.
+            Running spare hardware? <a href="/help#host">Join the host list</a> and tell us where you are.
           </p>
           <div className="lp-security">
             <ShieldCheck size={18} />
@@ -649,31 +562,6 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section id="changelog" className="lp-section lp-changelog">
-          <div className="lp-changelog__layout">
-            <div className="lp-section__head lp-changelog__head">
-              <span className="lp-section__num" aria-hidden="true">08</span>
-              <h2>What shipped, newest first.</h2>
-              <p>Concrete changes, not a marketing timeline. The app archives every build by platform and version.</p>
-            </div>
-            <div className="lp-changelog__list">
-              {CHANGELOG.map((release) => (
-                <article key={release.version} className="lp-release">
-                  <div className="lp-release__meta">
-                    <span className="lp-release__version">v{release.version}</span>
-                    <time dateTime={release.date}>{release.date}</time>
-                  </div>
-                  <h3>{release.title}</h3>
-                  <ul>
-                    {release.items.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
       </main>
 
       <footer className="lp-footer">
@@ -693,7 +581,7 @@ export default function LandingPage() {
             <a href="/help">Wiki</a>
             <a href="/privacy">Privacy</a>
             <a href="/dmca">Copyright</a>
-            <a href="#changelog">Changelog</a>
+            <a href="/changelog">Changelog</a>
             <a href="https://sprkl.site/api/health" target="_blank" rel="noreferrer">Status</a>
           </div>
           <p className="lp-footer__fine">© {new Date().getFullYear()} sprkl. Built for people, not metrics.</p>

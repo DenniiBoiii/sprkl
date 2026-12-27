@@ -1,8 +1,20 @@
-// Public changelog shown on the homepage. Newest first. Keep entries short,
+// Public changelog, served on its own page at /changelog. Newest first. Keep entries short,
 // specific, and honest: every line should be a thing a person can actually do
 // or notice in the build.
 
 export const CHANGELOG = [
+  {
+    version: "1.2.84",
+    date: "2026-12-27",
+    title: "A quieter front door",
+    items: [
+      "The main website has a new light look. A giant Hello greets you in fourteen languages, then gives way to floating pills for every part of the site.",
+      "Every section below the hero was restyled to match: the product tour, downloads, self-hosting, the network and the wiki callout. The wiki, privacy, copyright and F-Droid repository pages follow the same white canvas.",
+      "The changelog moved to its own page at /changelog, linked from the hero, the footer and the top bar.",
+      "The host-network signup moved into the wiki host guide, so the instructions and the form live together.",
+      "The greeting stops cycling when the tab is hidden, and stays on Hello when your device asks for reduced motion.",
+    ],
+  },
   {
     version: "1.2.83",
     date: "2026-12-27",
