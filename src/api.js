@@ -859,6 +859,70 @@ export function updateAdminConfig(partial) {
   });
 }
 
+// --- Security centre (owner only) ---
+
+export function getSecurityCentre() {
+  return request("/admin/security");
+}
+
+export function startSecurityScan() {
+  return request("/admin/security/scan", { method: "POST" });
+}
+
+export function dismissSecurityFinding(id) {
+  return request(`/admin/security/findings/${id}/dismiss`, { method: "POST" });
+}
+
+export function restoreSecurityFinding(id) {
+  return request(`/admin/security/findings/${id}/restore`, { method: "POST" });
+}
+
+// Prepares a drop-in fix: moves the named packages (or every fixable one)
+// as far as the project's version ranges allow, verifies the new versions
+// against the advisory database, and returns the change list. With a GitHub
+// token configured on the server it also opens a pull request.
+export function prepareSecurityFix(packages) {
+  return request("/admin/security/fix", {
+    method: "POST",
+    body: JSON.stringify({ packages: packages ?? [] }),
+  });
+}
+
+// Downloads a prepared fix's lockfile. Auth stays in the header (never the
+// URL, which would land in access logs) and the file is saved via a blob.
+export async function downloadSecurityFix(id) {
+  const res = await fetch(`${API_BASE}/admin/security/fixes/${id}/lockfile`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+  });
+  if (!res.ok) throw new Error("That download failed");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "package-lock.json";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function getSecurityHistory() {
+  return request("/admin/security/history");
+}
+
+// Same header-auth approach for the activity export.
+export async function downloadSecurityActivity() {
+  const res = await fetch(`${API_BASE}/admin/security/events.csv`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+  });
+  if (!res.ok) throw new Error("That download failed");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "sprkl-security-activity.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function markNotificationsRead(id = null) {
   return request(id ? `/notifications/${id}/read` : "/notifications/read", {
     method: "POST",

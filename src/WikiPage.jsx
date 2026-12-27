@@ -506,7 +506,7 @@ const ARTICLES = [
     id: "security",
     category: "Safety",
     title: "Privacy, security, and post-quantum TLS",
-    keywords: "security privacy 2fa two factor sessions export delete data quantum post quantum tls mlkem encryption",
+    keywords: "security privacy 2fa two factor sessions export delete data quantum post quantum tls mlkem encryption security centre osv cve advisory audit",
     body: (
       <>
         <h3>Account security</h3>
@@ -522,6 +522,9 @@ const ARTICLES = [
           <li>Add a verified email in <strong>Settings, Notifications</strong> for account mail and password resets. Activity email is opt-in and can be turned off without removing the address.</li>
           <li><strong>Settings, Privacy</strong> controls presence: hide the online dot, and choose whether last seen is shown only while online, as a recent time, or never.</li>
         </ul>
+        <h3>Security centre</h3>
+        <p>Owners get a Security centre in the owner console. It keeps a bill of materials of the app's npm packages and, on the Docker image, the server's Debian packages, checks them against OSV and the CVE Program every few hours, and explains what each open advisory means for the app, the server and the people on it. Drop-in fixes can be prepared for review as a lockfile or a pull request; the centre never patches the live server on its own.</p>
+        <p>It also records break-in signals such as wrong passwords, failed signup puzzles, honeypot hits, attack-tool user agents, path probes and owner-console attempts. Counts are stored per minute per source network prefix (a /24 for IPv4, a /48 for IPv6), never a full address, kept for 90 days. Owner-console actions are kept in the same log as an audit trail.</p>
         <h3>Post-quantum TLS</h3>
         <p>sprkl.site negotiates the hybrid <strong>X25519MLKEM768</strong> key exchange on TLS 1.3. That combines a classical X25519 exchange with the NIST-standard ML-KEM-768, so a future quantum computer cannot recover the session key from recorded traffic alone. Caddy 2.10 and Go 1.24 enable this by default.</p>
         <p>This is not "quantum-proof" everywhere. Authentication signatures are still classical, as they are on most of the web, and messages stored on the server are protected by normal disk and database controls, not by a quantum-resistant envelope. Quantum key distribution (QKD) is not used because it needs dedicated fiber hardware and does not fit a browser or mobile app. The practical path is hybrid post-quantum TLS now, then post-quantum signatures when the TLS ecosystem ships them.</p>

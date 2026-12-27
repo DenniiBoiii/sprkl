@@ -4,6 +4,17 @@
 
 export const CHANGELOG = [
   {
+    version: "1.2.83",
+    date: "2026-12-27",
+    title: "Eyes on the locks",
+    items: [
+      "Owners get a Security centre in the owner console. It watches the packages sprkl runs against OSV and the CVE Program and explains, in plain words, what each open advisory means for the app, the server and the people using it.",
+      "Every advisory says whether a drop-in fix exists. sprkl can prepare that fix for review, as a lockfile download or a pull request, but it never changes the live server on its own.",
+      "The centre also keeps a running picture of break-in attempts: wrong passwords, failed signup puzzles, honeypot hits, scanner probes and refused crawlers, counted per network prefix and kept for 90 days.",
+      "A checks tab lists what still needs an owner's attention, such as mail encryption, two-factor coverage for owners and moderators, and HSTS.",
+    ],
+  },
+  {
     version: "1.2.82",
     date: "2026-12-22",
     title: "Words on the replay",

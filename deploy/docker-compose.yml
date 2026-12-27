@@ -52,6 +52,12 @@ services:
       WHISPER_LANG: ${WHISPER_LANG:-en}
       WHISPER_THREADS: ${WHISPER_THREADS:-2}
       CAPTIONS_ENABLED: ${CAPTIONS_ENABLED:-on}
+      # Security centre. Scans the npm lockfile and the image's Debian
+      # packages against OSV and the CVE Program. Never auto-patches.
+      SECURITY_SCAN_HOURS: ${SECURITY_SCAN_HOURS:-6}
+      SECURITY_ALERTS: ${SECURITY_ALERTS:-on}
+      SECURITY_GITHUB_TOKEN: ${SECURITY_GITHUB_TOKEN:-}
+      SECURITY_GITHUB_REPO: ${SECURITY_GITHUB_REPO:-}
     volumes:
       # Bind-mounted rather than a named volume so media can be rsynced in and
       # backed up with plain files (see DEPLOY.md).

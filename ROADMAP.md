@@ -1,6 +1,6 @@
 # sprkl roadmap
 
-*Last updated 2026-12-22. Newest priorities first. Shipped items stay for
+*Last updated 2026-12-27. Newest priorities first. Shipped items stay for
 context; the wiki explains how to use them.*
 
 ## Release policy
@@ -69,6 +69,19 @@ provider.**
   attestation checklist live with the provider decision notes.
 
 ## Now / next
+
+### Latest (v1.2.83)
+- The Security centre is live in the owner console. It scans the app's npm
+  lockfile and the API image's Debian packages against OSV and the CVE Program
+  on a schedule, explains each open advisory's impact on the app, the server
+  and users, and prepares drop-in fixes for review. It never patches the live
+  server on its own.
+- Break-in signals (failed sign-ins, failed signup puzzles, honeypot hits,
+  attack tools, path probes, owner-console attempts) are recorded per minute
+  per source network prefix, never a full address, kept 90 days, with an
+  audit trail of owner-console actions.
+- Posture checks cover mail TLS, staff two-factor coverage, HSTS on the public
+  site, alert delivery, TURN ownership and GitHub fix delivery.
 
 ### Latest (v1.2.81 to v1.2.82)
 - Group calls gained host controls in v1.2.81: a participants sheet, remove one
@@ -482,12 +495,18 @@ Instagram's JumpCut/IGLU editor:
 
 ## Security
 
+- Security centre (v1.2.83): the owner console watches the npm lockfile and
+  the image's Debian packages against OSV and the CVE Program, explains
+  impact in sprkl's terms, prepares drop-in fixes for review, and records
+  break-in signals per network prefix. It never auto-patches the live server.
 - Hybrid post-quantum TLS is on (`X25519MLKEM768`). See `QUANTUM.md`.
 - Post-quantum signatures when the CA ecosystem ships them.
 - Backup encryption is available through `BACKUP_PASSPHRASE`; key rotation
   review remains.
 - HSTS is live for the apex and www without `includeSubDomains`; revisit after
   every subdomain is confirmed HTTPS-only.
+- Still open: the security drills for launch (backup restore, key rotation
+  note, dependency audit review of major upgrades flagged `MAJOR`).
 
 ## Product
 

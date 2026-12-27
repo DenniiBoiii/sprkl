@@ -11302,7 +11302,7 @@ function SettingsPanel({ currentUser, onClose, onSettingsChange, onOpenMyModerat
 // moderators and suspends/unsuspends users (reusing the moderation endpoints),
 // all against the real API with no local pretend state.
 // ---------------------------------------------------------------------------
-function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, onOpenAnalytics }) {
+function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, onOpenAnalytics, onOpenSecurity }) {
   const [users, setUsers] = useState([]);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
@@ -11492,6 +11492,7 @@ function OwnerConsole({ currentUser, onClose, onToast, onMeUpdated, onOpenUser, 
           <Crown size={15} style={{ color: "var(--glint-1)" }} /> Owner console
         </h2>
         <span className="ml-auto font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{verifiedCount} verified here</span>
+        <button onClick={onOpenSecurity} aria-label="Open security centre" className="icon-button" title="Security centre"><ShieldCheck size={18} style={{ color: "var(--glint-1)" }} /></button>
         <button onClick={onOpenAnalytics} aria-label="Open app analytics" className="icon-button" title="App analytics"><BarChart3 size={18} style={{ color: "var(--glint-1)" }} /></button>
       </div>
 
@@ -14522,6 +14523,401 @@ function ModerationQueuePanel({ currentUser, onClose, onOpenPulse, onOpenProfile
 
 // Preference order: MP4/H.264 first (Safari and Chrome 130+), most broadly
 // decodable and closest to the server's locked spec, then WebM/VP9→VP8 as the
+// ---------------------------------------------------------------------------
+// SecurityCentre. ADMIN-only, opened from the owner console. The always-on
+// security room: known vulnerabilities in everything this server runs on,
+// matched against the published CVE records and explained in sprkl's terms,
+// plus the abuse signals the API records around the clock and the server's
+// own security posture. Every number comes from the real /admin/security
+// endpoints; nothing here is decorative.
+// ---------------------------------------------------------------------------
+const SEVERITY_STYLE = {
+  CRITICAL: { bg: "rgba(255,69,58,0.16)", fg: "var(--danger-2)", label: "Critical" },
+  HIGH: { bg: "rgba(255,107,97,0.14)", fg: "var(--danger)", label: "High" },
+  MEDIUM: { bg: "rgba(242,184,75,0.14)", fg: "#F2B84B", label: "Medium" },
+  LOW: { bg: "var(--accent-faint)", fg: "var(--glint-1)", label: "Low" },
+  UNKNOWN: { bg: "rgba(255,255,255,0.06)", fg: "var(--text-muted)", label: "Unrated" },
+};
+
+const FINDING_FIX_TEXT = {
+  PATCH: "Fix is a drop-in update",
+  MAJOR: "Fix needs a version upgrade",
+  NONE: "No fix published yet",
+};
+
+function SecurityCentre({ currentUser, onClose, onToast }) {
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState("overview"); // overview | advisories | activity | checks
+  const [error, setError] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [showDismissed, setShowDismissed] = useState(false);
+  const [fixBusy, setFixBusy] = useState(false);
+  const [fixResult, setFixResult] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(() => {
+    return api.getSecurityCentre()
+      .then((fresh) => { setData(fresh); setScanning(!!fresh.running); })
+      .catch((err) => setError(err.message || "Couldn't load the security centre"));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  // While a scan runs, check back quietly until it lands.
+  useEffect(() => {
+    if (!scanning) return undefined;
+    const timer = setInterval(() => { load().catch(() => {}); }, 4000);
+    return () => clearInterval(timer);
+  }, [scanning, load]);
+
+  const scanNow = async () => {
+    setScanning(true);
+    setError(null);
+    try {
+      await api.startSecurityScan();
+      onToast?.("Security scan started");
+      setTimeout(() => { load().catch(() => {}); }, 1500);
+    } catch (err) {
+      setError(err.message || "Couldn't start a scan");
+      setScanning(false);
+    }
+  };
+
+  const prepareFixes = async () => {
+    setFixBusy(true);
+    setError(null);
+    try {
+      const result = await api.prepareSecurityFix();
+      setFixResult(result);
+      onToast?.(result.pullRequest ? "Fix opened as a pull request" : "Fix prepared");
+    } catch (err) {
+      setFixResult({ error: err.message || "The fix could not be prepared" });
+    } finally {
+      setFixBusy(false);
+    }
+  };
+
+  const setDismissed = async (finding, dismissed) => {
+    setBusyId(finding.id);
+    setError(null);
+    try {
+      if (dismissed) await api.dismissSecurityFinding(finding.id);
+      else await api.restoreSecurityFinding(finding.id);
+      await load();
+    } catch (err) {
+      setError(err.message || "That didn't work");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const counts = data?.scan?.counts ?? { critical: 0, high: 0, medium: 0, low: 0, open: 0, server: 0, fixable: 0 };
+  const postureFailing = (data?.posture ?? []).filter((p) => p.status === "fail" || p.status === "warn");
+
+  // Activity groups from the fixed signal vocabulary the server sends.
+  const signals = data?.threats?.signals ?? {};
+  const groupTotal = (group) => Object.entries(signals)
+    .filter(([, info]) => info.group === group)
+    .reduce((sum, [kind]) => sum + (data?.threats?.totals?.[kind] ?? 0), 0);
+
+  const layerLabel = (layer) => (data?.config?.layerLabels?.[layer]) ?? layer;
+  const fixLine = (f) => f.fixKind === "PATCH"
+    ? `Fix: update to ${f.fixVersion} inside the current version.`
+    : f.fixKind === "MAJOR"
+      ? `Fix: version ${f.fixVersion}, a bigger upgrade someone has to make and test.`
+      : "No fixed version published yet. The centre will show the fix as soon as one appears.";
+
+  const TABS = [["overview", "Overview"], ["advisories", `Advisories (${data?.findingTotal ?? 0})`], ["activity", "Activity"], ["checks", `Checks${postureFailing.length ? ` (${postureFailing.length})` : ""}`]];
+
+  return (
+    <div className="absolute inset-0 z-40 flex flex-col" style={{ background: "var(--void)" }}>
+      <div className="flex items-center gap-3 px-4 pt-4 pb-3 border-b" style={{ borderColor: "var(--hairline)" }}>
+        <button onClick={onClose} aria-label="Close security centre" className="press p-1 -m-1"><ArrowLeft size={20} style={{ color: "var(--text-primary)" }} /></button>
+        <h2 className="font-display text-base font-bold text-balance flex items-center gap-1.5" style={{ color: "var(--text-primary)" }}>
+          <ShieldCheck size={15} style={{ color: "var(--glint-1)" }} /> Security centre
+        </h2>
+        <button onClick={scanNow} disabled={scanning} aria-label="Scan now" title={scanning ? "Scan running" : "Scan now"} className="icon-button ml-auto press">
+          {scanning ? <Loader2 size={18} className="animate-spin" style={{ color: "var(--glint-1)" }} /> : <ScanLine size={18} style={{ color: scanning ? "var(--text-muted)" : "var(--glint-1)" }} />}
+        </button>
+      </div>
+
+      <div className="flex items-center gap-4 px-4 pb-2 overflow-x-auto no-scrollbar border-b" style={{ borderColor: "var(--hairline)" }}>
+        {TABS.map(([key, label]) => (
+          <button key={key} onClick={() => setTab(key)} className="pb-2 flex-shrink-0" style={{ borderBottom: tab === key ? "2px solid var(--glint-1)" : "2px solid transparent" }}>
+            <span className="font-display text-[12px] font-bold" style={{ color: tab === key ? "var(--text-primary)" : "var(--text-muted)" }}>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="font-body text-[12px] px-4 pt-2" style={{ color: "var(--danger)" }}>{error}</p>}
+
+      <div className="flex-1 overflow-y-scroll px-4 pt-3 pb-6" style={{ scrollbarWidth: "none" }}>
+        {!data && <p className="font-body text-[12px] py-8 text-center" style={{ color: "var(--text-muted)" }}>reading the server…</p>}
+
+        {data && tab === "overview" && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5 mb-4">
+              {["CRITICAL", "HIGH", "MEDIUM", "LOW"].map((sev) => (
+                <div key={sev} className="rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                  <ShieldAlert size={15} style={{ color: SEVERITY_STYLE[sev].fg }} />
+                  <p className="font-display text-[24px] font-bold mt-1.5 tabular-nums" style={{ color: "var(--text-primary)" }}>{counts[sev.toLowerCase()] ?? 0}</p>
+                  <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{SEVERITY_STYLE[sev].label} advisories</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl p-3.5 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+              <div className="flex items-center justify-between">
+                <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Watching for known exploits</p>
+                {scanning ? (
+                  <span className="font-body text-[11px] flex items-center gap-1" style={{ color: "var(--glint-1)" }}><Loader2 size={11} className="animate-spin" /> scanning</span>
+                ) : data.scan ? (
+                  <span className="font-body text-[11px]" style={{ color: "var(--text-muted)" }}>checked {timeAgo(data.scan.finishedAt ?? data.scan.startedAt)} ago</span>
+                ) : null}
+              </div>
+              <p className="font-body text-[12px] leading-[1.5] text-pretty mt-2" style={{ color: "var(--text-primary)" }}>
+                The server reads its own bill of materials, {(data.scan?.npmPackages ?? 0)} app packages plus {(data.scan?.osPackages ?? 0)} system packages, checks each against the published vulnerability databases, then reads the matching CVE records from cve.org for severity and whether an exploit is being used in the wild.
+              </p>
+              <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>
+                Runs every {data.scanHours} hours.{data.nextScanAt ? ` Next check in about ${(() => { const mins = Math.max(0, Math.round((new Date(data.nextScanAt) - Date.now()) / 60000)); return mins < 60 ? `${mins} minutes` : `${Math.round(mins / 60)} hours`; })()}.` : ""}
+              </p>
+            </div>
+
+            {(data.scan?.notes ?? []).length > 0 && (
+              <div className="rounded-2xl p-3.5 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                {data.scan.notes.map((note, i) => (
+                  <p key={i} className="font-body text-[12px] leading-[1.5] text-pretty mb-2 last:mb-0 flex gap-2" style={{ color: "var(--text-muted)" }}>
+                    <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" style={{ color: "#F2B84B" }} /> {note}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-2xl p-3.5 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+              <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em] mb-2" style={{ color: "var(--text-muted)" }}>Drop-in fixes</p>
+              <p className="font-body text-[12px] leading-[1.5] text-pretty mb-3" style={{ color: "var(--text-primary)" }}>
+                {counts.fixable > 0
+                  ? `${counts.fixable} advisories have a fix that installs inside the versions the project already allows. Preparing the fix verifies the new versions against the advisory database first.`
+                  : "No drop-in fixes are waiting right now. Advisories that need a bigger version upgrade are listed under Advisories with what they mean."}
+              </p>
+              <button onClick={prepareFixes} disabled={fixBusy || counts.fixable === 0} className="press w-full rounded-2xl py-2.5 font-body text-[13px] font-semibold flex items-center justify-center gap-2" style={{ background: counts.fixable > 0 ? "var(--glint-1)" : "var(--surface-2)", color: counts.fixable > 0 ? "#05130c" : "var(--text-muted)" }}>
+                {fixBusy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                {fixBusy ? "Preparing…" : "Prepare drop-in fixes"}
+              </button>
+              {fixResult && !fixResult.error && (
+                <div className="mt-3 rounded-xl p-3" style={{ background: "var(--void)" }}>
+                  {fixResult.changes.map((c) => (
+                    <p key={c.name} className="font-body text-[12px] flex items-center justify-between py-1" style={{ color: "var(--text-primary)" }}>
+                      <span>{c.name}</span>
+                      <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>{c.from} → {c.to}</span>
+                    </p>
+                  ))}
+                  {fixResult.note && <p className="font-body text-[11px] mt-1" style={{ color: "var(--text-muted)" }}>{fixResult.note}</p>}
+                  {fixResult.stillAffected.length > 0 && (
+                    <p className="font-body text-[11px] mt-1" style={{ color: "#F2B84B" }}>Still carries advisories after the move: {fixResult.stillAffected.join(", ")}. The centre will explain what remains.</p>
+                  )}
+                  <div className="flex gap-2 mt-2.5">
+                    <button onClick={() => api.downloadSecurityFix(fixResult.id).catch((e) => setError(e.message))} className="press flex-1 rounded-xl py-2 font-body text-[12px] font-semibold" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>Download lockfile</button>
+                    {fixResult.pullRequest && (
+                      <a href={fixResult.pullRequest} target="_blank" rel="noreferrer" className="press flex-1 rounded-xl py-2 font-body text-[12px] font-semibold text-center" style={{ background: "var(--accent-strong)", color: "var(--text-primary)" }}>Open pull request</a>
+                    )}
+                  </div>
+                  <p className="font-body text-[11px] mt-2" style={{ color: "var(--text-muted)" }}>
+                    {fixResult.base === "github"
+                      ? "The pull request updates package-lock.json on the main branch. Review the diff, run the smoke tests, then deploy as usual."
+                      : "Copy this lockfile over package-lock.json, install, then build and deploy as usual. It only moves packages inside versions the project already allows."}
+                  </p>
+                </div>
+              )}
+              {fixResult?.error && <p className="font-body text-[12px] mt-2" style={{ color: "var(--danger)" }}>{fixResult.error}</p>}
+            </div>
+
+            {postureFailing.length > 0 && (
+              <button onClick={() => setTab("checks")} className="list-row w-full text-left mb-4">
+                <span className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: "rgba(255,107,97,0.12)" }}>
+                  <AlertTriangle size={17} style={{ color: "var(--danger)" }} />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="font-body text-[13px] font-semibold block" style={{ color: "var(--text-primary)" }}>{postureFailing.length} server check{postureFailing.length === 1 ? "" : "s"} to look at</span>
+                  <span className="font-body text-[12px] block" style={{ color: "var(--text-muted)" }}>Configuration and account safety, with the fix for each</span>
+                </span>
+                <ChevronRight size={16} style={{ color: "var(--text-muted)" }} />
+              </button>
+            )}
+
+            <p className="font-body text-[12px] text-pretty" style={{ color: "var(--text-muted)" }}>
+              Advisories are matched from the published vulnerability records for exactly the versions this server runs. A finding only closes when a later scan no longer sees it, and every close stays in the history.
+            </p>
+          </>
+        )}
+
+        {data && tab === "advisories" && (
+          <>
+            <div className="flex items-center gap-2 mb-3 overflow-x-auto no-scrollbar">
+              {[["all", "All"], ["CRITICAL", "Critical"], ["HIGH", "High"], ["MEDIUM", "Medium"], ["LOW", "Low"]].map(([key, label]) => (
+                <button key={key} onClick={() => setSeverityFilter(key)} className="chip !py-1.5 !text-[12px] flex-shrink-0" style={severityFilter === key ? { color: "var(--glint-1)", borderColor: "var(--glint-1)" } : undefined}>{label}</button>
+              ))}
+              <button onClick={() => setShowDismissed((v) => !v)} className="chip !py-1.5 !text-[12px] flex-shrink-0" style={showDismissed ? { color: "var(--glint-1)", borderColor: "var(--glint-1)" } : undefined}>
+                {showDismissed ? "Hiding nothing" : `Dismissed (${data.dismissed.length})`}
+              </button>
+            </div>
+
+            {(showDismissed ? data.dismissed : data.findings)
+              .filter((f) => severityFilter === "all" || f.severity === severityFilter)
+              .slice(0, 120)
+              .map((f) => {
+                const open = expandedId === f.id;
+                const style = SEVERITY_STYLE[f.severity] ?? SEVERITY_STYLE.UNKNOWN;
+                return (
+                  <div key={f.id} className="rounded-2xl p-3 mb-2.5" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                    <button onClick={() => setExpandedId(open ? null : f.id)} className="w-full text-left">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="rounded-full px-2 py-0.5 font-body text-[10px] font-bold uppercase tracking-wider flex-shrink-0" style={{ background: style.bg, color: style.fg }}>{style.label}</span>
+                        <span className="font-body text-[10px] flex-shrink-0" style={{ color: "var(--text-muted)" }}>{layerLabel(f.layer)}</span>
+                        {f.exploited === "active" && <span className="rounded-full px-2 py-0.5 font-body text-[10px] font-bold uppercase tracking-wider" style={{ background: "rgba(255,69,58,0.16)", color: "var(--danger-2)" }}>Exploited in the wild</span>}
+                        <ChevronDown size={14} className="ml-auto flex-shrink-0" style={{ color: "var(--text-muted)", transform: open ? "rotate(180deg)" : "none" }} />
+                      </div>
+                      <p className="font-body text-[13px] font-semibold truncate" style={{ color: "var(--text-primary)" }}>{f.package} <span style={{ color: "var(--text-muted)" }}>{f.version}</span></p>
+                      <p className="font-body text-[12px] leading-[1.4] text-pretty mt-0.5" style={{ color: "var(--text-muted)" }}>{f.summary}</p>
+                    </button>
+                    {open && (
+                      <div className="mt-2 pt-2 border-t" style={{ borderColor: "var(--hairline)" }}>
+                        <p className="font-body text-[12px] leading-[1.55] text-pretty" style={{ color: "var(--text-primary)" }}>{f.impact}</p>
+                        <p className="font-body text-[12px] mt-2" style={{ color: "var(--text-muted)" }}>{fixLine(f)}{f.cvssScore ? ` Severity score ${f.cvssScore} from the CVE record.` : ""}</p>
+                        <div className="flex items-center gap-2 mt-2.5 flex-wrap">
+                          <a href={f.advisoryUrl} target="_blank" rel="noreferrer" className="press rounded-full px-3 py-1.5 font-body text-[12px] font-semibold flex items-center gap-1.5" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>
+                            <ExternalLink size={12} /> Read the record
+                          </a>
+                          {f.dismissedAt ? (
+                            <button onClick={() => setDismissed(f, false)} disabled={busyId === f.id} className="press rounded-full px-3 py-1.5 font-body text-[12px] font-semibold" style={{ background: "var(--accent-soft)", color: "var(--glint-1)" }}>
+                              {busyId === f.id ? "Restoring…" : "Restore"}
+                            </button>
+                          ) : (
+                            <button onClick={() => setDismissed(f, true)} disabled={busyId === f.id} className="press rounded-full px-3 py-1.5 font-body text-[12px] font-semibold" style={{ background: "var(--surface-2)", color: "var(--text-muted)" }}>
+                              {busyId === f.id ? "Hiding…" : "Dismiss"}
+                            </button>
+                          )}
+                          <span className="font-body text-[11px] ml-auto" style={{ color: "var(--text-muted)" }}>first seen {timeAgo(f.firstSeenAt)} ago</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+            <p className="font-body text-[12px] text-pretty mt-3" style={{ color: "var(--text-muted)" }}>
+              A drop-in fix installs inside the version the project already allows. A version upgrade changes major versions, so it needs a person to make and test the change. Dismissing hides an advisory from this list; it comes back if a later scan still sees it.
+            </p>
+          </>
+        )}
+
+        {data && tab === "activity" && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5 mb-4">
+              {[["signin", "Sign-in trouble", KeyRound], ["bots", "Bots and scripts", Zap], ["probing", "Probing and scanners", Eye], ["limits", "Refused and throttled", Flag]].map(([group, label, Icon]) => (
+                <div key={group} className="rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                  <Icon size={15} style={{ color: "var(--glint-1)" }} />
+                  <p className="font-display text-[24px] font-bold mt-1.5 tabular-nums" style={{ color: "var(--text-primary)" }}>{groupTotal(group)}</p>
+                  <p className="font-body text-[12px]" style={{ color: "var(--text-muted)" }}>{label}, last day</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl p-3 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+              <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em] mb-3" style={{ color: "var(--text-muted)" }}>Signals over the last 7 days</p>
+              <div className="flex items-end gap-1 h-20">
+                {(() => {
+                  const rows = data.threats.series?.probing ?? [];
+                  const all = Object.values(data.threats.series ?? {}).flat();
+                  const days = [...new Set(all.map((d) => d.day))].sort();
+                  const max = Math.max(1, ...all.map((d) => d.count));
+                  if (!days.length) return <p className="font-body text-[12px] py-6 text-center w-full" style={{ color: "var(--text-muted)" }}>No suspicious activity recorded yet.</p>;
+                  return days.map((day) => {
+                    const total = all.filter((d) => d.day === day).reduce((n, d) => n + d.count, 0);
+                    return (
+                      <div key={day} className="flex-1 h-full flex items-end" title={`${day}: ${total} signal${total === 1 ? "" : "s"}`}>
+                        <div className="w-full rounded-t-md" style={{ height: `${Math.max(4, (total / max) * 100)}%`, background: "var(--glint-1)", opacity: 0.85 }} />
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+              <p className="font-body text-[11px] mt-1.5" style={{ color: "var(--text-muted)" }}>
+                Sign-in failures, bots, probing and refused actions, counted per minute. Sources are stored as network prefixes, never single addresses.
+              </p>
+            </div>
+
+            {(data.threats.topNetworks ?? []).length > 0 && (
+              <div className="rounded-2xl p-3 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em] mb-2" style={{ color: "var(--text-muted)" }}>Busiest source networks, last day</p>
+                {data.threats.topNetworks.map((n) => (
+                  <div key={n.network} className="flex items-center justify-between py-1.5 border-b last:border-0" style={{ borderColor: "var(--hairline)" }}>
+                    <span className="font-body text-[12px] tabular-nums truncate" style={{ color: "var(--text-primary)" }}>{n.network}</span>
+                    <span className="font-body text-[12px] flex-shrink-0" style={{ color: "var(--text-muted)" }}>{n.count} · {n.kinds.map((k) => signals[k]?.label ?? k).slice(0, 2).join(", ")}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-2xl p-3 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+              <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em] mb-2" style={{ color: "var(--text-muted)" }}>What each signal means</p>
+              {Object.entries(signals).filter(([k]) => k !== "ADMIN_ACTION").map(([kind, info]) => (
+                <p key={kind} className="font-body text-[12px] leading-[1.4] text-pretty py-1.5 border-b last:border-0" style={{ borderColor: "var(--hairline)" }}>
+                  <span className="font-semibold" style={{ color: "var(--text-primary)" }}>{info.label}{data.threats.totals?.[kind] ? ` · ${data.threats.totals[kind]}` : ""}. </span>
+                  <span style={{ color: "var(--text-muted)" }}>{info.blurb}</span>
+                </p>
+              ))}
+            </div>
+
+            {(data.threats.adminActions ?? []).length > 0 && (
+              <div className="rounded-2xl p-3 mb-4" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                <p className="font-display text-[12px] font-bold uppercase tracking-[0.05em] mb-2" style={{ color: "var(--text-muted)" }}>Owner actions, last day</p>
+                {data.threats.adminActions.map((a, i) => (
+                  <p key={i} className="font-body text-[12px] py-1 flex gap-2" style={{ color: "var(--text-primary)" }}>
+                    <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-muted)" }}>{timeAgo(a.minute)} ago</span>
+                    <span>{a.path}{a.count > 1 ? ` ×${a.count}` : ""}</span>
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <button onClick={() => api.downloadSecurityActivity().catch((e) => setError(e.message))} className="press w-full rounded-2xl py-2.5 font-body text-[13px] font-semibold flex items-center justify-center gap-2 mb-4" style={{ background: "var(--surface-2)", color: "var(--text-primary)" }}>
+              <Download size={14} /> Download activity as CSV
+            </button>
+          </>
+        )}
+
+        {data && tab === "checks" && (
+          <>
+            <p className="font-body text-[12px] mb-3 text-pretty" style={{ color: "var(--text-muted)" }}>
+              How this server is set up, checked live. A check that passes says what it confirmed, not a badge for its own sake.
+            </p>
+            {(data.posture ?? []).map((p) => (
+              <div key={p.id} className="rounded-2xl p-3 mb-2.5" style={{ background: "var(--surface)", border: "1px solid var(--hairline)" }}>
+                <div className="flex items-start gap-2.5">
+                  {p.status === "pass" && <Check size={15} className="flex-shrink-0 mt-0.5" style={{ color: "var(--glint-1)" }} />}
+                  {p.status === "warn" && <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" style={{ color: "#F2B84B" }} />}
+                  {p.status === "fail" && <ShieldAlert size={15} className="flex-shrink-0 mt-0.5" style={{ color: "var(--danger)" }} />}
+                  {p.status === "info" && <Globe size={15} className="flex-shrink-0 mt-0.5" style={{ color: "var(--text-muted)" }} />}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-body text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>{p.title}</p>
+                    <p className="font-body text-[12px] leading-[1.5] text-pretty mt-0.5" style={{ color: "var(--text-muted)" }}>{p.detail}</p>
+                    {p.fix && <p className="font-body text-[12px] leading-[1.5] text-pretty mt-1.5 flex gap-1.5" style={{ color: "var(--text-primary)" }}><Zap size={12} className="flex-shrink-0 mt-1" style={{ color: "var(--glint-1)" }} /> {p.fix}</p>}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <p className="font-body text-[12px] text-pretty" style={{ color: "var(--text-muted)" }}>
+              Your sessions are open from {data.account.activeNetworks} network{data.account.activeNetworks === 1 ? "" : "s"}. The active sessions list in Settings shows every device and can revoke any of them.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // universal MediaRecorder fallback. Probing with isTypeSupported can throw
 // under hardened privacy settings, hence the guard.
 // Firefox's MediaRecorder is unreliable here (reports codec support, yields
@@ -23565,6 +23961,7 @@ export default function GlintPrototype() {
       const parent = {
         settings: "profile",
         "owner-console": "settings",
+        "security-centre": "owner-console",
         "two-factor": "settings",
         "active-sessions": "settings",
         "follow-requests": "settings",
@@ -23924,10 +24321,18 @@ export default function GlintPrototype() {
                     <OwnerConsole
                       currentUser={currentUser}
                       onOpenAnalytics={() => { setModerationInitialTab("analytics"); setPanelOpen("moderation-queue"); }}
+                      onOpenSecurity={() => setPanelOpen("security-centre")}
                       onClose={() => setPanelOpen("settings")}
                       onToast={toast}
                       onMeUpdated={(u) => setCurrentUser(u)}
                       onOpenUser={(id) => { setPanelOpen(null); setProfileUserId(id); }}
+                    />
+                  )}
+                  {panelOpen === "security-centre" && (
+                    <SecurityCentre
+                      currentUser={currentUser}
+                      onClose={() => setPanelOpen("owner-console")}
+                      onToast={toast}
                     />
                   )}
                   {panelOpen === "two-factor" && <TwoFactorPanel onClose={() => setPanelOpen("settings")} />}

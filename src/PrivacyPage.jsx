@@ -50,7 +50,7 @@ export default function PrivacyPage() {
               server at sprkl.site and the app itself. A self-hosted server is run by
               whoever operates it, and their policy applies to that server.
             </p>
-            <p className="wiki-article__category">Last updated 11 December 2026</p>
+            <p className="wiki-article__category">Last updated 27 December 2026</p>
           </div>
 
           <section className="wiki-article dmca-section">
@@ -74,7 +74,7 @@ export default function PrivacyPage() {
                 <li><strong>Content:</strong> pulses, photos, videos, circles, comments, messages, events and profile links you create.</li>
                 <li><strong>Preferences:</strong> theme, fonts, feed order, hidden words, quiet mode, notification and privacy settings, and your chat folders.</li>
                 <li><strong>Safety records:</strong> reports, blocks, mutes and moderation decisions, so the queue can be reviewed and appealed.</li>
-                <li><strong>Technical:</strong> session records and server logs needed to keep the service running and to handle abuse. Call and live media is peer-to-peer and is not recorded by the server.</li>
+                <li><strong>Technical:</strong> session records and server logs needed to keep the service running and to handle abuse. The owner console&rsquo;s security activity log stores counts per network prefix (a /24 for IPv4, a /48 for IPv6), never a full address, and keeps them for 90 days. Call and live media is peer-to-peer and is not recorded by the server.</li>
               </ul>
             </div>
           </section>

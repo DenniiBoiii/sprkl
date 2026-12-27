@@ -82,6 +82,7 @@ SCORE_CONFIG,
 import { registerEventRoutes } from "./events"
 import { sendVerificationEmail, sendPasswordResetEmail, notifyAdmin, isMailConfigured, PUBLIC_BASE_URL, verifyUnsubscribeToken, escapeHtml } from "./mailer"
 import { issueEmailToken, sendActivityEmail } from "./emailNotify"
+import { AI_TRAINING_AGENT, recordEvent, registerSecurityRoutes, securityObserver, startSecurityCentre } from "./security"
 
 const prisma = new PrismaClient()
 const app = express()
@@ -130,8 +131,8 @@ app.use((req, res, next) => {
 
 // Model training crawlers. A user agent is trivially spoofable, so this is a
 // stated policy rather than a wall: robots.txt and the terms say the same
-// thing, and media access still needs a live session.
-const AI_TRAINING_AGENT = /(gptbot|chatgpt-user|oai-searchbot|claudebot|anthropic-ai|claude-web|ccbot|google-extended|perplexitybot|bytespider|amazonbot|applebot-extended|meta-externalagent|facebookbot|diffbot|cohere-ai|ai2bot|imagesiftbot|omgilibot|timpibot|youbot)/i
+// thing, and media access still needs a live session. The same pattern also
+// feeds the security centre's activity log (server/security.ts).
 app.use((req, res, next) => {
   if (AI_TRAINING_AGENT.test(req.get("user-agent") || "")) {
     res.setHeader("X-Robots-Tag", "noai, noimageai")
@@ -142,6 +143,11 @@ app.use((req, res, next) => {
 
 app.use(express.json())
 app.use(express.urlencoded({ extended: false }))
+
+// The security centre's always-on recorder. It reads the finished response,
+// counts abuse and intrusion signals per minute per network, and never adds
+// anything to the request path. See server/security.ts.
+app.use(securityObserver)
 
 const requireAuth = makeAuthMiddleware(prisma)
 const optionalAuth = makeAuthMiddleware(prisma, { optional: true })
@@ -380,6 +386,7 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
 
   // Honeypot: a field hidden from people, so a filled one means a form filler.
   if (typeof website === "string" && website.trim() !== "") {
+    recordEvent("HONEYPOT", { ip, path: "Sign up" })
     return res.status(400).json({ error: "sign-up failed" })
   }
 
@@ -389,7 +396,12 @@ app.post("/auth/signup", async (req: Request, res: Response) => {
     return res.status(426).json({ error: "this build is out of date. Update sprkl to create an account." })
   }
   const proofError = verifyProof(captcha?.challenge, captcha?.nonce)
-  if (proofError) return res.status(400).json({ error: proofError })
+  if (proofError) {
+    // People solve this puzzle without noticing, so a failed answer is almost
+    // always a script. Worth its own line in the security centre.
+    recordEvent("PROOF_FAILED", { ip, path: "Sign up" })
+    return res.status(400).json({ error: proofError })
+  }
 
   if (!username || !password || !displayName || !dateOfBirth) {
     return res.status(400).json({ error: "username, password, displayName, and dateOfBirth are required" })
@@ -5271,6 +5283,12 @@ const server = createServer(app)
 registerDmRoutes(app, prisma, requireAuth, requireNotSuspended)
 attachDmWebSocket(server, prisma)
 startCircleExpiryJob(prisma)
+
+// The security centre: admin-only routes under /admin/security, the activity
+// recorder's store, and the scheduled vulnerability scan of everything this
+// server runs on.
+registerSecurityRoutes(app, prisma, requireAuth, requireAdmin)
+startSecurityCentre(prisma)
 
 // Make sure the media directories exist before the first request so an upload
 // never races the mkdir.

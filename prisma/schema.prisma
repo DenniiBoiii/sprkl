@@ -1154,3 +1154,93 @@ model EmailToken {
 
   @@index([userId, type])
 }
+
+// ---------------------------------------------------------------------------
+// Security centre
+//
+// The API keeps a bill of materials for the software it is actually running
+// (the npm lockfile it was installed from and the Debian packages in its own
+// image) and checks it against the published vulnerability databases on a
+// schedule. Every match is stored as a finding with a plain-language note on
+// where that package runs and what a flaw there could do to sprkl.
+// ---------------------------------------------------------------------------
+
+// One pass over the bill of materials. Scheduled, run at boot when the last
+// one is stale, or started by hand from the owner console.
+model SecurityScan {
+  id          String    @id @default(uuid())
+  trigger     String // boot | scheduled | manual
+  status      String // RUNNING | DONE | FAILED
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  npmPackages Int       @default(0)
+  osPackages  Int       @default(0)
+  cvesChecked Int       @default(0)
+  counts      Json // { critical, high, medium, low, unknown, open }
+  notes       Json // anything the scan could not do, written out plainly
+  error       String?
+  integrity   Json? // server code hash check: { ok, changed: [...] }
+  hygiene     Json? // upload folder check: { ok, suspicious: [...] }
+  findings    SecurityFinding[]
+}
+
+// A known vulnerability in a package this server runs. The id is the natural
+// key (<source>:<package>:<advisory>) so repeated scans update the same row.
+model SecurityFinding {
+  id          String    @id
+  source      String // npm | debian
+  package     String
+  version     String // installed version when last seen
+  vulnId      String // advisory id from the database (GHSA-..., DSA-...)
+  cveId       String? // CVE identifier when the advisory has one
+  summary     String
+  severity    String // CRITICAL | HIGH | MEDIUM | LOW | UNKNOWN
+  cvssScore   Float?
+  exploited   String // active | none | unknown (CISA exploitation status)
+  layer       String // SERVER | OS | NATIVE | WEB | BUILD
+  category    String // dos | rce | xss | traversal | injection | auth | disclose | ...
+  impact      String // what this could mean for sprkl, written at scan time
+  fixVersion  String?
+  fixKind     String // PATCH | MAJOR | NONE
+  firstSeenAt DateTime  @default(now())
+  lastSeenAt  DateTime
+  publishedAt DateTime?
+  cveCheckedAt DateTime? // when the CVE Program record was last read
+  alertedAt   DateTime?
+  resolvedAt  DateTime? // set when a later scan no longer sees it
+  dismissedAt DateTime?
+  scanId      String?
+  scan        SecurityScan? @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([resolvedAt, dismissedAt, severity])
+  @@index([lastSeenAt])
+}
+
+// A fix prepared from the console: which packages move to which versions,
+// the resulting lockfile, and the pull request when GitHub is connected.
+model SecurityFix {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  requestedBy String // admin user id
+  changes     Json // [{ name, from, to, advisories: [...] }]
+  lockfile    String // the full updated package-lock.json
+  pullRequest String?
+  note        String?
+}
+
+// Abuse and intrusion signals, counted per minute per source network. The
+// source is a network prefix (IPv4 /24, IPv6 /48), never a full address, and
+// `path` is a fixed label such as a route or a probe category, so the table
+// stays small and holds nothing that identifies a person.
+model SecurityEvent {
+  id        String   @id @default(uuid())
+  kind      String
+  network   String
+  path      String
+  count     Int      @default(1)
+  minute    DateTime // floored to the minute
+  createdAt DateTime @default(now())
+
+  @@unique([kind, network, path, minute])
+  @@index([minute])
+}
